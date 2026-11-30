@@ -3,14 +3,14 @@
  "floor": "mm",
  "source": {
   "dnmodel": "fullbody_contact_spinecoupled_ball_lspine_girdle_millard_stickspin_wrapvia_mtp60k25_trunkfix_toepair_n1_src.dnmodel",
-  "md5": "bbe77939484addc60e9a91afe8b5eb52",
+  "md5": "de3fa9611b170d41485d68647237f0c1",
   "fused_tag": "a1e8b196b2cd7b3c",
   "mujoco": "3.16.0",
   "expanded_xml": "d16_expanded_a1e8b196b2cd7b3c_mmfloor.xml",
   "copied_from": {
    "law": "d16_soft_law_62f77a4bb16b1e67_mmfloor.json",
    "law_md5": "a8bc93e2b15db17b62618384e9d4fbed",
-   "reason": "the skeleton, contact and floor are G416's (gate (b): only muscle-law fields differ in the dnmodel); a fresh export on a second machine agrees to roundoff (455 numbers, max abs 2.0e-08, max rel 7.8e-07); G416's bytes keep the compiled law bitwise the Geyer twin's"
+   "reason": "the skeleton, contact and floor are G416's (a comparison of the two dnmodel files: only muscle-law fields differ); a fresh export on a second machine agrees to roundoff (455 numbers, max abs 2.0e-08, max rel 7.8e-07); G416's bytes keep the compiled law bitwise equal to the Geyer twin's"
   }
  },
  "opt": {
@@ -16855,7 +16855,7 @@
     0.06023
    ]
   },
-  "note": "hinge passive limit torques dropped (decision 3: MuJoCo rows); coupled bodies' damping dropped as the old engine does"
+  "note": "hinge passive limit torques dropped (joint limits act as MuJoCo-style limit constraint rows on every limited hinge, the coupled ones included); the coupled bodies' damping dropped, as in the earlier engine"
  },
  "contact_variant": "rampsb3l",
  "contact_variant_spec": {
@@ -16888,7 +16888,7 @@
     ]
    }
   },
-  "source": "C 2026-11-20 floor_b2_1120 b3_fit.py / b3v_fit.py + b3_check.py dr1 4 (hub word 16:0x); the 416 by pair index as the 356 (floor356r_bake_mc.sh), C 2026-11-25"
+  "source": "2026-11-20: the two heel (calcaneus) capsule pairs refitted on the ramped soft floor. The walking capsule (foot_col3, the one the walkers land on first) keeps the ramped floor's solimp with its own static time constant, so the travel at walking loads (0.05 to 1.0 body weight) is unchanged; the stop capsule (foot_col1) gets a high-load stop that leaves the first touch alone, about 12 mm of heel travel at 2.5 to 3 body weights (the heel pad's measured compression plateau, Wearing et al. 2014). Fitted with the closed-form static contact force on the walkers' own heel-strike postures and five heel-only postures (fit scripts b3_fit.py and b3v_fit.py, check b3_check.py, development tree); the damping ratios were chosen after the fit. Supplementary Note 4 gives the resulting time constants and the heel indentation at one body weight; the 416-muscle body takes the same pair values by pair index as the 356-muscle body (2026-11-25)"
  },
  "solver_variant": "n6t12"
 }

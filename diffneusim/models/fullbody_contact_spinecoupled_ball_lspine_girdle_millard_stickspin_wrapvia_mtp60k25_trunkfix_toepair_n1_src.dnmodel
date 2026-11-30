@@ -46618,7 +46618,7 @@
    "interossei_override": {
     "table": "data\\muscle_fit\\interossei_override_416.json",
     "table_md5": "0b95e5d196abc941d93c6b4d175e2da2",
-    "approved": "the owner, 2026-11-25 04:17, SURVEY.md's recommended set R plus the engine path offset at neutral and ARMS 4.3's curve set",
+    "basis": "the 16 interossei take the parameters of their counterparts in the ARMS hand and wrist model 4.3 (McFarland2023): maximum isometric force and optimal fibre length from the cadaver measurements of Jacobson1992 (PCSA x 50.8 N/cm^2, fibre length x 2.7/2.2), the pennation as in that model (the first dorsal interosseous checked against Infantolino2010), the tendon slack length by McFarland2023 eq. (1), l_s = (l_MT - l_opt cos(alpha)) / 1.033, with l_MT the engine's path length at the neutral posture, and the ARMS curve set; the attachments are those of Lee2015",
     "citations": {
      "Lee2015": "Lee JH, Asakawa DS, Dennerlein JT, Jindrich DL (2015). Finger muscle attachments for an OpenSim upper-extremity model. PLoS ONE 10(4): e0121712. doi:10.1371/journal.pone.0121712",
      "McFarland2023": "McFarland DC, Binder-Markey BI, Nichols JA, Wohlman SJ, de Bruin M, Murray WM (2023). A musculoskeletal model of the hand and wrist capable of simulating functional tasks. IEEE Trans Biomed Eng 70(5):1424-1435. doi:10.1109/TBME.2022.3217722",

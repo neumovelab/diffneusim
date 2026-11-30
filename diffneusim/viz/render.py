@@ -1,6 +1,6 @@
 """ModernGL scene renderer for `.dnrec` clips.
 
-A thin GPU layer (ModernGL) with our own shaders / scene graph / overlays — no
+A thin GPU layer (ModernGL) with our own shaders / scene graph / overlays: no
 hand-written rasterizer, no fake physics (poses come straight from the engine
 dump). Works headless (standalone context -> mp4) or inside a moderngl-window
 (interactive viewer); both call `Scene.render(frame_idx, view, proj, eye)`.
@@ -11,8 +11,8 @@ rendered from the light's point of view into a depth texture, then the lit pass
 transforms every fragment (bodies AND the ground) into light space and compares
 its depth against the shadow map (with PCF for soft edges and a slope-scaled
 depth bias against acne) to decide shaded vs lit. The shadow therefore lands on
-the ground exactly where the light is actually occluded — glued under a resting
-body at its contact footprint and directly beneath an airborne one — for ANY
+the ground exactly where the light is actually occluded (glued under a resting
+body at its contact footprint and directly beneath an airborne one), for ANY
 geometry (box included) and ANY camera, which the earlier planar-projection
 decals could not do robustly. Overlays (contact force arrow / MTU activation
 line / COM trail) are drawn from declared .dnrec channels and toggleable.
@@ -20,6 +20,7 @@ line / COM trail) are drawn from declared .dnrec channels and toggleable.
 from __future__ import annotations
 
 import os
+from diffneusim.options import OPTIONS as _OPT
 import pathlib
 
 import numpy as np
@@ -48,7 +49,7 @@ STUDIO_BG_TOP = (0.045, 0.050, 0.065)
 STUDIO_BG_BOT = (0.140, 0.150, 0.180)
 # DN_RENDER_LOOK=paper (opt-in, for figures on a white page): no studio gradient, the clear colour shows (RenderOptions.background), and
 # the ground fades into PAPER_GROUND_FADE, which the tonemap takes to about the same near-white. Unset = the studio look, unchanged.
-PAPER_LOOK = os.environ.get("DN_RENDER_LOOK") == "paper"
+PAPER_LOOK = _OPT.get("DN_RENDER_LOOK") == "paper"
 PAPER_GROUND_FADE = (3.0, 3.0, 3.0)
 PAPER_AMBIENT = 0.32
 PAPER_BODY_FILL = 0.20
@@ -59,10 +60,10 @@ PAPER_CREASE = 0.55                 # depth darkening between overlapping parts,
 # Contact-arrow legibility floor: skip the arrow when the witness normal-z force is below this. A
 # swing/airborne foot carries a ~0.5 N penalty residual (+ shear); stance is 100s-1000s N, so this
 # cleanly separates stance from swing. Applied at DRAW time so the stored .dnrec keeps the RAW contact
-# force (the record does not bake in a rendering threshold -- dnrec-format.md; matches rl_env_render).
+# force (the record does not bake in a rendering threshold; matches rl_env_render).
 CONTACT_NORMAL_MIN_N = 20.0
 
-from diffneusim._paths import ROOT as _ROOT   # tools/viz/render.py -> repo root  # (3a) the repo root
+from diffneusim._paths import ROOT as _ROOT   # the package directory
 
 
 def _resolve_mesh_path(f: str) -> str:
@@ -175,7 +176,7 @@ void main() {
 """
 
 # Depth-only pass: render the scene from the light to fill the shadow map. No
-# fragment work needed — depth is written automatically.
+# fragment work needed: depth is written automatically.
 DEPTH_VS = """
 #version 330
 uniform mat4 u_light_vp;
@@ -437,7 +438,7 @@ class Scene:
             group_default = sorted({int(g.get("group", 0))
                                     for b in clip.bodies for g in b.get("geoms", [])}) or [0]
         self.enabled_geom_groups = set(int(g) for g in group_default)
-        if __import__("os").environ.get("DN_GEOM_DEBUG"):
+        if _OPT.get("DN_GEOM_DEBUG"):
             from collections import Counter
             c = Counter(int(g.get("group", 0)) for b in clip.bodies for g in b.get("geoms", []))
             print(f"[GEOM] clip groups {dict(c)}  enabled {sorted(self.enabled_geom_groups)}", flush=True)
@@ -446,7 +447,7 @@ class Scene:
         # --- build per-geom meshes (one entry per (body, geom)) ----------
         # geom_instances: list of dict(body_idx, mesh, scale, local_pos, local_quat, rgba, group)
         self.geoms = []
-        import os as _os; _DBG = _os.environ.get("DN_GEOM_DEBUG")
+        import os as _os; _DBG = _OPT.get("DN_GEOM_DEBUG")
         for bi, body in enumerate(clip.bodies):
             for g in body.get("geoms", []):
                 group = int(g.get("group", 0))
@@ -500,7 +501,7 @@ class Scene:
         self.mtu_poly = clip.channel("mtu_poly")     # (M, 1+3*MAXPTS)=[npts, pts...] multi-site or None
         self.com = clip.channel("com")               # (1, 3) or None
         # TASKWALK_FOOTSTEPS records: the footstep plan per frame in the task block (world p0x, p0y, p1x, p1y, heading, provisional,
-        # left stance; eval_ckpt._stamp_heading_task), drawn as translucent target spheres on the ground (as DeepLoco draws them)
+        # left stance; the heading task's stamp), drawn as translucent target spheres on the ground (as DeepLoco draws them)
         _fs = (clip.header.get("task") or {}).get("footsteps")
         self.footsteps = np.asarray(_fs, dtype=np.float32) if _fs else None
         self.show_footsteps = self.footsteps is not None
@@ -654,7 +655,7 @@ class Scene:
                  view: np.ndarray | None = None, proj: np.ndarray | None = None):
         """Blit the scene caption + live numeric readout (call after render).
         When view/proj are given, also draw the scene's labels/legend overlay."""
-        # Orientation gizmo first — always on when a view matrix is available, regardless of the
+        # Orientation gizmo first, always on when a view matrix is available, regardless of the
         # text-HUD toggle (it is navigation chrome, not scene annotation).
         if view is not None and self.show_gizmo:
             self._gizmo.draw(screen_w, screen_h, view)
@@ -825,14 +826,14 @@ class Scene:
             self.light_dir = (key / np.linalg.norm(key)).astype(np.float32)
             self.light_vp = self._build_light_vp()
 
-        # PASS 1 — fill the shadow map from the light's POV (skipped if disabled).
+        # PASS 1: fill the shadow map from the light's POV (skipped if disabled).
         if self.show_shadow:
             self._shadow_pass(frame)
 
         # studio backdrop first (covers the flat clear colour), then the lit scene on top
         self._draw_background()
 
-        # PASS 2 — lit scene. Bind the shadow map + shared light uniforms once.
+        # PASS 2: lit scene. Bind the shadow map + shared light uniforms once.
         # Bound unconditionally so the sampler always has a valid texture unit even
         # when shadows are off (then u_recv_shadow=0 so it is simply never sampled).
         ctx.enable(ctx.DEPTH_TEST)
@@ -882,7 +883,7 @@ class Scene:
                 continue
             if alpha[gi] >= 0.999:
                 _draw_geom(gi)
-        if __import__("os").environ.get("DN_GEOM_DEBUG"):
+        if _OPT.get("DN_GEOM_DEBUG"):
             from collections import Counter
             drawn = Counter(self.geoms[gi]["group"] for gi in range(len(self.geoms))
                             if self._geom_visible(gi) and alpha[gi] >= 0.999)

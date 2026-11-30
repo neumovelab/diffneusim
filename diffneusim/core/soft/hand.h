@@ -1,5 +1,5 @@
 #pragma once
-// D16 hand (2026-11-02; the confirmation in review): what kernel k_pre (P + L2) hands to k_post (N: Newton,
+// D16 hand: what kernel k_pre (P + L2) hands to k_post (N: Newton,
 // implicitfast, the tape) per world and substep, in global memory. NablaEngine's split (step.py struct Hand) in its compact
 // contact-frame form. One record per world, words of T (float in production, double for the f64 build); integer fields are
 // stored bitwise (a u32 in a float word, the same u32 zero-extended in a double word: tape.h's tape_put_u / tape_get_u).
@@ -11,7 +11,7 @@
 //                        range, inclusive), counts [4] (u32: ncon, nefc, nlim, overflow), min_nu [1] (T, at counts + 4, in the
 //                        block's padding so no offset moved: the smallest core distance dist + both radii over the contacts of
 //                        two non-plane geoms, +inf without one; the tape's min_nu word and its kTapeSingular flag come from it,
-//                        both written by k_post, the decision 2026-11-02)
+//                        both written by k_post)
 //   CONJ     nc 3 kdof   con_J[c][k][s]: row k of the contact frame (0 normal, 1 tangent 1, 2 tangent 2) dotted with J2 - J1
 //                        at support slot s, the sign in the value (J2 - J1 = +lin on b2's chain, -lin on b1's; the shared
 //                        ancestors' terms are equal and are left out); slots past nd are 0
@@ -45,7 +45,7 @@ struct HandLayout {
 DN_HOST_DEVICE constexpr int hand_align(int o) { return tape_ceil(o, kTapeAlign) * kTapeAlign; }
 
 #if defined(D16_NV_GT64)
-// a phase B body (tools/d16_bodies/PHASE_B.md): M's block is the split storage of mwords words (::d16::split::WORDS), required: left at -1 the layout is
+// a phase B body: M's block is the split storage of mwords words (::d16::split::WORDS), required: left at -1 the layout is
 // invalid and hand_layout_ok false, so a reader that forgets it fails where the layout is checked; the clamp block takes one word per 32 dofs
 DN_HOST_DEVICE constexpr HandLayout hand_layout(int nv, int nc, int nr, int kdof = kHandKdof, int mwords = -1) {
   HandLayout h{};
@@ -93,7 +93,7 @@ DN_HOST_DEVICE constexpr int hand_row_k(uint32_t m) { return static_cast<int>((m
 DN_HOST_DEVICE constexpr bool hand_row_neg(uint32_t m) { return ((m >> 12) & 1u) != 0; }
 
 #if defined(D16_NV_GT64)
-// two readers' layouts of one hand, field by field (B3c: k_post's at l3.cuh's sites against L2's l2x14::HL, which writes the record)
+// two readers' layouts of one hand, field by field (k_post's at l3.cuh's sites against L2's l2x14::HL, which writes the record)
 DN_HOST_DEVICE constexpr bool hand_layout_same(const HandLayout& a, const HandLayout& b) {
   return a.nv == b.nv && a.ntri == b.ntri && a.nc == b.nc && a.nr == b.nr && a.kdof == b.kdof && a.M == b.M && a.qfrc == b.qfrc &&
          a.qacc == b.qacc && a.clamp == b.clamp && a.counts == b.counts && a.min_nu == b.min_nu && a.conJ == b.conJ &&

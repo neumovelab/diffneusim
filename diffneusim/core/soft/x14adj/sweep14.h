@@ -1,20 +1,20 @@
 #pragma once
-// U2 (2026-11-08; tools/d16_bodies/up/PREREG_U2.md, the review U2_REVIEW.md): a phase B body's UP as one fused level sweep, behind the body
-// macro D16_BODY_UP_SWEEP (gen_body.py --up-sweep). tree14_adj.h includes this file only under the macro, and tree14_up then calls t14_up_sweep in
-// place of lever 1's gathers (the 14x's and G1's tokens are unchanged: token_check.py).
+// A phase B body's UP as one fused level sweep, behind the body
+// macro D16_BODY_UP_SWEEP. tree14_adj.h includes this file only under the macro, and tree14_up then calls t14_up_sweep in
+// place of the tree scans' gathers (the 14x's and G1's tokens are unchanged).
 //   The levels deepest first, one body per lane (the 416: at most 10 on a level, the fingers), one X14_SYNC per level. A body's visit:
 //   1. its own words: LOCAL's cotangents and the rows' deposits (unchanged, before UP);
 //   2. its children's 30 words, child by child in body order: each child's words carry its subtree sums and its contributions to this body;
 //   3-7. tree14_up's per-slot setup, ao, al / lo / vo / voa, w / lw / wa and wrench bodies for this body, in that order (the segments between
-//        `// UPSEG <stage>` and `// UPSEG end` are copies of tree14_up's, checked by tools/d16_bodies/up/up_pair_check.py with a closed, counted
+//        `// UPSEG <stage>` and `// UPSEG end` are copies of tree14_up's, checked by a development script with a closed, counted
 //        list of normalizations), with (ii) ao's and al's cw combined before one deposit and (iii) R = qmat(xquat[b]) computed once per body;
 //   8. its contributions to its parent (cal, cw, cwa, clw, cr) added into its own words, after every read of them.
 //   The root at level 0 (lane 0): its children's words, then tree14_up's two root blocks on its own row (it already holds its subtree totals).
 // Pull, not push: siblings share a parent at one level, so a pull keeps one writer per row. Race-free and deterministic: a lane writes only
 // its body's acc row and its expanded dofs' vb / xb; it reads its children's rows, finished before the previous level's sync, and its parent's
-// DOWN chains, read-only in UP. The children table is generated (MD::kKidB14 / MD::gKidB14: the R1): nothing to upload.
+// DOWN chains, read-only in UP. The children table is generated (MD::kKidB14 / MD::gKidB14): nothing to upload.
 // X14ADJ_PLANT 62 (the gates' planted-bug build only): level 19's bodies skip their children's words; 63: a body's T += cr runs before its
-// wrench reads T, so it reads its own contribution to its parent back (the R6).
+// wrench reads T, so it reads its own contribution to its parent back.
 #include "x14adj_common.h"
 #include "scan14.h"
 #if !defined(D16_NV_GT64) || !defined(D16_BODY_UP_SWEEP)
@@ -26,7 +26,7 @@
 
 namespace d16::x14adj {
 
-// ---- the tables, and the R5 at compile time: the children table is kParent's children in body order; a child is one level below its
+// ---- the tables, and their checks at compile time: the children table is kParent's children in body order; a child is one level below its
 // parent; level 0 is the root alone; a level fits the lanes
 constexpr int t14s_kid_ce(int b, int j) {
   const unsigned u = (static_cast<unsigned>(MD::kKidB14[b][j >> 2]) >> (8 * (j & 3))) & 0xFFu;
@@ -55,7 +55,7 @@ constexpr bool t14s_tables_ok() {
   return true;
 }
 static_assert(NB <= 127, "sweep14: a child is one signed byte");
-static_assert(t14s_tables_ok(), "sweep14: the generated children table (kKidB14) or the levels do not match kParent (regenerate with gen_body.py --up-sweep)");
+static_assert(t14s_tables_ok(), "sweep14: the generated children table (kKidB14) or the levels do not match kParent (regenerate the body header)");
 #if X14ADJ_PLANT == 62
 constexpr bool t14s_plant62_ok() {   // the plant's level holds bodies that have children (else it plants nothing)
   if (NLEV <= 19) return false;

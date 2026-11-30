@@ -1,4 +1,4 @@
-// chol_rn.cuh's factor and solves for NV <= 32 (2026-11-05; tools/d16_bodies/PORT_DESIGN.md section 6). Included by chol_rn.cuh inside
+// chol_rn.cuh's factor and solves for NV <= 32. Included by chol_rn.cuh inside
 // its namespace, in a build with -DD16_NV_LE32 only, in place of the 32 < NV <= 37 versions, so a build without it (the G1, the 14x)
 // has the same tokens as before. The same algorithm with no tail rows: rows 0..NV-1 on lanes 0..NV-1, and the lanes >= NV own no row.
 // Those lanes join every shuffle and sync, form l = 0 and write nothing: L, rinv and the second column buffer (the solver's Mv) hold

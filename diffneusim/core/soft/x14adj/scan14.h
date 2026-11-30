@@ -1,5 +1,5 @@
 #pragma once
-// D16 14x adjoint, lever 1's tree scans (engine C, 2026-11-03; tools/d16_x14adj/PLAN.md "Lever 1"), shared with the kernel P:
+// D16 14x adjoint, the tree scans, shared with the kernel P:
 // the in-place Hillis-Steele prefix sums over the 14x tree's bodies 2..65 (the root, body 1, the base) and their transpose, the
 // subtree sums by gathering from the 2^r-th descendants. Both run kNR rounds on 2 slots per lane (b = 2 + lane + 32 s; the host
 // builds 64 in order, the same per-element arithmetic), with the per-lane tables in registers, loaded from coalesced __device__
@@ -23,7 +23,7 @@ namespace d16::x14adj {
 constexpr int nr_of_depth(int nlev) { int r = 0; while ((1 << r) <= nlev) ++r; return r; }
 constexpr int kNR = nr_of_depth(NLEV), kNScan = NB - 2;
 static_assert(kNScan <= 32 && (1 << kNR) > NLEV, "the scan's slot and rounds cover this tree");
-#elif defined(D16_NV_GT64)   // a phase B body (B3d; tools/d16_bodies/PHASE_B.md section 3, item 4): 4 slots, the last part-filled (the 416: 104 scan bodies, depth 38)
+#elif defined(D16_NV_GT64)   // a phase B body: 4 slots, the last part-filled (the 416: 104 scan bodies, depth 38)
 #define X14_NSD 4
 constexpr int kNR = 6, kNScan = NB - 2;
 static_assert(kNScan > 32 * (X14_NSD - 1) && kNScan <= 32 * X14_NSD && (1 << kNR) > NLEV, "the scan's 4 slots and 6 rounds cover this tree");

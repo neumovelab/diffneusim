@@ -1,7 +1,7 @@
 #pragma once
-// D16 14x kernel P (2026-11-02; tools/d16_14x/KPRE14_PREREG.md): the 14x soft law's smooth dynamics for one world
-// per 32-thread block, lane-parallel, gated against core/soft/x14/law14.h (P1). The first build is the plain one, correct first
-// (the cost levers follow the measured phases): the generated tree (tools/d16_14x/gen14.py) with 66 bodies in 34 levels of at
+// D16 14x kernel P: the 14x soft law's smooth dynamics for one world
+// per 32-thread block, lane-parallel, gated against core/soft/x14/law14.h. The first build is the plain one, correct first
+// (the cost levers follow the measured phases): the generated tree with 66 bodies in 34 levels of at
 // most 4, coupled hinges (angle coef q_m), 2 balls and the free root, in MuJoCo's conventions.
 //   DOWN   level by level (lanes over the level's bodies): pose, the expanded dofs' world axes, the angular velocity w, and at
 //          qacc = 0 (gravity as the root's base acceleration) the angular acceleration al and the origin's acceleration ao
@@ -19,7 +19,7 @@
 #include <cstdint>
 
 #include "../hand.h"
-#include "chol_rn.cuh"   // the dense broadcast factor (NV <= 37 since a433aca8); its solves instantiated with k_pre's own Tag
+#include "chol_rn.cuh"   // the dense broadcast factor (NV <= 37); its solves instantiated with k_pre's own Tag
 
 #ifndef D16_X14_NS
 #error "include the generated 14x model header and define D16_X14_NS before kp14.cuh"
@@ -31,7 +31,7 @@ namespace MD = D16_X14_NS;
 using MD::NB; using MD::NQ; using MD::NV; using MD::NE; using MD::NLEV; using MD::NTRI;
 constexpr unsigned kFull = 0xffffffffu;
 __host__ __device__ constexpr int TRI(int i, int j) { return i * (i + 1) / 2 + j; }
-#if defined(D16_NV_GT64)   // phase B (tools/d16_bodies/PHASE_B.md section 4): M in the body's split storage, each dense entry written through gSplitWord
+#if defined(D16_NV_GT64)   // phase B: M in the body's split storage, each dense entry written through gSplitWord
 #define KP14_MWORDS ::d16::split::WORDS
 #define KP14_MW(t) __ldg(&::d16::split::gSplitWord[t])
 #else   // the 14x: M dense, and these expand to the tokens they replace
@@ -39,8 +39,8 @@ __host__ __device__ constexpr int TRI(int i, int j) { return i * (i + 1) / 2 + j
 #define KP14_MW(t) t
 #endif
 
-// Shared memory by lifetime (the residency pass, KPRE14_PREREG.md): f32 11,680 B, so 8 worlds per SM on the 4090.
-// Body 0 (the world) has no ci / fs and no DOWN block: only the free root has it as parent (gen14.py asserts it) and the root's
+// Shared memory by lifetime (the residency pass): f32 11,680 B, so 8 worlds per SM on the 4090.
+// Body 0 (the world) has no ci / fs and no DOWN block: only the free root has it as parent (the generator asserts it) and the root's
 // branch reads no parent, so those arrays hold bodies 1..NB-1 behind the accessors CI / FS / W / AL / AO / QREL / SL (b >= 1).
 #if defined(D16_NV_LE32)
 // L2's scratch (l2x14.cuh L2S) overlays regions A and U. It scales with the geoms and the 64 contacts, not with NV, so on a small body it is
@@ -101,7 +101,7 @@ template <class T> struct alignas(16) Shared14 {
 };
 #if !defined(D16_NV_GT64)
 static_assert(sizeof(Shared14<float>) <= 11776, "8 worlds per SM on sm_89: 8 x (shared + 1 KB reserved) <= 100 KB (residency)");
-#else   // the 416 measured 19,040 B in f32 (kp_split_cpu.cpp, B3b): 5 worlds per SM, where PHASE_B.md section 3 estimated 4; a growth past this drops one
+#else   // the 416 measured 19,040 B in f32: 5 worlds per SM, where the design estimated 4; a growth past this drops one
 static_assert(sizeof(Shared14<float>) <= 19456, "5 worlds per SM on sm_89: 5 x (shared + 1 KB reserved) <= 100 KB (residency)");
 static_assert(sizeof(Shared14<double>) <= 49152, "the f64 gate build's static shared memory: 48 KB");
 #endif
@@ -146,7 +146,7 @@ template <class T> __device__ __forceinline__ T warp_sum(T x) {
   return x;
 }
 template <class T> __device__ __forceinline__ T ldv(const T* V, int i) { return __ldg(V + i); }
-// the model's index tables at a lane-varying index: the global copy through the read-only path (gen14.py's g<name>); reads at
+// the model's index tables at a lane-varying index: the global copy through the read-only path (the generated g<name>); reads at
 // one index across the warp keep the __constant__ copy (a broadcast)
 #define KG(name, i) __ldg(&MD::g##name[i])
 
@@ -250,7 +250,7 @@ template <class T> __device__ __forceinline__ void jfn_body(Shared14<T>& s, cons
   cb[9] = m;
 }
 
-// the hips' ball_rom (law14.h ball_rom_force, the old engine's core/dyn/ball_limit.h)
+// the hips' ball_rom (law14.h ball_rom_force, the previous DiffNeuSim engine's ball limit)
 template <class T> __device__ __forceinline__ T limexp(T x, T a, T w) {
   const T u = x / w;
   if (u <= T(12)) return a * exp(u);
@@ -285,7 +285,7 @@ template <class T> __device__ void ball_rom(const Shared14<T>& s, const T* V, in
 // TM (compile time): phase clock marks into tm[0..9] (DOWN, JFN, UP, SF, M, BIAS + damping, the springs / ball_rom, the factor,
 // the solves; tm[0] the start) and DOWN's split tm[10..11] (after the local phase, after the level chain): tm [12], lane 0, for
 // the cost model; off in every gated or production build.
-// BP (compile time, gate P1 only): bias and the passive force out to bias_out / pas_out before the factor overwrites them.
+// BP (compile time, gate builds only): bias and the passive force out to bias_out / pas_out before the factor overwrites them.
 template <class T, bool TM = false, bool BP = false>
 __device__ void p14_world(Shared14<T>& s, const T* __restrict__ V, const T* __restrict__ qpos, const T* __restrict__ qvel,
                           const T* __restrict__ tau_ext, int lane, long long* tm = nullptr, T* bias_out = nullptr, T* pas_out = nullptr) {

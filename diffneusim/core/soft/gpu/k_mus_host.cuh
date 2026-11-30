@@ -1,7 +1,7 @@
 #pragma once
-// Host-side upload of a muscle case's tables for k_mus / muscle_adj / muscle_adj_taped (agent F): the case muscle_ref_gate
-// --export-gpu writes (tools/d16/muscle_ref/kmus_gate.py load_case: the 52 arrays in its fixed order; the tables are a[0..42]
-// and the perm a[51]), plus the per-entry records (fix 5 (i)) built here as the model build makes them. Shared by the test
+// Host-side upload of a muscle case's tables for k_mus / muscle_adj / muscle_adj_taped: the case the muscle
+// export writes (52 arrays in a fixed order; the tables, in case_tables.TABLE's order, are a[0..42]
+// and the perm a[51]), plus the per-entry records built here as the model build makes them. Shared by the test
 // binding, the adjoint test binding and the engine binding, so every caller builds the same tables.
 #include <cuda_runtime.h>
 
@@ -20,7 +20,7 @@
 
 namespace js::soft::gpu {
 
-// dims, in kmus_gate.py's order
+// dims, in case_tables.bind_dims' order
 enum MusDim { kMusNQ, kMusNV, kMusNM, kMusNSITE, kMusNSLOT, kMusNLEV, kMusNROUND, kMusNNZ, kMusNJE, kMusNSEED, kMusNGENT, kMusNW, kMusKD };
 
 // device allocations freed together; up(h, n) copies n elements from the host (h null: uninitialized)
@@ -63,7 +63,7 @@ inline void mus_ball_list(int nm, const int* jent_off, const int* jent_body, con
       sv.push_back(vadr[jent_body[e]]);
     }
     off[static_cast<size_t>(m) + 1] = static_cast<int>(sv.size() / 2);
-    // the review: the list's length equals the old loop's ball hits, counted independently (a duplicated or moved entry would
+    // the list's length equals the old loop's ball hits, counted independently (a duplicated or moved entry would
     // leave the outputs bitwise, since its writes repeat or land on distinct slots, so it must fail here instead)
     for (int e = jent_off[m]; e < jent_off[m + 1]; ++e) hits += body_jtype[jent_body[e]] == js::soft::kMJBall ? 1 : 0;
     const int len = off[static_cast<size_t>(m) + 1] - off[static_cast<size_t>(m)];
@@ -75,7 +75,7 @@ inline void mus_ball_list(int nm, const int* jent_off, const int* jent_body, con
 }
 
 #ifdef D16_X14_MILLARD
-// The Millard 2013 case's eleven arrays (muscle_ref_gate --export-gpu appends them for a Millard model; kmus_gate.py MILLARD, in this
+// The Millard 2013 case's eleven arrays (the export appends them for a Millard model; case_tables.MILLARD, in this
 // order): law [3] (kLawMillard, K sets, NC curves: 4 per set, then the muscles' own passive curves), mset [nm], pen_h, lce_min,
 // pfl_a, pfl_b [nm], mc_i [NC][2], mc_f [NC][8], mc_knot [nk][3], mc_sinmax [K], pfl_curve [nm]. Checked on the host (the kernels
 // carry no device asserts): the law, every muscle's set and passive curve in range, every curve at least 2 knots inside the knot
@@ -155,7 +155,7 @@ void mus_upload_tables(MusPool& P, const int* dm, void* const* a, MuscleTables<T
 #endif
 }
 
-// one substep k of the 14x reverse (the step 4): muscle_adj_taped on n worlds, the stream s. The caller zeroes u_bar before
+// one substep k of the 14x reverse: muscle_adj_taped on n worlds, the stream s. The caller zeroes u_bar before
 // k = 4 and chains (lce_k_bar, a_k_bar) into substep k - 1's (lce_{k+1}_bar, a_{k+1}_bar).
 template <class T, int NS, int KD, int NSLOT, int NQ, int NV, int KMUS_P(NM)>
 void launch_muscle_adj_taped(const MuscleTables<T>& t, const MusSlots<T>& sl, const MusBall& bl, const AdjTape<T>& tp, T dt, int n,
@@ -167,18 +167,18 @@ void launch_muscle_adj_taped(const MuscleTables<T>& t, const MusSlots<T>& sl, co
 
 
 #if defined(D16_BODY_MUS_SPLIT)
-// ---- The muscle stage by class (2026-11-08; tools/d16_bodies/MUSCLE_SPLIT.md, the review R1-R5) ----
-// A body header that defines D16_BODY_MUS_SPLIT (gen_body.py --mus-split) names two classes, 0 narrow and 1 wide, with each one's muscle count,
+// ---- The muscle stage by class ----
+// A body header that defines D16_BODY_MUS_SPLIT names two classes, 0 narrow and 1 wide, with each one's muscle count,
 // widths and slot count. Each class runs its own instantiation of the muscle stage on its own tables, derived on the host from the same case
-// arrays as the full tables (mus_classes.h), which stay uploaded: k_mus_equil runs on them (the Q3). R1: the class kernels loop over their
+// arrays as the full tables (mus_classes.h), which stay uploaded: k_mus_equil runs on them. The class kernels loop over their
 // class's muscles while every stride, tape word and per-muscle index stays global (NM).
-static_assert(D16_BODY_NV > 64, "the muscle split is a phase B body's (gen_body.py --mus-split)");
+static_assert(D16_BODY_NV > 64, "the muscle split is a phase B body's (NV > 64)");
 static_assert(D16_BODY_MC0_NM + D16_BODY_MC1_NM == D16_BODY_NM && D16_BODY_MC0_NM > 0 && D16_BODY_MC1_NM > 0, "the two classes cover the body's muscles");
 static_assert(D16_BODY_MC0_NS <= D16_BODY_NS && D16_BODY_MC0_KD <= D16_BODY_MKD && D16_BODY_MC1_NS <= D16_BODY_NS && D16_BODY_MC1_KD <= D16_BODY_MKD &&
                   D16_BODY_MC0_NSLOT <= D16_BODY_NSLOT && D16_BODY_MC1_NSLOT <= D16_BODY_NSLOT,
               "each class's widths are within the body's");
-// KMUS_SPLIT_PLANT 1 (gate builds only; the review): the wide class starts from acc = 0 instead of continuing the narrow sum (R3 broken), which
-// split_gate.py's bitwise comparison must catch in tau and q_bar
+// KMUS_SPLIT_PLANT 1 (gate builds only): the wide class starts from acc = 0 instead of continuing the narrow sum (a planted break), which
+// the split gate's bitwise comparison must catch in tau and q_bar
 #ifndef KMUS_SPLIT_PLANT
 #define KMUS_SPLIT_PLANT 0
 #endif
@@ -193,7 +193,7 @@ template <class T> struct MusClasses {
   MusSlots<T> sl[2];
 };
 
-// Derive (with R4's checks, mus_classes_host), check against the header and upload both classes' tables. dm / a: the case as
+// Derive (with mus_classes_host's checks), check against the header and upload both classes' tables. dm / a: the case as
 // mus_upload_tables takes it; t / sl: the full tables uploaded from the same arrays (the classes copy their value arrays, MusBall, seed and
 // erec_f); mc: out.
 template <class T, int NV>
@@ -203,7 +203,7 @@ void mus_class_upload(MusPool& P, const int* dm, void* const* a, const MuscleTab
   if (dm[kMusNV] != NV || dm[kMusNM] != D16_BODY_NM || dm[kMusNSLOT] != D16_BODY_NSLOT) mus_class_fail("the case is not this body's", -1, dm[kMusNM]);
   MusClassHost<T> h[2];
 #if defined(D16_BODY_MC_FILL)
-  mus_classes_host<T>(dm, a, CNS, CKD, true, h);   // the 12-round partition (gen_body --mus-fill)
+  mus_classes_host<T>(dm, a, CNS, CKD, true, h);   // the 12-round partition
 #else
   mus_classes_host<T>(dm, a, CNS, CKD, false, h);
 #endif
@@ -234,11 +234,11 @@ void mus_class_upload(MusPool& P, const int* dm, void* const* a, const MuscleTab
 }
 
 #if defined(D16_BODY_MUS_W2)
-constexpr bool kMusW2 = true;   // the narrow class at two warps per world (PREREG_MW2.md; k_mus.cuh's _w2 kernels, 64 threads)
+constexpr bool kMusW2 = true;   // the narrow class at two warps per world (k_mus.cuh's _w2 kernels, 64 threads)
 #else
 constexpr bool kMusW2 = false;
 #endif
-// One class's forward launch: c 0 the narrow class (at two warps when w2), 1 the wide class (continuing tau, R3). Tp: NoMusTape (k_mus) or a
+// One class's forward launch: c 0 the narrow class (at two warps when w2), 1 the wide class (continuing tau). Tp: NoMusTape (k_mus) or a
 // tape policy (k_mus_taped).
 template <class T, int NQ, int NV, int NM, class Tp>
 void mus_fwd_one(int c, bool w2, const MusClasses<T>& C, unsigned n, cudaStream_t s, const T* q, const T* lce, const T* a, const T* u, T dt, int niter,
@@ -272,8 +272,8 @@ void mus_fwd_one(int c, bool w2, const MusClasses<T>& C, unsigned n, cudaStream_
     k_mus<T, D16_BODY_MC1_NS, D16_BODY_MC1_KD, D16_BODY_MC1_NSLOT, NQ, NV, NM, D16_BODY_MC1_NM, kMusWideAccIn><<<n, 32, 0, s>>>(
         C.t[1], C.sl[1], q, lce, a, u, dt, niter, tau, lce_o, a_o, F_o);
 }
-// The forward's two launches, narrow from acc = 0 (at two warps in a D16_BODY_MUS_W2 build) and then wide continuing tau (R3), on stream s.
-// R5: step_t and the gate binding call this, so no caller can launch one class alone.
+// The forward's two launches, narrow from acc = 0 (at two warps in a D16_BODY_MUS_W2 build) and then wide continuing tau, on stream s.
+// step_t and the gate binding call this, so no caller can launch one class alone.
 template <class T, int NQ, int NV, int NM, class Tp>
 void mus_fwd_cls(const MusClasses<T>& c, unsigned n, cudaStream_t s, const T* q, const T* lce, const T* a, const T* u, T dt, int niter, T* tau,
                  T* lce_o, T* a_o, T* F_o, Tp tp) {
@@ -294,8 +294,8 @@ void mus_fwd_cls_sel(int sel, const MusClasses<T>& c, unsigned n, cudaStream_t s
   mus_fwd_one<T, NQ, NV, NM>(0, kMusW2 && sel < 3, c, n, s, q, lce, a, u, dt, niter, tau, lce_o, a_o, F_o, tp);
   if (sel == 0 || sel == 3) mus_fwd_one<T, NQ, NV, NM>(1, false, c, n, s, q, lce, a, u, dt, niter, tau, lce_o, a_o, F_o, tp);
 }
-// One class's adjoint launch (muscle_adj_taped, one substep): c 0 narrow (two warps when w2) writing qmus, 1 wide continuing it (R3). MusBall is
-// global (indexed by the global muscle, holding row slots and dofs), so both classes take the full tables' (the Q1).
+// One class's adjoint launch (muscle_adj_taped, one substep): c 0 narrow (two warps when w2) writing qmus, 1 wide continuing it. MusBall is
+// global (indexed by the global muscle, holding row slots and dofs), so both classes take the full tables'.
 template <class T, int NQ, int NV, int NM>
 void muscle_adj_taped_one(int c, bool w2, const MusClasses<T>& C, const MusBall& bl, const AdjTape<T>& tp, T dt, int n, const T* tau_bar,
                           const T* lce_next_bar, const T* a_next_bar, T* qmus, T* lce_bar, T* a_bar, cudaStream_t s) {
@@ -315,7 +315,7 @@ void muscle_adj_taped_one(int c, bool w2, const MusClasses<T>& C, const MusBall&
   launch_muscle_adj_taped<T, D16_BODY_MC1_NS, D16_BODY_MC1_KD, D16_BODY_MC1_NSLOT, NQ, NV, NM, D16_BODY_MC1_NM, kMusWideAccIn>(
       C.t[1], C.sl[1], bl, tp, dt, n, tau_bar, lce_next_bar, a_next_bar, qmus, lce_bar, a_bar, s);
 }
-// The adjoint's two launches (adj14_control_step_mus's), narrow writing qmus and then wide continuing it (R3)
+// The adjoint's two launches (adj14_control_step_mus's), narrow writing qmus and then wide continuing it
 template <class T, int NQ, int NV, int NM>
 void launch_muscle_adj_taped_cls(const MusClasses<T>& c, const MusBall& bl, const AdjTape<T>& tp, T dt, int n, const T* tau_bar,
                                  const T* lce_next_bar, const T* a_next_bar, T* qmus, T* lce_bar, T* a_bar, cudaStream_t s = 0) {

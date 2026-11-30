@@ -1,18 +1,18 @@
-"""The soft law's GPU control step (bindings/soft_engine_ext.cu) behind tools/d16/soft_capi.py's API, on device tensors.
+"""The soft law's GPU control step (bindings/soft_engine_ext.cu) behind soft_capi.py's API, on device tensors.
   eng = SoftEngine(n, bodies=None, dtype=torch.float32, fmad=True)
   out = eng.control_step_batch(qpos, qvel, warm, ctrl, foot_friction)   # dict(qpos, qvel, warm, stats, xpos, xquat, xvel, xangvel)
   eng.flags()   # the OR of every world's flag word since the last eng.zero_flags(); read once per iteration (a host sync)
 All buffers are allocated once here; control_step_batch launches only (graph-capturable). The extension's name carries the model
-header's hash and a hash of its nvcc flags (memory: ext-build-name-must-be-unique-per-flag-set)."""
+header's hash and a hash of its nvcc flags."""
 import hashlib
 import os
+from diffneusim.options import OPTIONS as _OPT
 import pathlib
 
 import numpy as np
 import torch
 
-from diffneusim._paths import ROOT as ROOT  # (3a) the repo root
-# (3a) was: sys.path.insert(0, str(ROOT / "tools" / "d16"))
+from diffneusim._paths import ROOT as ROOT  # the package directory
 from diffneusim.engine import hand_format  # noqa: E402
 from diffneusim.engine import tape_format  # noqa: E402
 from diffneusim.engine import soft_capi  # noqa: E402
@@ -22,43 +22,45 @@ NQ, NV, NU, NSUB = 36, 35, 29, 4
 ROWS, IDENTITY, ALLBIG = 31, 15, 47   # control_step parts: the row-count order + big kernel (v10b's production dispatch); v0's
 # identity; every world on the big kernel
 ORDER_IT, TAIL_PAD = 16384, 32768   # v15 arms: k_order_it (rows x previous iterations); the padded heavy launch + fork-join
-TA = ROWS | ORDER_IT | TAIL_PAD   # v15b's tail-aware dispatch (substeps 1-3; substep 0 keeps the row order): production since
-# 2026-11-02 21:2x (the review's GO) wherever it is defined (f32, one chunk, n > the extension's K); its outputs, tape and adjoint
-# are bitwise ROWS' (b3 TA)
+TA = ROWS | ORDER_IT | TAIL_PAD   # v15b's tail-aware dispatch (substeps 1-3; substep 0 keeps the row order): production
+# wherever it is defined (f32, one chunk, n > the extension's K); its outputs, tape and adjoint
+# are bitwise ROWS'
 ROWS_ARCHS = {(9, 0)}   # the devices whose production dispatch is the row order although TA is defined: sm_90 (the H200), where
-# the row order measured faster (diag job 11609408, 11-04 03:1x, 4096 worlds, one process, A/B/A at 1,980 MHz: forward 2.047 vs
+# the row order measured faster (4096 worlds, one process, A/B/A at 1,980 MHz: forward 2.047 vs
 # 2.203 ms on c4096_long13 and 2.040 vs 2.271 on the held-out corpus, step + gradient 2.986 vs 3.152 and 3.076 vs 3.319); TA
-# stays on sm_89 (the 4090, 1.200 vs 1.228 ms: prod_c75aea8c's b3) and on every device not measured. The outputs, the tape and
-# the adjoint are the same bits either way (b3 TA), so this choice moves the time only
+# stays on sm_89 (the 4090, 1.200 vs 1.228 ms) and on every device not measured. The outputs, the tape and
+# the adjoint are the same bits either way, so this choice moves the time only
 _EXT = {}
 
 
 def load_ext(fmad=True, verbose=False, init=True, comdr=False):
     """build (once per flag set) and load the extension; init=False only builds (a CPU prebuild with CUDA hidden). comdr: the
-    deck-only COMDR build (-DD16_G1_COMDR: a per-world CoM offset of the anchor body, tools/g1_seconds/COMDR_DESIGN.md), set only by
+    deck-only COMDR build (-DD16_G1_COMDR: a per-world CoM offset of the anchor body), set only by
     this argument (no environment variable), its own library name and cache key"""
     key = (bool(fmad), bool(comdr))
     if key in _EXT:
         return _EXT[key]
     law = ROOT / "models" / "derived" / "unitree_g1_soft_law.json"
     assert hashlib.sha256(law.read_bytes()).hexdigest()[:12] == MODEL_ID.split("_")[-1], "the law JSON is not the generated header's"
-    if soft_capi.LAW != law:   # D16_G1_LAW: the same G1 with other contact pairs. The header (l1_gen.py) holds no pair or geom
+    if soft_capi.LAW != law:   # D16_G1_LAW: the same G1 with other contact pairs. The header holds no pair or geom
         # data and L2 reads the pair table at run time (np <= kV2NP), so this build serves it if everything but the pairs is equal
         import json
         alt, prod = json.loads(soft_capi.LAW.read_text()), json.loads(law.read_text())
         strip = lambda d: {k: v for k, v in d.items() if k not in ("pairs", "derived")}  # noqa: E731
         assert strip(alt) == strip(prod), f"{soft_capi.LAW} differs from the production law beyond its pairs"
         assert len(alt["pairs"]) <= len(prod["pairs"]), "more pairs than the compiled capacity"
-    # the #53 runner's engine cache (the review's rule 3, 11-11): D16_ENGINE_SRC_ROOT names ONE canonical tree per engine source hash, so the
+    # an engine cache: D16_ENGINE_SRC_ROOT names ONE canonical tree per engine source hash, so the
     # sources and include paths torch's JIT keys on are the same for every commit with this engine (built once, reused). Fail fast if its
     # engine sources differ from this tree's (bindings/, core/, byte for byte)
-    src = pathlib.Path(os.environ["D16_ENGINE_SRC_ROOT"]).resolve() if os.environ.get("D16_ENGINE_SRC_ROOT") else ROOT
+    src = pathlib.Path(_OPT["D16_ENGINE_SRC_ROOT"]).resolve() if _OPT.get("D16_ENGINE_SRC_ROOT") else ROOT
     if src != ROOT:
         for d in ("bindings", "core"):
             mine = sorted(q.relative_to(ROOT) for q in (ROOT / d).rglob("*") if q.is_file())
             theirs = sorted(q.relative_to(src) for q in (src / d).rglob("*") if q.is_file())
             assert mine == theirs and all((ROOT / q).read_bytes() == (src / q).read_bytes() for q in mine), \
                 f"D16_ENGINE_SRC_ROOT={src}: its {d}/ differs from this tree's"
+    from diffneusim.engine import torch_req
+    torch_req.check()   # a torch whose headers need C++20 stops here with the install line, not in the compiler
     from torch.utils.cpp_extension import load
     # the gate build (f64 correctness, -fmad=false) keeps the device asserts (JS_DEVICE_ASSERT, -DJS_DEVICE_ASSERTS); production drops them
     flags = ["-O3", "-std=c++17", "-lineinfo"] + ([] if fmad else ["-fmad=false", "-DJS_DEVICE_ASSERTS"]) + \
@@ -67,10 +69,10 @@ def load_ext(fmad=True, verbose=False, init=True, comdr=False):
     if comdr:
         flags.append("-DD16_G1_COMDR")
     # the flags and every file the build reads (its include closure, every generated header): the flags alone reused a stale build
-    # after any source edit (ENGINE_UNIFY_PLAN.md item 3.0.5). Hashed over src, the tree the build reads (D16_ENGINE_SRC_ROOT's bindings/
+    # after any source edit. Hashed over src, the tree the build reads (D16_ENGINE_SRC_ROOT's bindings/
     # and core/ are asserted byte-identical to this tree's above, so the tag is the same either way)
     import importlib.util
-    _s = importlib.util.spec_from_file_location("d16_build_tag", ROOT / "engine" / "build_tag.py")   # (3b g1) was: ROOT / "tools" / "d16" / "build_tag.py"
+    _s = importlib.util.spec_from_file_location("d16_build_tag", ROOT / "engine" / "build_tag.py")
     BT = importlib.util.module_from_spec(_s)
     _s.loader.exec_module(BT)
     tag = BT.tag(src, [src / "bindings" / "soft_engine_ext.cu"], flags)
@@ -104,10 +106,10 @@ class SoftEngine:
         self.n, self.dt = n, dtype
         f = lambda *shape: torch.zeros(*shape, dtype=dtype, device=device)  # noqa: E731
         i = lambda *shape, dt=torch.int32: torch.zeros(*shape, dtype=dt, device=device)  # noqa: E731
-        # the hand's size from the extension's compiled layout (soft_hand_layout's output length changed with min_nu, 31232470:
+        # the hand's size from the extension's compiled layout (soft_hand_layout's output length changed with min_nu:
         # an 18-int buffer read at [17] overflowed and read rowmeta, a segfault on the laptop GPU)
         hw = int(self.ext.hand_words())
-        # and the named C ABI agrees (the 891f7639: hand_format.layout asserts the library's entry count and names, so a
+        # and the named C ABI agrees (hand_format.layout asserts the library's entry count and names, so a
         # reorder of the same length fails too); its words at the decoder's capacities must equal the compiled layout's
         h = hand_format.layout(self.soft.lib, NV)
         assert h["words"] == hw, ("the C ABI's hand layout is not the one the kernels are compiled with", h["words"], hw)
@@ -117,7 +119,7 @@ class SoftEngine:
                       kflags=i(n), nls=i(n), nfact=i(n), cycles=i(n, dt=torch.int64), flags=i(n), stats=i(n, NSUB, 6),
                       order=i(n), nbig=i(self.chunks))
         # the tape (tape=True): [n, NSUB, words] per control step, written by the forward (k_post: every word but POSE; k_pre: POSE)
-        # and read by adjoint(); the words from the compiled layout, checked against the named ABI (count, names: 891f7639)
+        # and read by adjoint(); the words from the compiled layout, checked against the named ABI (count, names)
         tw = int(self.ext.tape_words())
         tl = tape_format.layout(self.soft.lib, NQ, NV, 64, 192, 32)
         assert tl["words"] == tw, ("the C ABI's tape layout is not the one the kernels are compiled with", tl["words"], tw)

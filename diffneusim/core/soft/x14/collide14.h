@@ -2,7 +2,7 @@
 // Portions of this file are translated from MuJoCo 3.16.0 (https://github.com/google-deepmind/mujoco), Copyright 2021
 // DeepMind Technologies Limited, licensed under the Apache License, Version 2.0. Changed by this project: transcribed to
 // templated C++ (double, float), restricted to an ellipsoid against a plane. See core/soft/NOTICE.md.
-// D16 14x (2026-11-03; tools/d16_14x/FLOOR_CONTACT_TABLE.md decision C): MuJoCo's plane-ellipsoid collision, for
+// D16 14x: MuJoCo's plane-ellipsoid collision, for
 // MuscleMimic's 19 floor-contact ellipsoids. MuJoCo 3.16.0 collides a plane with an ellipsoid through mjc_PlaneConvex
 // (engine_collision_driver.c:50's table; engine_collision_convex.c:1091-1120): the ellipsoid's support point v along the plane's
 // -normal (mjc_ellipsoidSupport :262-294), dist = normal . (v - plane pos), one contact (a geom without mesh data) at

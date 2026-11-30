@@ -1,6 +1,6 @@
 #pragma once
-// D16 14x L2 (2026-11-02; tools/d16_14x/KPRE14_PREREG.md): collision and constraint rows of one world per 32-thread
-// block, after kp14.cuh's p14_world, into the hand (core/soft/hand.h), gated (P2) against the CPU 14x hand (s14_hand,
+// D16 14x L2: collision and constraint rows of one world per 32-thread
+// block, after kp14.cuh's p14_world, into the hand (core/soft/hand.h), gated against the CPU 14x hand (s14_hand,
 // bindings/soft14_capi.cpp). The plain build, correct first:
 //   GEOM    lanes over geoms: the world position and z axis (the colliders read a geom's rotation only through it)
 //   COLLIDE lanes over pairs in rounds of 32: collide.h's colliders (the CPU law's), kept iff dist < margin; the contacts
@@ -25,9 +25,9 @@ namespace d16 {
 namespace l2x14 {
 namespace MD = D16_X14_NS;
 using kp14::Shared14;
-// NR: the row cap, 255 (2026-11-04, the review; was 192, which sit_stand's 214 rows and mm training's fallen worlds exceed).
+// NR: the row cap, 255 (was 192, which sit_stand's 214 rows and mm training's fallen worlds exceed).
 // 255 is the record formats' ceiling: the tape hdr's nefc and the hand's conmeta row0 are u8. Above it: fail-fast (overflow).
-#if defined(D16_NV_GT64)   // phase B (PHASE_B.md section 3, items 5 and 6): 20 support slots, and the hand's M block is kernel P's split storage, copied as it is
+#if defined(D16_NV_GT64)   // phase B: 20 support slots, and the hand's M block is kernel P's split storage, copied as it is
 constexpr int NC = 64, NR = 255, KD = 20;
 constexpr js::soft::HandLayout HL = js::soft::hand_layout(MD::NV, NC, NR, KD, ::d16::split::WORDS);
 static_assert(HL.ntri == ::d16::split::WORDS && KD % 4 == 0, "the hand's M block is the split storage; the support dofs pack 4 per word");
@@ -56,7 +56,7 @@ template <class T> constexpr bool l2s_fits() {
 static_assert(l2s_fits<float>() && l2s_fits<double>(), "L2's scratch fits over kernel P's dead regions A and U");
 
 template <class T> __device__ __forceinline__ T ldv(const T* V, int i) { return __ldg(V + i); }
-// the model's index tables at a lane-varying index: the global copy through the read-only path (gen14.py's g<name>), not the
+// the model's index tables at a lane-varying index: the global copy through the read-only path (the generated g<name>), not the
 // constant cache, which serves distinct addresses one per pass
 #define G14(name, i) __ldg(&MD::g##name[i])
 __device__ __forceinline__ int warp_excl(int x, int lane, int* total) {   // exclusive prefix sum over lanes, and the total
@@ -69,8 +69,8 @@ __device__ __forceinline__ int warp_excl(int x, int lane, int* total) {   // exc
 // TM (compile time, the cost model only; off in every gated or production build): clock marks into tm[0..7] (start, the M
 // copy, GEOM, COLLIDE, LIMITS, the contact row scan, CONTACT, the smooth block and counts), lane 0.
 // TP (compile time, the taped forward): the active-limit mask into the tape record's clamp words at limmask (bit l of word
-// l / 32: limit l has a row this substep; at most one side can be active, gen14 asserts range > 2 margin), so the adjoint
-// reads the forward's limit set instead of deciding it again from q (59 / C, 2026-11-03: 3 of 4,096 worlds differed in f32)
+// l / 32: limit l has a row this substep; at most one side can be active, the generator asserts range > 2 margin), so the adjoint
+// reads the forward's limit set instead of deciding it again from q (which once made 3 of 4,096 worlds differ in f32)
 template <class T, bool TM = false, bool TP = false>
 __device__ void l2x14_world(Shared14<T>& s, const T* __restrict__ V, T* rec, int* nefc_out, int lane, long long* tm = nullptr,
                             T* limmask = nullptr) {
@@ -181,7 +181,7 @@ __device__ void l2x14_world(Shared14<T>& s, const T* __restrict__ V, T* rec, int
     nrow += tot;
   }
 #if defined(D16_NV_LE32)
-  // the record's second clamp word: the loop above writes one mask word per 32 limits, and at most 32 limits leave this word to nobody; the tape is not cleared, and every record word is written (A3's gate 3)
+  // the record's second clamp word: the loop above writes one mask word per 32 limits, and at most 32 limits leave this word to nobody; the tape is not cleared, and every record word is written
   if constexpr (TP) {
     if (MD::NLIM <= 32 && lane == 0) tape_put_u(limmask, 1, 0u);
   }

@@ -1,9 +1,9 @@
 #pragma once
-// D16 muscle stage (2026-11-02): the CPU reference of the muscle stage in the new
+// D16 muscle stage: the CPU reference of the muscle stage in the new
 // layout, written as host / device templates so the GPU stage reuses it (the core/soft/*.h pattern). Lane = muscle.
 //
-// Per muscle m, in the order today's engine runs a substep (gpu_fullbody_vec_env.py: activation, then the step):
-//   1. a = activation_step(u, a_prev, dt)                   a copy of core/mtu/activation.h (gmath below)
+// Per muscle m, in the order the previous DiffNeuSim engine runs a substep (activation, then the step):
+//   1. a = activation_step(u, a_prev, dt)                   a copy of the previous engine's activation (gmath below)
 //   2. the via polyline p_j (fixed sites and moving sites, whose offset is a quartic in one joint angle) and l_MTU
 //   3. the moment-arm row r_m = dl_m/dq on the muscle's own dofs D_m (below)
 //   4. the fibre: Geyer 2010 backward-Euler equilibrium by Newton from the warm start (mtu_solve's Song branch,
@@ -18,15 +18,15 @@
 // polyline), so the generator leaves it out: the free root always, and the common chain above the muscle. D_m is
 // therefore model-sized and small (myoLeg26 mean 2.3, max 4; 14x mean 2.9, max 5).
 //
-// Model values are read through the hook-2 accessor mv.at(field, p) with p written exactly as the load
-// (core/soft/EXTENSION_HOOKS.md), the view being the ModelView<Policy> (host and device; MVShared by default).
+// Model values are read through the hook-2 accessor mv.at(field, p) with p written exactly as the load;
+// the view is the ModelView<Policy> (host and device; MVShared by default).
 //
 // Scope (fail fast at the generator): Geyer 2010 or Millard 2013 muscles, one law per model; via polylines only (today's
 // engine has no wrapping), no compound joints.
 //
-// The law (2026-11-05; tools/d16_x14adj/MILLARD14_DESIGN.md). Geyer 2010 is today's code, unchanged. Millard 2013's damped
+// The law: Geyer 2010 is today's code, unchanged. Millard 2013's damped
 // equilibrium (Millard et al. 2013 Eq. 8, with Eq. 7's fibre lower bound, and Eqs. 14-15 for a rigid tendon) is the section
-// "4m" below, ported operation for operation from core/mtu/solve.h (millard_eval, mtu_solve's l_ce Newton and rigid branch,
+// "4m" below, ported operation for operation from the previous engine's Millard solve (millard_eval, mtu_solve's l_ce Newton and rigid branch,
 // mtu_solve_vjp), which stays its oracle. Its fields in MuscleTables exist under JS_MUS_MILLARD: always on the host (the CPU
 // references read either law and dispatch on t.law), and on the device only in a build with -DD16_X14_MILLARD (engine14
 // compiles a Millard case's extension with it). A Geyer device build therefore preprocesses to today's source.
@@ -39,8 +39,8 @@
 #include "../kin/kinematic_tree.h"
 #include "gpu/model_view.cuh"
 
-// rigid = 2 (2026-11-04, the review for the jump pair's J2-clean; tools/d16_14x/RIGID_TENDON_ASSESSMENT.md): a third value of the
-// per-muscle rigid table, the rigid closed form with the old engine's fix (ea5f010f, DN_GEYER_RIGID_FIX): the fibre damping
+// rigid = 2: a third value of the
+// per-muscle rigid table, the rigid closed form with the old engine's fix (DN_GEYER_RIGID_FIX): the fibre damping
 // beta v0 and the force floored at 0 (no clamp: lce_min is 0 for Geyer, and gate (a) never reached it). Values 0 and 1 keep
 // today's expressions. On the device the branch is compiled only with -DD16_RIGID2 (engine14's X14_RIGID2=1), so production
 // builds carry no new code; the host refuses a case with rigid = 2 on a build without it (engine14.init_model).
@@ -52,7 +52,7 @@ namespace js::soft {
 
 // Loops over a muscle's sites (j < NS) and row slots (k < KD) run to the compile-time bound with a guard (j < n), so that
 // on the GPU every index into p[], g[] and r[] is a constant after unrolling and the arrays live in registers, not in
-// local memory (ITEM4_FIX1_PREREG.md). The same operations run in the same order as a runtime-bounded loop.
+// local memory. The same operations run in the same order as a runtime-bounded loop.
 #if defined(__CUDA_ARCH__)
 #define JS_MUS_UNROLL _Pragma("unroll")
 #else
@@ -79,14 +79,14 @@ template <int KD, class S> DN_HOST_DEVICE S row_get(const S* r, int slot) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// The Geyer 2010 curves and MuJoCo's activation dynamics, copied operation for operation from core/mtu/curves.h and
-// core/mtu/activation.h (P1a gates the copies bitwise against those originals). Two changes, value-neutral for double:
-// the math calls are unqualified (so a forward-mode Dual finds its overloads by ADL; curves.h calls so3::js_exp
+// The Geyer 2010 curves and MuJoCo's activation dynamics, copied operation for operation from the previous
+// DiffNeuSim engine's curves and activation (a gate checks the copies bitwise against those originals). Two changes, value-neutral for double:
+// the math calls are unqualified (so a forward-mode Dual finds its overloads by ADL; the original curves call so3::js_exp
 // qualified, which a Dual cannot use), and `x <= y` is written `y >= x` (the Dual type defines >= on two Duals, not <=).
 namespace gmath {
 using so3::js_exp;
 
-// R3 (ITEM4_ENTRY_ARMS_PREREG.md, adopted 19:4x after G3 passed on both models): on the device in f32 the fibre's variable
+// The fast intrinsics (adopted after the 2e-4 force check passed on both models): on the device in f32 the fibre's variable
 // divisions, 1 / |d| and the force-length exp use the fast intrinsics (-DF_MUS_EXACT turns them off); on the host and in
 // f64 they are the plain expressions, so the CPU references and the f64 gate build are unchanged.
 template <class S> DN_HOST_DEVICE inline S fdiv(S a, S b) { return a / b; }
@@ -141,7 +141,7 @@ template <class S> DN_HOST_DEVICE S f_vce0(S v0, S K, S N, S* dval = nullptr) {
   if (dval) *dval = fdiv(S(2) - c, b * b);
   return N - fdiv(v0 - S(1), b);
 }
-// The same curves with the constant denominator's reciprocal passed in (ie = 1 / e): a / e becomes a * ie (fix 2).
+// The same curves with the constant denominator's reciprocal passed in (ie = 1 / e): a / e becomes a * ie.
 template <class S> DN_HOST_DEVICE S f_lce0_i(S l0, S C, S iW, S* dval = nullptr) {
   S u = (l0 - S(1)) * iW;
   S au = u < S(0) ? -u : u;
@@ -196,10 +196,10 @@ template <class S> DN_HOST_DEVICE S muscle_dynamics(S u, S a, S tau_act, S tau_d
 template <class S> DN_HOST_DEVICE S activation_step(S u, S a_prev, S dt, S tau_act, S tau_deact, S tausmooth) {
   return act_clip01(a_prev + dt * muscle_dynamics(u, a_prev, tau_act, tau_deact, tausmooth));
 }
-// activation_step's VJP, from core/mtu/activation.h activation_step_vjp operation for operation, with ONE deliberate change:
+// activation_step's VJP, from the previous engine's activation_step_vjp operation for operation, with ONE deliberate change:
 // the clip gates are CLOSED intervals, u in [0, 1] (and a_prev, a_pre), the branch the forward's act_clip01 takes at an exact
 // boundary (x < 0 ? 0 : (x > 1 ? 1 : x) is the identity at 0 and 1). Today's adjoint uses open intervals, so at an exact
-// boundary it drops a derivative its own forward has (item 3's T2 found it on the constructed u = 0 / 1 states). Equal to
+// boundary it drops a derivative its own forward has (a VJP test found it on the constructed u = 0 / 1 states). Equal to
 // today's everywhere else. ACCUMULATES into u_bar and a_prev_bar.
 template <class S> DN_HOST_DEVICE S act_sigmoid_d(S x) {
   return (x > S(0) && x < S(1)) ? S(30) * x * x * (x - S(1)) * (x - S(1)) : S(0);
@@ -282,9 +282,9 @@ template <class P> struct MuscleTables {
   const P* pfl_b = nullptr;
   int ncurve = 0;                 // the curves: 4 per set (index 4 k + c), then the muscles' own passive curves
   const int* pfl_curve = nullptr; // [nm] the curve the muscle's passive force reads: its set's (4 k + kMCurvePFL) or its own
-                                  // (the review, 11-05: exact per-muscle tables where the loader's affine map is not the identity)
+                                  // (exact per-muscle tables where the loader's affine map is not the identity)
   const int* mc_i = nullptr;      // [2 ncurve]: curve i starts at knot mc_i[2 i] and has mc_i[2 i + 1] knots
-  const P* mc_f = nullptr;        // [8 ncurve]: x0, x1, dx, inv_dx, a_y0, a_d0, a_y1, a_d1 (core/mtu/curve_table.h's view)
+  const P* mc_f = nullptr;        // [8 ncurve]: x0, x1, dx, inv_dx, a_y0, a_d0, a_y1, a_d1 (the previous engine's curve-table view)
   const P* mc_knot = nullptr;     // [3 knots]: per knot y, dy/dx, d2y/dx2 (interleaved, so a cell's two knots are 6 consecutive values)
   const P* mc_sinmax = nullptr;   // [nmset] sin(phi_max) of the set's maximum_pennation_angle
 #endif
@@ -455,11 +455,11 @@ DN_HOST_DEVICE int muscle_row(const MuscleTables<P>& t, const MV& mv, const kin:
   return nd;
 }
 
-// muscle_row with one cross product per joint entry (fix 4, ITEM4_FIX4_PREREG.md): an entry's moment
+// muscle_row with one cross product per joint entry: an entry's moment
 // sum_{j in M} (p_j - c) x g_j is formed as P(M) - c x G(M), with P(M) = sum_{j in M} p_j x g_j and G(M) = sum_{j in M} g_j.
 // P and G are formed once per run of equal masks along the entry order (p_j x g_j inside the sum: no per-site array,
-// which cost residency in fix 4; fix 4b). The same math as
-// muscle_row with different rounding (the P1 path keeps muscle_row); the slide branch's sum G(M) is muscle_row's, bitwise.
+// which cost residency in an earlier form). The same math as
+// muscle_row with different rounding (the parity path keeps muscle_row); the slide branch's sum G(M) is muscle_row's, bitwise.
 template <int NS, int KD, class S, class P, class MV>
 DN_HOST_DEVICE int muscle_row_ms(const MuscleTables<P>& t, const MV& mv, const kin::Pose<S>* pose, const S* q, int m,
                                        const so3::Vec3<S>* p, const so3::Vec3<S>* g, int n, S* r) {
@@ -529,11 +529,11 @@ DN_HOST_DEVICE int muscle_row_ms(const MuscleTables<P>& t, const MV& mv, const k
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// 4. the fibre. geyer_residual is mtu_residual's Song branch operation for operation (core/mtu/solve.h), so the
+// 4. the fibre. geyer_residual is the previous engine's mtu_residual Song branch, operation for operation, so the
 // niter-40 solve below is bitwise today's mtu_solve<double> on a Geyer 2010 muscle.
 // f_v multiplies the parallel elastic force as in the primary source: Geyer & Herr 2010 (IEEE TNSRE 18(3)), Appendix II, p. 8:
 // "Fm = Fse = Fce + Fpe - Fbe", "Fpe = Fmax((lce - lopt)/(lopt eps_pe))^2 fv(vce) with the PE reference strain eps_pe = w", which "allows
-// to rewrite fv(vce) = (Fse + Fbe)/(A Fmax fl(lce) + F*pe)" (checked 2026-11-10 against the paper's PDF). The beta * v0 fibre damping term
+// to rewrite fv(vce) = (Fse + Fbe)/(A Fmax fl(lce) + F*pe)" (checked against the paper's PDF). The beta * v0 fibre damping term
 // is this law's addition (the muscle's beta_damp), not the paper's.
 template <class S>
 DN_HOST_DEVICE S geyer_residual(S l_ce, S l_mtu, S l_ce_prev, S A, S dt, const GeyerPar<S>& p, S* dR) {
@@ -557,7 +557,7 @@ DN_HOST_DEVICE S geyer_residual(S l_ce, S l_mtu, S l_ce_prev, S A, S dt, const G
 }
 
 // mtu_solve's Song rigid-tendon closed form: l_ce = l_mtu - l_slack, nothing to solve (and, as today, no beta term).
-// rigid = 2 (D16_RIGID2_ON): the same with ea5f010f's fix, f + beta v0 and F floored at 0, in its order.
+// rigid = 2 (D16_RIGID2_ON): the same with the old engine's fix, f + beta v0 and F floored at 0, in its order.
 template <class S>
 DN_HOST_DEVICE S geyer_rigid(S l_mtu, S l_ce_prev, S A, S dt, const GeyerPar<S>& p, S* F) {
   S l_ce = l_mtu - p.lslack;
@@ -656,9 +656,9 @@ DN_HOST_DEVICE S muscle_fiber_x(S l_mtu, S l_ce_prev, S A, S dt, const GeyerPar<
 // ---------------------------------------------------------------------------------------------------------------------
 // 4m. The Millard 2013 fibre (Millard, Uchida, Seth, Delp 2013, J Biomech Eng 135:021005), backward Euler in l_ce:
 //   R(l_ce) = f_T(l_T / l_s) - cos(phi) [A f_L(l0) f_V(v0) + f_PE(a_m l0 + b_m) + beta v0],  F = F_max f_T(l_T / l_s)
-// with fixed-width pennation (sin(phi) = h / l_ce, clamped at sin(phi_max)) and l_T = l_mtu - l_ce cos(phi): core/mtu/solve.h's
+// with fixed-width pennation (sin(phi) = h / l_ce, clamped at sin(phi_max)) and l_T = l_mtu - l_ce cos(phi): the previous engine's
 // millard_eval, mtu_solve and mtu_solve_vjp, operation for operation, so a niter-N solve here is bitwise mtu_solve<double>'s
-// on the same muscle (gate 2). The curves are the loader's baked quintic-Hermite tables (core/mtu/curve_table.h's evaluator,
+// on the same muscle. The curves are the loader's baked quintic-Hermite tables (the previous engine's curve-table evaluator,
 // the same arithmetic on the tables' interleaved layout). S is the arithmetic type (T, or a forward-mode Dual for the IFT);
 // P the tables'.
 enum MCurve : int { kMCurveAFL = 0, kMCurvePFL = 1, kMCurveTFL = 2, kMCurveFV = 3 };   // dnmodel.h's push order
@@ -932,9 +932,9 @@ DN_HOST_DEVICE SD millard_fiber_ift(const MuscleTables<P>& t, S lce, SD l_mtu, S
 // ---------------------------------------------------------------------------------------------------------------------
 // One lane: activation, path, row, fibre. The caller reduces tau and the wrenches in model order.
 // ---------------------------------------------------------------------------------------------------------------------
-// Fix 2 (ITEM4_FIX2_PREREG.md): the fibre with its per-muscle reciprocals hoisted out of the Newton iteration. The same
+// The fibre with its per-muscle reciprocals hoisted out of the Newton iteration. The same
 // residual and Newton step, with a / c written a * (1 / c) for every constant c; only the rounding differs from
-// geyer_residual / muscle_fiber, which stay bitwise today's mtu_solve (the P1 parity path).
+// geyer_residual / muscle_fiber, which stay bitwise today's mtu_solve (the parity path).
 template <class S> struct GeyerInv {
   S lslack, lopt, dtvl, eref, pe_eps, hW, W;   // 1 / l_slack, 1 / l_opt, 1 / (dt v_max l_opt), 1 / e_ref, 1 / pe_eps, 1 / (W / 2), 1 / W
 };
@@ -1013,7 +1013,7 @@ DN_HOST_DEVICE void muscle_lane(const MuscleTables<P>& t, const MV& mv, const ki
   const GeyerPar<S> gp = muscle_par<S>(t, mv, m);
   o.lce = muscle_fiber<S>(o.l, lce_prev, o.a, dt, gp, niter, tol, &o.F, &o.iters);
 }
-// the same lane with the hoisted fibre (fix 2: the GPU kernels' form)
+// the same lane with the hoisted fibre (the GPU kernels' form)
 template <int NS, int KD, class S, class P, class MV>
 DN_HOST_DEVICE void muscle_lane_h(const MuscleTables<P>& t, const MV& mv, const kin::Pose<S>* pose, const S* q,
                                         S dt, int m, S u, S a_prev, S lce_prev, int niter, S tol,
@@ -1071,7 +1071,7 @@ DN_HOST_DEVICE void muscle_wrench_add(const MuscleTables<P>& t, int m, S F, cons
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// The muscle VJP's per-lane pieces (item 3). The geometry's second-order part (J_r tau_bar and the ball term) is in the
+// The muscle VJP's per-lane pieces. The geometry's second-order part (J_r tau_bar and the ball term) is in the
 // caller, which owns the poses.
 
 template <class S, class P, class MV>
@@ -1101,7 +1101,7 @@ DN_HOST_DEVICE void muscle_fiber_vjp(S lce, S l, S lp, S A, S dt, const GeyerPar
 #endif
     const S fv = gmath::f_vce0(v0, p.K, p.N, &dfv);
 #ifdef D16_RIGID2_ON
-    if (p.rigid == 2) {   // ea5f010f's fixed branch: F = F_max [f_v (f_pe + A f_l) - f_be + beta v0], floored at 0
+    if (p.rigid == 2) {   // the fixed branch (DN_GEYER_RIGID_FIX): F = F_max [f_v (f_pe + A f_l) - f_be + beta v0], floored at 0
       const S fib = fv * (fpe + A * fl) - fbe + p.beta * v0;   // the forward's expression, in its order: it decides the floor
       if (!(p.fmax * fib > S(0))) { l_bar = l_bar + lce_bar; return; }   // on the floor: only the fibre-state path
       const S dF_dlce2 = p.fmax * (dfv * idtv * (fpe + A * fl) + fv * (dpe + A * dfl) / p.lopt - dbe / p.lopt + p.beta * idtv);
@@ -1167,8 +1167,8 @@ DN_HOST_DEVICE void muscle_fiber_vjp_h(S lce, S l, S lp, S A, S dt, const GeyerP
 }
 
 #ifdef JS_MUS_MILLARD
-// The law dispatch for the CPU references (muscle_ref_gate, mus14_capi): one entry per fibre operation, on t.law. Geyer takes
-// today's functions (hoist: fix 2's hoisted forms, the GPU kernels'); Millard has one form. The device kernels select the
+// The law dispatch for the CPU references: one entry per fibre operation, on t.law. Geyer takes
+// today's functions (hoist: the hoisted forms, the GPU kernels'); Millard has one form. The device kernels select the
 // law at compile time instead (k_mus.cuh), so they carry no runtime branch on it.
 template <class S, class P, class MV>
 DN_HOST_DEVICE S mus_fiber(const MuscleTables<P>& t, const MV& mv, int m, S l, S lp, S A, S dt, int niter, S tol, S* F,

@@ -1,9 +1,9 @@
 """ctypes loader of the CPU engine prototype (x14_cpu.cpp: the GPU engine's own device code on the host through the fiber shim), and its
-prototype gate (ENGINE_UNIFY_PLAN.md phase 2: the 14x control step's time on the Mac against the 10 ms rule, and its agreement with the f64
+check (the 14x control step's time on the Mac against the 10 ms rule, and its agreement with the f64
 oracle).
-  python tools/d16_unify/cpu_engine/x14cpu.py --case CASE_DIR --law-npz NPZ [--oracle C1_OUT.npz] [--variant e0|mm] [--rows N] [--steps S]
+  python -m diffneusim.engine.x14cpu --case CASE_DIR --law-npz NPZ [--oracle C1_OUT.npz] [--variant e0|mm] [--rows N] [--steps S]
       [--out OUT.json]
---oracle: c1_cpu.py's output for the same rows at --steps 1 (its law is the e0 variant): the CPU engine's f64 control step against it."""
+--oracle: the f64 oracle's output for the same rows at --steps 1 (its law is the e0 variant): the CPU engine's f64 control step against it."""
 import argparse
 import ctypes
 import importlib.util
@@ -14,7 +14,7 @@ import sys
 
 import numpy as np
 
-from diffneusim._paths import ROOT as ROOT  # (3a) the repo root
+from diffneusim._paths import ROOT as ROOT  # the package directory
 _s = importlib.util.spec_from_file_location("case_tables", ROOT / "engine" / "case_tables.py")
 KG = importlib.util.module_from_spec(_s)
 _s.loader.exec_module(KG)
@@ -27,7 +27,7 @@ class X14Cpu:
         self.L = ctypes.CDLL(str(lib))
         self.L.x14cpu_new.restype = VP
         self.L.x14cpu_run.restype = ctypes.c_double
-        self.has_flags = hasattr(self.L, "x14cpu_run_flags")   # a library built before 11-11 lacks it (run() still works)
+        self.has_flags = hasattr(self.L, "x14cpu_run_flags")   # an older library lacks it (run() still works)
         if self.has_flags:
             self.L.x14cpu_run_flags.restype = ctypes.c_double
         sz = (ctypes.c_int * 6)()
@@ -35,7 +35,7 @@ class X14Cpu:
         self.nq, self.nv, self.nm = sz[0], sz[1], sz[2]
         self.prec, self.ft = prec, (np.float32 if prec == 0 else np.float64)
         C = KG.load_case(case_dir)
-        # the law (11-17, M0): a Millard case runs on a Millard build only (build.sh TAG OUT -DD16_X14_MILLARD exports x14cpu_millard),
+        # the law: a Millard case runs on a Millard build only (build.sh TAG OUT -DD16_X14_MILLARD exports x14cpu_millard),
         # a Geyer case on a Geyer build only; the Millard case's eleven arrays follow the perm, in case_tables.MILLARD's order (the build's a[52 ..])
         self.millard = KG.is_millard(C)
         assert self.millard == hasattr(self.L, "x14cpu_millard"), (
@@ -67,7 +67,7 @@ class X14Cpu:
     def run_flags(self, q, v, w, lce, a, u, steps=1, nsub=NSUB):
         """run() plus the engine's flag word per world (tail14's, as the binding's flags: kFlagOverflow 1, kFlagCap 4, kFlagRankLoss,
         kFlagHandOrder, kFlagHandOverflow 256), OR-ed over the steps: returns (outs, stats, wall seconds, flags uint32 [n])"""
-        assert self.has_flags, "this CPU engine library predates x14cpu_run_flags (11-11): rebuild it with build.sh"
+        assert self.has_flags, "this CPU engine library predates x14cpu_run_flags: rebuild it with build.sh"
         n = q.shape[0]
         ins = [np.ascontiguousarray(x, dtype=self.ft) for x in (q, v, w, lce, a, u)]
         outs = [np.zeros((n, self.nq), self.ft), np.zeros((n, self.nv), self.ft), np.zeros((n, self.nv), self.ft),
@@ -130,8 +130,9 @@ def main():
     ap.add_argument("--build-dir", required=True)
     ap.add_argument("--out")
     a = ap.parse_args()
-    lib = subprocess.run([str(ROOT / "core" / "cpu_engine" / "build.sh"), a.variant, a.build_dir], check=True, capture_output=True,
-                         text=True).stdout.strip().splitlines()[-1]
+    r = subprocess.run(["bash", str(ROOT / "core" / "cpu_engine" / "build.sh"), a.variant, a.build_dir], capture_output=True, text=True)
+    assert r.returncode == 0, f"the CPU engine build failed (rc {r.returncode}):\n{r.stdout}{r.stderr}"
+    lib = r.stdout.strip().splitlines()[-1]
     z = np.load(a.law_npz)
     m = a.rows
     st = dict(q=z["q"][:m], v=z["qd_law"][:m], w=z["warm"][:m], lce=z["lce"][:m], a=z["a"][:m], u=z["u"][:m])

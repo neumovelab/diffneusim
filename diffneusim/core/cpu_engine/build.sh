@@ -1,10 +1,12 @@
 #!/bin/bash
-# Build the CPU engine prototype (x14_cpu.cpp) for the host: core/cpu_engine/build.sh [mm|e0|<body tag>] OUT_DIR [extra flags]
+# Build the CPU engine prototype (x14_cpu.cpp) for the host: core/cpu_engine/build.sh [mm|e0|<body tag>] OUT_DIR [--no-varinit] [extra flags]
+# (diffneusim.engine.cpu_lib.build runs it into the user's build cache)
 # (a body tag, e.g. 3e0cfe8916ca_mmfloor: core/soft/gpu/generated/body_<tag>.cuh, as engine14's load_ext(body=...) builds it)
 # k_mus_host_tables.inc is k_mus_host.cuh's host part VERBATIM (every line before its first launcher, which uses <<<>>>), closed by the
 # namespace's brace: the muscle tables are built by the header's own code, never by a copy. Prints the library's path.
 set -euo pipefail
 V=${1:-mm}; O=${2:?OUT_DIR}; shift 2 || true
+NOVI=0; if [ "${1:-}" = --no-varinit ]; then NOVI=1; shift; fi
 R=$(cd "$(dirname "$0")/../.." && pwd)   # the package directory (this script is <package>/core/cpu_engine/build.sh)
 H=$R/core/soft/gpu/k_mus_host.cuh
 mkdir -p "$O"
@@ -25,15 +27,17 @@ if [ "$V" != mm ] && [ "$V" != e0 ]; then
   F+=("-DD16_BODY_HEADER=\"soft/gpu/generated/body_$V.cuh\"")
   grep -q '^#define D16_BODY_NV \(6[5-9]\|[7-9][0-9]\|[1-9][0-9][0-9]\)' "$BH" && F+=(-DD16_NV_GT64)
 fi
-# -ftrivial-auto-var-init=pattern, always (the review, 11-10): every local the kernels leave uninitialized is filled with a pattern, so the
+# -ftrivial-auto-var-init=pattern, always: every local the kernels leave uninitialized is filled with a pattern, so the
 # CPU engine shows a read of one instead of the fiber stacks' lucky zeros (the first k_act14_vjp's accumulators: NaN on the GPU, a pass here).
-# A compiler without it (GCC < 12: the GPU hosts' g++ 10 / 11) is refused unless D16_CPU_NO_VARINIT=1 says so explicitly (D3 on a GPU host,
-# a forward-only comparison); the opt-out is printed with the build.
+# A compiler without it (GCC < 12) is refused unless the caller passes --no-varinit (the option DN_CPU_NO_VARINIT=1 for the viewer;
+# diffneusim-experiments's walking reads pass it, as the paper's reads were built); the opt-out is printed with the build.
 VI=(-ftrivial-auto-var-init=pattern)
-if ! echo 'int main() { return 0; }' | ${CXX:-c++} -x c++ -ftrivial-auto-var-init=pattern -fsyntax-only - 2> /dev/null; then
-  [ "${D16_CPU_NO_VARINIT:-0}" = 1 ] || { echo "build.sh: ${CXX:-c++} lacks -ftrivial-auto-var-init=pattern (GCC >= 12 or clang); set CXX, or D16_CPU_NO_VARINIT=1 to build without it"; exit 1; }
-  echo "build.sh: WITHOUT -ftrivial-auto-var-init=pattern (${CXX:-c++} lacks it; D16_CPU_NO_VARINIT=1)" >&2
+if [ $NOVI = 1 ]; then
+  echo "build.sh: WITHOUT -ftrivial-auto-var-init=pattern (--no-varinit)" >&2
   VI=()
+elif ! echo 'int main() { return 0; }' | ${CXX:-c++} -x c++ -ftrivial-auto-var-init=pattern -fsyntax-only - 2> /dev/null; then
+  echo "build.sh: ${CXX:-c++} lacks -ftrivial-auto-var-init=pattern (GCC >= 12 or clang): set CXX to such a compiler, or build without it (the option DN_CPU_NO_VARINIT=1, or the viewer's --cpu-no-varinit)" >&2
+  exit 1
 fi
 ${CXX:-c++} -std=c++17 -O2 -fPIC -shared ${VI[@]+"${VI[@]}"} ${F[@]+"${F[@]}"} "$@" -I "$R/core/cpu_engine/fiber" -I "$O" -I "$R/core" -I "$R/core/include" \
   -I "$R/core/soft/gpu" "$R/core/cpu_engine/x14_cpu.cpp" -o "$O/libx14cpu_$V.so"

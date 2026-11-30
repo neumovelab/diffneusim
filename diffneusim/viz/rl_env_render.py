@@ -1,46 +1,28 @@
-"""Render a saved RL eval rollout (.npz q-traj) to a `.dnrec`, generically for the
-ant / cartpole / myoLeg22 envs -- mirrors tools/humanoid_render.py but for the other envs.
+"""Render a saved eval rollout (q-trajectory, from an .npz or an in-memory dict) to a self-contained `.dnrec`, for the shipped
+full-body muscle bodies and the Unitree G1 (DNMODEL_ENVS), or from any body file (dnmodel_path; diffneusim.viz.write_record).
 
-Physics is NOT re-solved: the .npz `q` (T, nq) is the engine's own eval trajectory; this only
-runs forward-kinematics (viz.dnrec_io.fk_poses, torch-free, handles free/ball/hinge/slide/compound)
-to per-body world poses, attaches the env's VISUAL geoms, and packs a `.dnrec`. `tools/viz/to_mp4.py`
-draws it (use `--follow` for a tracking camera).
+Physics is not re-solved: `q` (T, nq) is the engine's own trajectory; this runs forward kinematics (viz.dnrec_io.fk_poses) to
+per-body world poses, attaches the body file's visual geoms (its `visual_geoms` block, through the one build_from_dnmodel builder),
+and packs a `.dnrec`, which diffneusim.viz.to_mp4 or the viewer draws.
 
-STANDARDIZATION (so muscle/contact overlays are NEVER silently dropped again):
-  * MUSCLES are read straight from the dnmodel's `"muscles"` list (each has origin/insertion {body,pos}).
-    If the model has muscles, we ALWAYS build the mtu_poly + activation channels from the eval npz's
-    `activation` -- there is no separate "remember to add muscles" step to forget. A hard assert fires
-    if a muscle model is rendered without muscle overlays.
-  * CONTACT forces are read straight from the eval npz (`contact_force` + `contact_witness`, if present)
-    and ALWAYS drawn as force arrows.
-  The model file marks WHAT to render (its `"muscles"` list); the renderer just honours it.
+Overlays are never silently dropped: a body with muscles always gets the muscle channels (mtu_poly and activation from the
+rollout's `activation`; an assert fires otherwise), and contact forces in the rollout (`contact_force` + `contact_witness`) are
+always drawn as force arrows.
 
-Geom source: every model-backed env (ant / myoleg22 / myoleg26) reads its VISUAL geoms straight from
-its own .dnmodel's `visual_geoms` block, via the single model-agnostic build_from_dnmodel builder below
-(no per-env sidecar files, no per-env builder function). cartpole has no .dnmodel (analytic 2-body:
-nq=2 = [cart_x, pole_angle]) and keeps its own builder.
-
-Run:
-  python tools/rl_env_render.py myoleg22 docs-dev/.../eval_npz/myoleg22_shac_eval.npz out.dnrec
-then:
-  cd tools/viz && uv run --with "moderngl,imageio[ffmpeg],numpy,Pillow" --no-project \
-      python to_mp4.py <out.dnrec> <out.mp4> --follow --fps <round(1/dt)>
+  python -m diffneusim.viz.rl_env_render fullbody ROLLOUT.npz OUT.dnrec
 """
 import argparse
 import math
 import os
+from diffneusim.options import OPTIONS as _OPT
 import pathlib
 
 import numpy as np
 
-from diffneusim._paths import ROOT as ROOT  # (3a) the repo root
-# (3a) was: sys.path.insert(0, str(ROOT / "tools"))
-# (3a) was: sys.path.insert(0, str(ROOT / "tools" / "viz"))       # robust when imported (not just run as a script)
+from diffneusim._paths import ROOT as ROOT  # the package directory
 from diffneusim.viz.dnrec_io import (  # noqa: E402
     fk_poses, load_dnmodel, motion_half_extent, normalize_quat, quat_axis_angle, quat_rotate,
     render_bodies_from_visual_geoms, write_dnrec)
-# (3a) was: sys.path.insert(0, str(ROOT / "python"))
-from diffneusim.rl.model_path import MYOLEG26_DEFAULT as _MYOLEG26_DEFAULT  # noqa: E402  decisions/0033
 from diffneusim.viz.dnrec_io import muscle_f_maxes, muscle_l_opt  # noqa: E402
 
 # Muscle specific tension (peak isometric stress). Sets PCSA = Fmax/sigma_max and hence the derived belly
@@ -137,7 +119,7 @@ def _qaxis_angle_rows(axis, angle):
 def fk_poses_rows(jm, Q):
     """dnrec_io.fk_poses (subset None) for every frame of Q (T, nq) at once: (T, n_body, 7) float64, each body's operations done over
     T rows in fk_poses' order (render couplings, physics-coupled joints, fixed / free / ball / hinge / slide). Compound joints are not
-    ported: they assert. DN_DNREC_VEC=1 only; tools/launch/mtu_vec_gate.py checks it against the per-frame stack."""
+    ported: they assert. DN_DNREC_VEC=1 only; a development gate checks it against the per-frame stack."""
     Q = np.asarray(Q, np.float64)
     T = Q.shape[0]
     bodies = jm["bodies"]
@@ -234,8 +216,8 @@ def _fill_muscle_rows(mtu, activation, paths, pose, q, v2q, single_dof, act, rad
 
 def dnrec_vec():
     """DN_DNREC_VEC: '1' builds a record's pose (fk_poses_rows) and muscle channels (_fill_muscle_rows) over all frames at once;
-    '0' (the default) keeps the per-frame loops. The gate (bitwise, per host): tools/launch/mtu_vec_gate.py."""
-    v = os.environ.get("DN_DNREC_VEC", "0")
+    '0' (the default) keeps the per-frame loops; a development gate checks the two bitwise, per host."""
+    v = _OPT.get("DN_DNREC_VEC", "0")
     assert v in ("0", "1"), f"DN_DNREC_VEC={v!r} must be exactly '0' or '1'"
     return v == "1"
 
@@ -244,7 +226,7 @@ def light_muscle_channels(jm, data, T):
     """The activation channel WITHOUT the render geometry: `[A, 0, 0, l_ce]` and an EMPTY `mtu_poly`.
 
     WHY. `muscle_channels` costs 44.5 s per 1000-frame start on the full body (290 muscles x 25 via-points
-    x T), which is 83% of a `.dnrec`'s build time and ~67% of a sweep's non-step time (perf-log 2026-10-01)
+    x T), which is 83% of a `.dnrec`'s build time and ~67% of a sweep's non-step time
     -- and it is built for all 8 starts of every checkpoint while ONE start of ONE checkpoint is ever
     rendered. No analysis tool reads `mtu_poly`: `fb_vs_ref`, `pushoff_friction`, `brake_per_foot` and
     `leg_activation` take qpos / qvel / z / pose and `activation[..., 0]`.
@@ -252,7 +234,7 @@ def light_muscle_channels(jm, data, T):
     WHAT IS LOST, stated. Slots 1 and 2 of the activation channel -- `rad_vol` (the renderer's isovolumetric
     belly coefficient, a per-muscle CONSTANT recoverable from the model) and `l_mtu` (the drawn via-point
     arc length, which needs exactly the geometry this skips). `l_mtu` has one consumer,
-    `tools/gait/energy_audit.py`, which is a manual analysis and not in any sweep; it must be run against a
+    a manual energy analysis that is not in any sweep; it must be run against a
     FULL artifact. Slot 0 (`A`) and slot 3 (`l_ce`) come straight from the eval payload and are bit-identical
     to the full path.
 
@@ -282,7 +264,7 @@ def muscle_channels(jm, data, pose, *, kinematic_reference=False, reference_acti
     back to the muscle's OPTIMAL FIBER LENGTH gainprm[1] (capped to 0.9*l_mtu). This matters: the old
     fallback set l_ce = l_mtu, which zeroed the tendons and drew every muscle as ONE uniform tube -- and
     at low activation that tube reads as a tendon. Using gainprm[1] gives a real belly/tendon split
-    (thick fiber belly, thin series tendons), matching python/examples/myoleg26_structure_preview.py."""
+    (thick fiber belly, thin series tendons)."""
     T = pose.shape[0]
     muscles = (jm or {}).get("muscles", [])
     if not muscles:
@@ -435,7 +417,7 @@ def contact_channels(data, T):
     contact per point: contact[t,ci] = [witness(3), force(3), 0]. The stance/swing legibility floor
     (skip the arrow when the normal-z force < CONTACT_NORMAL_MIN_N) is a RENDER-time decision
     (viz/render._draw_contact_arrow), NOT baked in here -- so the record keeps the full force and the
-    .dnrec contact_force round-trips bit-exact (dnrec-format.md)."""
+    .dnrec contact_force round-trips bit-exact."""
     if "contact_force" not in data or "contact_witness" not in data:
         return np.zeros((T, 0), np.float32)
     cf = np.asarray(data["contact_force"], np.float64)
@@ -462,68 +444,32 @@ def build_from_dnmodel(dnmodel_path, scene, q):
     return pose, bodies, scene, jm, q.astype(np.float32)
 
 
-def build_cartpole(q):
-    """Analytic 2-body: nq=2 = [cart_x (slide, world x), pole_angle (hinge about y)].
-    Matches CartpoleVecEnv._obs (theta from q[1]) and rl_algorithm_suite.cartpole_dnrec geometry.
-    Not .dnmodel-backed (no model file on disk), so it keeps its own analytic builder."""
-    q = np.asarray(q, np.float64)
-    assert q.shape[1] == 2, f"cartpole qpos must be (T, 2); got {q.shape}"
-    z0 = 0.6
-    cart_q = np.array([1.0, 0.0, 0.0, 0.0])
-    poses = np.zeros((len(q), 2, 7), dtype=np.float32)
-    for t, (x, th) in enumerate(q):
-        pole_q = quat_axis_angle([0.0, 1.0, 0.0], th)
-        poses[t, 0] = [x, 0.0, z0, *cart_q]   # cart
-        poses[t, 1] = [x, 0.0, z0, *pole_q]   # pole (rotates about the cart pivot)
-    bodies = [
-        {"name": "cart", "geoms": [{"type": "box", "size": [0.12, 0.09, 0.05],
-                                    "pos": [0, 0, 0], "quat": [1, 0, 0, 0],
-                                    "rgba": [0.25, 0.55, 0.95, 1.0]}]},
-        {"name": "pole", "geoms": [{"type": "capsule", "size": [0.035, 0.30],
-                                    "pos": [0, 0, 0.32], "quat": [1, 0, 0, 0],
-                                    "rgba": [0.95, 0.60, 0.20, 1.0]}]},
-    ]
-    return poses, bodies, "cartpole_rl", None, q.astype(np.float32)
-
-
 # .dnmodel path + scene label per model-backed env. build_from_dnmodel is the single loader for ALL of
 # these (dispatch is purely this path+scene pair) -- a new model-backed env is just a new entry here,
-# never a new builder function. cartpole has no .dnmodel and keeps the analytic builder above.
+# never a new builder function.
 DNMODEL_ENVS = {
-    "ant": (ROOT / "models" / "ant.dnmodel", "ant_rl"),
-    # the Unitree G1 (mjlab's G1, tools/export_g1.py): rigid, its visual meshes in the dnmodel
+    # the Unitree G1 (mjlab's G1): rigid, its visual meshes in the dnmodel
     "unitree_g1": (ROOT / "models" / "unitree_g1.dnmodel", "unitree_g1_track"),
-    "myoleg22": (ROOT / "models" / "myoleg22_2d_g14eq.dnmodel", "myoleg22_rl"),
-    # myoleg26: the dnmodel is selected by MYOLEG26_DNMODEL, exactly as "fullbody" honours FULLBODY_DNMODEL
-    # and for the same reason -- the render must match the model that was TRAINED. Hardcoded, it built
-    # myoleg26_3d (nq=21, Ball hips) for an H1622v2k rollout (nq=15) and fk_poses then read a Ball quat
-    # off the end of q: "not enough values to unpack (expected 4, got 1)". That surfaced as the sweep
-    # reporting "no dnrec at v=..." for every speed, because the eval's stderr is filtered by a
-    # `grep -e steps=` in the sweep script.
-    "myoleg26": (ROOT / "models" / _MYOLEG26_DEFAULT,
-                 "myoleg26_rl"),
-    "humanoid": (ROOT / "models" / "humanoid_compound.dnmodel", "humanoid_rl"),
-    # full-body: the dnmodel is selected by FULLBODY_DNMODEL (same env the trainer/eval use), so the render
-    # matches whatever model was trained (default = the hand-fused locomotion model).
-    "fullbody": (ROOT / "models" / os.environ.get("FULLBODY_DNMODEL",
-                 "fullbody_contact_spinecoupled_fusedhand_lspine_girdle_osimeq.dnmodel"), "fullbody_rl"),
+    # full-body: the body file is the FULLBODY_DNMODEL option (the run's body, as the trainer sets it), so the render matches the
+    # model that was trained; it has no default (the build stops if it is unset)
+    "fullbody": ((ROOT / "models" / _OPT["FULLBODY_DNMODEL"]) if _OPT.get("FULLBODY_DNMODEL") else None, "fullbody_rl"),
 }
 
 
 def _build_for_env(env_name, q):
     """Dispatch env_name -> (pose, bodies, scene, jm, qpos) from a q-trajectory (T, nq): the path+scene
-    table above for any model-backed env, or the analytic cartpole builder -- no per-model branching in
-    the build logic itself (that lives in build_from_dnmodel, identical for every entry in DNMODEL_ENVS)."""
-    if env_name == "cartpole":
-        return build_cartpole(q)
+    table above -- no per-model branching in the build logic itself (that lives in build_from_dnmodel, identical for every
+    entry in DNMODEL_ENVS)."""
     dnmodel_path, scene = DNMODEL_ENVS[env_name]
+    assert dnmodel_path is not None, (f"{env_name}: the FULLBODY_DNMODEL option is not set; it names the body file (a shipped body, "
+                                      "diffneusim.model.bodies())")
     return build_from_dnmodel(dnmodel_path, scene, q)
 
 
-SUPPORTED = set(DNMODEL_ENVS) | {"cartpole"}  # envs this builder can turn into a self-contained .dnrec
+SUPPORTED = set(DNMODEL_ENVS)  # envs this builder can turn into a self-contained .dnrec
 
 
-# The reference ghost's look (the design brief, 2026-11-01): a red-tinted, semi-transparent copy of the body overlaid on the policy
+# The reference ghost's look: a red-tinted, semi-transparent copy of the body overlaid on the policy
 # in the same scene, not a separate panel, so the eye compares each limb in place. One value for every producer.
 GHOST_RGBA = (0.92, 0.22, 0.20, 0.35)
 
@@ -534,7 +480,7 @@ def render_npz_to_dnrec(env_name, source, out_dnrec, *, kinematic_reference=Fals
     """Build ONE self-contained v2 `.dnrec` (poses + qvel + muscle + contact + embedded MODEL + full
     state) from an eval rollout. `source` is either an eval-rollout `.npz` PATH or an in-memory DICT of
     the same arrays (q, qd, z, lce, activation, ...), so a record path can produce the `.dnrec` DIRECTLY
-    with no intermediate `.npz` (dnrec-format.md P2 / GitHub #1).
+    with no intermediate `.npz`.
 
     `ghost_ref_q` (T,nq): optional phase-synced REFERENCE qpos trajectory. When given (dnmodel envs only),
     a translucent second body-set posed at the reference is appended so the render shows the policy
@@ -554,21 +500,14 @@ def render_npz_to_dnrec(env_name, source, out_dnrec, *, kinematic_reference=Fals
         pose, bodies, scene, jm, qpos = build_from_dnmodel(dnmodel_path, scene_name or "fullbody_rl", data["q"])
     T, nb, _ = pose.shape
     if ground_contact:
-        assert kinematic_reference, "ground_contact is only valid for kinematic reference playback"
+        assert False, "ground_contact (the y-up myoleg26 reference playback) is not part of DiffNeuSim"
         pose, ground_shift = ground_pose_on_contact_spheres(pose, bodies)
     else:
         ground_shift = np.zeros(T, dtype=np.float32)
     qd = data["qd"].astype(np.float32) if "qd" in data else np.zeros((T, 0), dtype=np.float32)
     qvel = qd if qd.shape[0] == T else np.zeros((T, 0), dtype=np.float32)
-    if ground_contact:
-        # legacy Ball-hip reference layout (myoleg26's Free+Ball qpos); myoleg26_ball_q_to_qd asserts
-        # its own nq==21 shape contract, so this stays correctly gated without a name/dim check here.
-        qpos = qpos.copy()
-        qpos[:, 1] += ground_shift
-        from reference.retarget_myoleg26 import myoleg26_ball_q_to_qd
-        qvel = myoleg26_ball_q_to_qd(qpos, dt)
     # DN_DNREC_MTU=0 skips the render geometry (see light_muscle_channels). Default 1 = unchanged.
-    _mtu_flag = os.environ.get("DN_DNREC_MTU", "1")
+    _mtu_flag = _OPT.get("DN_DNREC_MTU", "1")
     assert _mtu_flag in ("0", "1"), f"DN_DNREC_MTU={_mtu_flag!r} must be exactly '0' or '1'"
     if _mtu_flag == "1":
         mtu_poly, activation, lce_source = muscle_channels(jm, data, pose, kinematic_reference=kinematic_reference)
@@ -583,9 +522,8 @@ def render_npz_to_dnrec(env_name, source, out_dnrec, *, kinematic_reference=Fals
             f"-- muscle overlay would be dropped. eval npz needs 'activation' (has {list(data)}).")
     px, py = pose[:, :, 0], pose[:, :, 1]
     ground_half = motion_half_extent(pose, floor=3.0, margin=2.0)
-    # v2 self-contained record (dnrec-format.md P2): embed the model (so the clip replays + renders
-    # standalone) + carry the extra sim-state channels the npz held. jm is None for cartpole (analytic,
-    # no .dnmodel) -> stays v1. All optional -> a rollout without these keys writes exactly as before.
+    # v2 self-contained record: embed the model (so the clip replays + renders
+    # standalone) + carry the extra sim-state channels the npz held. All optional -> a rollout without these keys writes exactly as before.
     _opt = lambda k: (data[k].astype(np.float32) if k in data else None)  # noqa: E731
     prov = {"producer": f"rl_env_render:{env_name}", "scene": scene_name or scene}
     # REFERENCE GHOST overlay: append a translucent second body-set posed at the phase-synced reference

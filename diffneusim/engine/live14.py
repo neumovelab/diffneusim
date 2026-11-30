@@ -9,10 +9,10 @@ steps.
   - The CPU engine library is built once per source or compiler change into $XDG_CACHE_HOME/diffneusim/cpu_engine (default
     ~/.cache/diffneusim; needs a C++ compiler, CXX)."""
 import os
+from diffneusim.options import OPTIONS as _OPT
 import re
 import pathlib
 import shutil
-import subprocess
 
 import numpy as np
 
@@ -53,22 +53,14 @@ class LiveSim14:
         assert hit is not None, f"live14: {dnmodel_path} is not a shipped muscle body (models/BODIES.toml)"
         name, b = hit
         from diffneusim.engine import x14cpu
-        from diffneusim.engine import build_tag as BT
         tag, case = b["tag"], b["case"]
         header = ROOT / "core" / "soft" / "gpu" / "generated" / f"body_{tag}.cuh"
         V = {k: int(v) for k, v in re.findall(r"^#define D16_BODY_(\w+) (\d+)\s*$", header.read_text(), re.M)}
         self._quats = (3, V["BQ0"], V["BQ1"])           # the root's and the two balls' quaternion addresses (d16_body.QUATS)
         flags = ["-DD16_X14_MILLARD"] if "law" in read_case(case) else []
-        CE = ROOT / "core" / "cpu_engine"
-        src = [CE / "x14_cpu.cpp", CE / "fiber" / "cuda_runtime.h", CE / "build.sh", header]
-        from diffneusim import _cache                   # the user's build cache (XDG_CACHE_HOME), never the package
-        out = _cache.root() / "cpu_engine" / BT.tag(ROOT, src, [tag] + flags + _cache.compiler(os.environ.get("CXX", "c++")))
-        lib = out / f"libx14cpu_{tag}.so"
-        if not lib.exists():
-            print(f"live14: building the CPU engine for {name} into {out} (once per source change)", flush=True)
-            subprocess.run(["bash", str(CE / "build.sh"), tag, str(out)] + flags, check=True, capture_output=True)
-        assert lib.exists(), lib
-        self.prec = 1 if os.environ.get("DN_VIEW_CPU_F64", "0") == "1" else 0
+        from diffneusim.engine import cpu_lib            # the user's build cache (XDG_CACHE_HOME), never the package
+        lib = cpu_lib.build(tag, flags, no_varinit=_OPT.get("DN_CPU_NO_VARINIT", "0") == "1")
+        self.prec = 1 if _OPT.get("DN_VIEW_CPU_F64", "0") == "1" else 0
         self.E = x14cpu.X14Cpu(lib, case, self.prec)
         self.ft = self.E.ft
         self.nq, self.nv, self.nm, self.ncon = self.E.nq, self.E.nv, self.E.nm, 0
@@ -101,7 +93,7 @@ class LiveSim14:
         self.w = np.zeros((1, self.nv), self.ft)
         self.a = np.full((1, self.nm), self.A0, self.ft)
         self._apply_pin()
-        n = int(os.environ.get("DN_VIEW_FIBER_INIT_ITERS", "8"))
+        n = int(_OPT.get("DN_VIEW_FIBER_INIT_ITERS", "8"))
         seed = self.l_opt.reshape(1, -1).copy()
         self.lce = self.E.equil(self.q, seed, self.a, outer=n) if n > 0 else seed
 

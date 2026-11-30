@@ -1,5 +1,5 @@
 #pragma once
-// D16 C2 (2026-11-02): the soft law's derivative, forward mode, the design's FD-gated condition (10-31). One substep
+// D16 C2: the soft law's derivative, forward mode, the design's FD-gated condition. One substep
 // in Dual<double, K> (K input directions), the decisions held from the primal (double) substep:
 //   the contact list (pair, slot), the rows, the solver's active (QUADRATIC) set, the actuator clamps.
 // Smooth parts are differentiated by evaluating them in Dual: kinematics, M, qfrc_bias, the unclamped PD forces, the contacts

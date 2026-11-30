@@ -1,6 +1,6 @@
 #pragma once
-// D16 14x adjoint (engine C, 2026-11-03; tools/d16_x14adj/PLAN.md): shared helpers for the host and the device builds of the
-// same code. The model header (namespace D16_X14_NS, tools/d16_14x/gen14.py) must be included first: its tables are read as
+// D16 14x adjoint: shared helpers for the host and the device builds of the
+// same code. The model header (namespace D16_X14_NS, generated) must be included first: its tables are read as
 // k* on the host and c* on the device (X14T), the values from the value pointer V (kValues' layout, the O_* offsets).
 // Lanes: X14_FOR(i, n) runs i = lane, lane + 32, ... on the device and every i in order on the host; X14_SYNC() separates two
 // phases (a __syncwarp on the device). Every phase writes only what its own i owns, so the host's serial order and the
@@ -14,7 +14,7 @@
 #error "include the generated 14x model header and define D16_X14_NS before the x14adj headers"
 #endif
 
-// D16_IDX_T (11-08; up/PREREG_X14ADJ5.md): the contact indices' element type, int by default; short under D16_X14_ADJ5 (the 14x's k_adj14 at 5 per SM)
+// D16_IDX_T: the contact indices' element type, int by default; short under D16_X14_ADJ5 (the 14x's k_adj14 at 5 per SM)
 #if defined(D16_X14_ADJ5)
 #define D16_IDX_T short
 #else

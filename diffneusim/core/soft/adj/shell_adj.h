@@ -1,6 +1,6 @@
 #pragma once
-// D16 adjoint megakernel, the CUDA shell's per-world body (d5, 2026-11-02; tools/d16_adj_shell/PREREG.md): the VJP of one control
-// step from its packed tape records (core/soft/tape.h), B's Chain.vjp (tools/d16_adj/vjp_chain.py) steps 1-4 per substep in
+// D16 adjoint megakernel, the CUDA shell's per-world body: the VJP of one control
+// step from its packed tape records (core/soft/tape.h), B's Chain.vjp steps 1-4 per substep in
 // reverse, with B's row / PD reverse as the Rows functor (stub until it lands) and adj_tree for the RNE / pose terms; the output
 // pull-back (out_adj.h) once per control step. Host-emulable phases (ADJ_LANES), deterministic, no allocation, every buffer the
 // caller's (CUDA-graph capturable); failures OR-ed into *flag.
@@ -22,7 +22,7 @@ constexpr int kNV = 35;                        // the G1's nv (the solves' and v
 constexpr int kShVec = 14;   // qb vb ub aadvb y asb lam work z acc2 rinv | staged: v q a* (36 words each)
 // + the pose cotangents (2 x 3 kNB). The record's POSE block is read in place: adj_tree reads it only in its two parallel phases
 // (the pre-pass and the off-chain inertia), never on the level chain, so staging it would cost residency for nothing (the
-// 8.3 KB staged build ran at 10 blocks / SM and was 5% slower, 143150ef).
+// 8.3 KB staged build ran at 10 blocks / SM and was 5% slower).
 constexpr int kShellWords = kSlotT * kNB + kShVec * 36 + 2 * 3 * kNB;
 static_assert(kSlotT * kNB >= kNV * (kNV + 1) / 2, "a staged factor must fit in adj_tree's scratch");
 
@@ -37,7 +37,7 @@ struct RowsStub {
   template <class S> DN_HOST_DEVICE RowsStub bind(int, const S*, S*, uint32_t*) const { return *this; }
 };
 
-// G-S2's functor: B's rows reverse outputs injected per substep (data: nsub x kInjWords, [q_bar 35 | v_bar 35 | u_bar 29 |
+// A gate's functor: B's rows reverse outputs injected per substep (data: nsub x kInjWords, [q_bar 35 | v_bar 35 | u_bar 29 |
 // xpos_bar 96 | xrot_bar 96]), ADDED as B's device function will add them. A test functor; never in a production build.
 constexpr int kInjWords = 35 + 35 + 29 + 96 + 96;
 template <class S> struct RowsInj {
@@ -80,8 +80,8 @@ DN_HOST_DEVICE inline void tri_solve(const T* L, const S* b, S* work, S* z, S* x
   }
 }
 
-// x = (L L')^-1 b with the factor staged in shared memory: on the device the solve (chol_rn.cuh, d6ee775c: reciprocal
-// pivots, both halves column by column; the review's choice for the adjoint's L_H and, until the tree-sparse header lands, L_Q);
+// x = (L L')^-1 b with the factor staged in shared memory: on the device the solve (chol_rn.cuh: reciprocal
+// pivots, both halves column by column; the choice for the adjoint's L_H and, until the tree-sparse header lands, L_Q);
 // on the host the placeholder column solve (the host gate's arithmetic). rinv: kNV words of scratch.
 template <class S>
 DN_HOST_DEVICE inline void staged_solve(const S* Ls, const S* b, S* work, S* z, S* x, S* rinv) {
@@ -90,7 +90,7 @@ DN_HOST_DEVICE inline void staged_solve(const S* Ls, const S* b, S* work, S* z, 
   const int lane = static_cast<int>(threadIdx.x & 31u);
   for (int i = lane; i < kNV; i += 32) x[i] = b[i];
   js::soft::gpu::chol::set_rinv<S, kNV>(Ls, rinv, lane);
-  // both halves column by column (engine C, 2026-11-02, tools/d16_adj/COLSOLVE.md): one shuffle and one row load per column,
+  // both halves column by column: one shuffle and one row load per column,
   // in place of the 8-row blocks with their diagonal block on every lane (the v3j in k_post: -5.0%)
   // Tag 1: the adjoint's own instantiation, so k_post's solves are compiled for k_post alone (binding v10b)
   js::soft::gpu::chol::solve_fwd<S, kNV, 1>(Ls, rinv, x, lane);
@@ -113,7 +113,7 @@ template <class S> DN_HOST_DEVICE inline void stage_tri(const S* src, int ntri, 
 //   kd_dof: kd on each actuated dof (0 elsewhere); h: the timestep
 //   q_out, v_out: (q_{t+1}, v_{t+1}); wq (tangent 35), wv: their cotangents; out_*: the output frames' cotangents (nb x 3 each,
 //   nullptr for none); q_bar, v_bar, u_bar: written (not added); dbg: nsub x 3 x kNV (y, a*_bar, lambda) or nullptr
-// ADJ_SECT (engine B's L5 section timers, a profiling build only; compiled out by default): lane 0 stamps clock64 into
+// ADJ_SECT (engine B's section timers, a profiling build only; compiled out by default): lane 0 stamps clock64 into
 // g_adj_sect[(world x nsub_max + substep) x kSectStamps + k] at the substep's section boundaries (k 0-5 here, 6-11 inside RowsB).
 constexpr int kSectStamps = 16, kSectNsubMax = 4;
 #if defined(ADJ_SECT) && defined(__CUDACC__)
@@ -137,7 +137,7 @@ DN_HOST_DEVICE void adj_control_step(const Tab& B, const S* rec, const TapeLayou
     *work = vec + 252, *z = vec + 288, *acc2 = vec + 324, *sp0 = vec + 360, *sv = vec + 396, *sq = vec + 432, *sast = vec + 468;
   S* xpb = vec + kShVec * 36;
   S* xrb = xpb + 3 * kNB;
-  // the review's rule (12:0x): no dependent global load on the chain. Every per-world vector the level sweeps read is staged in
+  // a design rule: no dependent global load on the chain. Every per-world vector the level sweeps read is staged in
   // shared memory once, coalesced: the record's q, v, a* and POSE block per substep, (q_{t+1}, v_{t+1}) for the output pull-back
   ADJ_LANES(lane) {
     for (int i = lane; i < kNV; i += 32) { qb[i] = wq[i]; vb[i] = wv[i]; }

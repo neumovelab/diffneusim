@@ -10,7 +10,7 @@
   "copied_from": {
    "law": "d16_soft_law_019e20820f8633b9_mmfloor.json",
    "law_md5": "445889ad72593cb588ca2cf28ba1817b",
-   "reason": "the skeleton, contact and floor are N1's (asserted on the dnmodel); a fresh export on a second machine agrees to roundoff (173 numbers, max abs 2.0e-08, max rel 7.8e-07); N1's bytes keep the compiled law bitwise the Geyer twins'"
+   "reason": "the skeleton, contact and floor are those of the law copied from (asserted on the dnmodel); a fresh export on a second machine agrees to roundoff (173 numbers, max abs 2.0e-08, max rel 7.8e-07); the copied bytes keep the compiled law bitwise equal to the Geyer twins'"
   }
  },
  "opt": {
@@ -7844,7 +7844,7 @@
     0.06023
    ]
   },
-  "note": "hinge passive limit torques dropped (decision 3: MuJoCo rows); coupled bodies' damping dropped as the old engine does"
+  "note": "hinge passive limit torques dropped (joint limits act as MuJoCo-style limit constraint rows on every limited hinge, the coupled ones included); the coupled bodies' damping dropped, as in the earlier engine"
  },
  "contact_variant": "rhlsdef",
  "contact_variant_spec": {
@@ -7862,7 +7862,7 @@
    85,
    86
   ],
-  "source": "C 2026-11-22 sprint_0121/ebudget/slipdiag (item 2: frozen-policy diagnostics, the user via the paper session; hub 03:0x)"
+  "source": "2026-11-22: a variant of the paper floor (the base law) for the foot-floor contact study of Supplementary Note 13, with only the change above"
  },
  "solver_variant": "n6t12"
 }

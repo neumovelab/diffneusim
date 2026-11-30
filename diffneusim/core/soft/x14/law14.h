@@ -2,7 +2,7 @@
 // Portions of this file are translated from MuJoCo 3.16.0 (https://github.com/google-deepmind/mujoco), Copyright 2021
 // DeepMind Technologies Limited, licensed under the Apache License, Version 2.0. Changed by this project: transcribed to
 // templated C++, generalized from the G1's law (core/soft/kin.h, rows.h, step.h) to the 14x tree. See core/soft/NOTICE.md.
-// D16 14x (2026-11-02; tools/d16_14x/X14_PREREG.md, CONTACT_PARAMS.md): the 14x soft law's CPU f64 reference.
+// D16 14x: the 14x soft law's CPU f64 reference.
 // The tree: the dnmodel fused (66 bodies), a free root, 2 balls, independent hinges and COUPLED hinges whose angle is
 // coef * q[master] (linear: the coupling Jacobian is constant). A dof's motion is its (body, coef) list: the dof's own joint
 // and every joint it drives. MuJoCo's conventions: qpos [root pos, root quat wxyz, coordinates]; qvel [root v (world, of the
@@ -11,9 +11,9 @@
 //   jac         the point Jacobian (3 x nv) and the rotational one of a body, from the dof lists
 //   mass        M = sum_b Jp(com)' m Jp + Jr' I_w Jr + diag(armature)  (the world-frame form of kin.h)
 //   bias        qfrc_bias = C qvel + g: Newton-Euler at qacc = 0 (gravity as the root's base acceleration)
-//   passive     the old engine's passive terms the 14x keeps (decision 3): -D qvel, the toe springs, the hips' ball_rom
+//   passive     the earlier engine's passive terms the 14x keeps: -D qvel, the toe springs, the hips' ball_rom
 //   rows        MuJoCo's limits (every limited hinge, coupled ones on their master: J = +-coef e_m) then contacts
-//   substep     the solve (core/soft/newton.h), then Euler with explicit damping (MuscleMimic's integrator, decision 4)
+//   substep     the solve (core/soft/newton.h), then Euler with explicit damping (MuscleMimic's integrator)
 #include <cassert>
 #include <cmath>
 #include <vector>
@@ -273,7 +273,7 @@ template <class S> void bias(const Model14& m, const std::vector<BodyState<S>>& 
   }
 }
 
-// the old engine's ball_rom (core/dyn/ball_limit.h:101-132; passive.h:21-29, 81-89, 164-175): intrinsic Z-X'-Y'' angles of the
+// the previous DiffNeuSim engine's ball_rom (its ball limit and passive force): intrinsic Z-X'-Y'' angles of the
 // ball's local rotation, an exponential spring past each bound, a damper gated by srelu', mapped back by E' (theta_dot = E w)
 template <class S> inline S limexp(S x, double a, double w) {
   const double xc = 12;

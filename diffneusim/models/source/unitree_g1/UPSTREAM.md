@@ -6,6 +6,11 @@ Verbatim copies of the G1 that mjlab's BeyondMimic re-implementation (`Mjlab-Tra
 Copied 2026-10-30 from mjlab (https://github.com/mujocolab/mjlab, Apache-2.0, `LICENSE.mjlab`) at commit
 `8bb2bc9e187797689ec82c78c35019afd2fd0376` (2026-10-18):
 
+Licences: the meshes (`assets/*.STL`) and the MJCF (`g1.xml`) are the Unitree G1 description of MuJoCo Menagerie
+(google-deepmind/mujoco_menagerie, `unitree_g1/`; the 35 meshes are git-blob-identical to Menagerie's), BSD 3-Clause,
+Copyright (c) 2016-2023 HangZhou YuShu TECHNOLOGY CO.,LTD. ("Unitree Robotics"): `LICENSE` beside them, Menagerie's text.
+mjlab vendored them without that licence. mjlab's edits and `g1_constants.py` are Apache-2.0 (`LICENSE.mjlab`).
+
 | vendored path | upstream path |
 | --- | --- |
 | `g1.xml`, `assets/*.STL` | `src/mjlab/asset_zoo/robots/unitree_g1/xmls/` |

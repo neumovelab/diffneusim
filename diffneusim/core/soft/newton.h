@@ -2,11 +2,11 @@
 // Portions of this file are translated from MuJoCo 3.16.0 (https://github.com/google-deepmind/mujoco), Copyright 2021
 // DeepMind Technologies Limited, licensed under the Apache License, Version 2.0. Changed by this project: transcribed to
 // templated C++ (double, Dual, float), restructured for the G1 soft law and the GPU path. See core/soft/NOTICE.md.
-// D16 C1 (2026-11-02): MuJoCo 3.16.0's primal Newton solver for the soft constraints, dense, as the G1 scene runs
+// D16 C1: MuJoCo 3.16.0's primal Newton solver for the soft constraints, dense, as the G1 scene runs
 // it (one island holding every dof and row; pyramidal cone; no friction rows; not metric). Transcribed from engine_forward.c
 // (fwdConstraint, warmstart) and engine_solver.c (mj_solPrimal, PrimalUpdateConstraint, MakeHessian, FactorizeHessian,
 // HessianIncremental, PrimalPrepare, PrimalEval, PrimalSearch, updateBracket) at tag 3.16.0; the line search was read
-// against the C directly (LAW_SPEC_MUJOCO316.md, "The Newton solve"). double only: C2 differentiates the converged solution
+// against the C directly. double only: C2 differentiates the converged solution
 // through the optimality conditions (IFT), never the iterations.
 #include <cmath>
 #include <vector>

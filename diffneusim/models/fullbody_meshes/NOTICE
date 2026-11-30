@@ -1,2 +1,31 @@
-thorax.stl is converted from OpenSim's thorax.vtp as distributed in the 2nd-Hand finger model package (Lee et al. 2015, https://simtk.org/projects/hand_muscle), MIT, Copyright (c) 2015, Stanford University; licence text: LICENSES/MIT-Lee2015-hand_muscle.txt. It is not taken from the MoBL-ARMS distribution.
-The other 69 STL files are byte-identical copies of the MuscleMimic MyoFullBody meshes (Apache License, Version 2.0; see NOTICE section 2g).
+The render meshes in this folder (visual only: no simulation result depends on them) and the licence of each file.
+The sources are listed in the top-level NOTICE, section 2; the licence texts are in LICENSES/.
+
+1. thorax.stl: converted from OpenSim's thorax.vtp as distributed in the 2nd-Hand finger model package (Lee et al. 2015,
+   https://simtk.org/projects/hand_muscle). MIT, Copyright (c) 2015, Stanford University; licence text:
+   LICENSES/MIT-Lee2015-hand_muscle.txt. It is not taken from the MoBL-ARMS distribution.
+
+The other 69 files are byte-identical (sha256) to the meshes of MuscleMimic Models (musclemimic-models 1.0.5, Apache License,
+Version 2.0; NOTICE section 2g). MuscleMimic Models takes them from myo_sim; their licence follows the OpenSim source:
+
+2. OpenSim geometry, 41 files: a file of the same bone name is in OpenSim's Geometry/ folder (opensim-org/opensim-models;
+   clavicle and scapula as r_clavicle / r_scapula). CC BY 3.0, Copyright (C) 2013 Stanford University, OpenSim Models and
+   Examples (https://simtk.org/projects/opensim); licence text: LICENSES/CC-BY-3.0-OpenSim-geometry.txt. Adaptations: the
+   left-side files are mirrors of the right-side ones (MuscleMimic Models' NOTICE), and the files are STL conversions of
+   OpenSim's .vtp geometry.
+  clavicle.stl, hat_jaw.stl, hat_skull.stl, humerus.stl, l_bofoot.stl, l_femur.stl, l_fibula.stl,
+  l_foot.stl, l_patella.stl, l_pelvis.stl, l_talus.stl, l_tibia.stl, lumbar1.stl, lumbar2.stl,
+  lumbar3.stl, lumbar4.stl, lumbar5.stl, r_bofoot.stl, r_femur.stl, r_fibula.stl, r_foot.stl,
+  r_patella.stl, r_pelvis.stl, r_talus.stl, r_tibia.stl, radius.stl, sacrum.stl, scapula.stl,
+  thoracic10_s.stl, thoracic11_s.stl, thoracic12_s.stl, thoracic1_s.stl, thoracic2_s.stl,
+  thoracic3_s.stl, thoracic4_s.stl, thoracic5_s.stl, thoracic6_s.stl, thoracic7_s.stl,
+  thoracic8_s.stl, thoracic9_s.stl, ulna.stl
+
+3. Hand and neck bones, 28 files: their upstream package is not confirmed (the SimTK downloads that would show it need a log-in).
+   OpenSim's Geometry/ holds files named arm_r_<name>.vtp for the 27 hand bones (a name match only, the content was not
+   compared); hat_cervical matches no OpenSim file. Until their source is confirmed they are treated as non-commercial with the bodies:
+   the MoBL-ARMS terms (NOTICE section 2c; LICENSES/LicenseRef-BSD-3-Clause-NC-MoBL-ARMS.txt) apply.
+  1mc.stl, 2distph.stl, 2mc.stl, 2midph.stl, 2proxph.stl, 3distph.stl, 3mc.stl, 3midph.stl,
+  3proxph.stl, 4distph.stl, 4mc.stl, 4midph.stl, 4proxph.stl, 5distph.stl, 5mc.stl, 5midph.stl,
+  5proxph.stl, capitate.stl, hamate.stl, lunate.stl, pisiform.stl, scaphoid.stl, thumbdist.stl,
+  thumbprox.stl, trapezium.stl, trapezoid.stl, triquetrum.stl, hat_cervical.stl

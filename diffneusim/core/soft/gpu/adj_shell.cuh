@@ -1,5 +1,5 @@
 #pragma once
-// D16 adjoint megakernel: the CUDA shell (d5, 2026-11-02; tools/d16_adj_shell/PREREG.md). One launch per control step, one warp per
+// D16 adjoint megakernel: the CUDA shell. One launch per control step, one warp per
 // world, <<<nw, 32, adj_shell_smem<S>()>>>: every buffer is the caller's, nothing is allocated or read back, the record's counts and
 // bits are read on the device, and a world's failures go to flags[w] (CUDA-graph capturable). The per-world body is
 // core/soft/adj/shell_adj.h; B's rows / PD reverse enters as the Rows functor (RowsStub until it lands).

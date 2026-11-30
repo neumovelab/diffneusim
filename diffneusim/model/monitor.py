@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+from diffneusim.options import OPTIONS as _OPT
 import pathlib
 import re
 
@@ -62,7 +63,7 @@ def _quat_rotate(q: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
 # BILINEAR, so they can be written as one contraction against a constant tensor. In the reduced FK almost
 # every product has a CONSTANT operand (a pre-composed welded chain, or a joint axis), which folds the
 # contraction down to a single (4,4) @ (4,n) matmul. See body_poses_subset; the elementwise forms above
-# stay as the reference oracle that python/tests/test_reduced_fk_parity.py checks the fast path against.
+# stay as the reference oracle the fast path is checked against.
 
 # T[i,j,k] = coefficient of a_j*b_k in (a (x) b)_i
 _QMUL_T = torch.zeros(4, 4, 4, dtype=torch.float64)
@@ -105,7 +106,7 @@ def _qrot_form(c: torch.Tensor) -> torch.Tensor:
 # are spelled as broadcast products summed over the contracted 4-axis, which Inductor unrolls into the surrounding fused
 # kernels; as matmuls each is a cuBLAS call of its own (~180 forward and ~180 backward per E0 control step). Eager calls
 # keep the matmul, one dispatch. Equal to roundoff against the compiled matmul form.
-_FK_POINTWISE = os.environ.get("DN_FK_POINTWISE", "0")
+_FK_POINTWISE = _OPT.get("DN_FK_POINTWISE", "1")   # the faster form is the default; "0" (the paper's) is explicit
 assert _FK_POINTWISE in ("0", "1"), f"DN_FK_POINTWISE={_FK_POINTWISE!r} must be exactly '0' or '1'"
 _FK_POINTWISE = _FK_POINTWISE == "1"
 
@@ -230,19 +231,19 @@ class DnModelMonitor:
         self._build_reduced_fk()
         # FUSED reduced FK (opt-in, DN_FK_COMPILE=1): body_poses_subset traced once per call signature by
         # torch.compile, so its forward AND its backward run as a handful of generated kernels instead of ~900
-        # autograd nodes. Measured 2026-10-01 (RTX 3080 Ti laptop GPU, taskwalk SAPO): one FK+COM call = 909 nodes, ~90% of the
+        # autograd nodes. Measured (RTX 3080 Ti laptop GPU, taskwalk SAPO): one FK+COM call = 909 nodes, ~90% of the
         # backward nodes the taskwalk reward adds over the SHAC reward -- and on the 4090 the step is bound by
         # dispatching them. Same maths, reassociated by the compiler: equal to roundoff, not bit-identical, so
         # it is a flag and every cell that turns it on reads against a same-flag control.
-        _fc = os.environ.get("DN_FK_COMPILE", "0")
+        _fc = _OPT.get("DN_FK_COMPILE", "1")   # compiled by default (the faster); "0" = eager, explicit
         assert _fc in ("0", "1"), f"DN_FK_COMPILE={_fc!r} must be exactly '0' or '1'"
         self._fk_compile = _fc == "1"
         self._fk_compiled = {}                         # (bodies, need_com, dtype, n_env, device) -> compiled fn
         # FUSED twist recursion (opt-in, DN_TWIST_COMPILE=1): body_twists_from_poses traced once per call signature,
         # the same contract as the reduced FK above. On the MuscleMimic reward the twists of the 17 sites' chains were the
-        # largest source of kernel launches left (tools/dispatch_attribution.py, 2026-10-27: the generic _quat_rotate
-        # alone ~7k of ~21k launches per control step, backward included). Equal to roundoff (tools/twist_compile_gate.py).
-        _tc = os.environ.get("DN_TWIST_COMPILE", "0")
+        # largest source of kernel launches left (the generic _quat_rotate
+        # alone ~7k of ~21k launches per control step, backward included). Equal to roundoff.
+        _tc = _OPT.get("DN_TWIST_COMPILE", "1")   # compiled by default (the faster); "0" = eager, explicit
         assert _tc in ("0", "1"), f"DN_TWIST_COMPILE={_tc!r} must be exactly '0' or '1'"
         self._tw_compile = _tc == "1"
         self._tw_compiled = {}                         # (bodies, frames, dtype, n_env, device) -> compiled fn
@@ -326,7 +327,7 @@ class DnModelMonitor:
     # body_poses() walks EVERY body in a Python loop; on the full-body models most bodies are WELDED
     # (`fixed`, 0 dof) so their pose is a CONSTANT transform of the nearest moving ancestor and their
     # mass is a CONSTANT contribution to that ancestor's composite inertia. Recomputing them per control
-    # step is pure launch overhead: measured (2026-07-27, live SAPO fullbody run) body_poses = 18.3k
+    # step is pure launch overhead: measured (live SAPO fullbody run) body_poses = 18.3k
     # aten dispatches fwd / 28.7k bwd and the imitation _com another 10.5k -- together ~90% of training
     # wall-clock, with the GPU idle 64% of the time. armless_ball has 27 moving frames out of 156 bodies.
     #
@@ -498,13 +499,12 @@ class DnModelMonitor:
         `com` is the whole-body centre of mass `(3, n_env)` or None when `need_com` is False.
 
         Mathematically identical to body_poses()/the per-body COM sum; only the grouping differs, so
-        results match to float roundoff (gated by python/tests/test_reduced_fk_parity.py). With
-        DN_FK_COMPILE=1 the same function runs compiled (see __init__; gated by
-        tools/fk_compile_gate.py)."""
+        results match to float roundoff. With
+        DN_FK_COMPILE=1 the same function runs compiled (see __init__)."""
         # Compiled ONLY where it pays: a call whose output enters the backward. The op exists to cut autograd
         # nodes; a no-grad call (reset grounding, calibration, eval) has none, and the reset path calls with a
         # different batch size every time, which recompiled until dynamo's recompile limit killed the run
-        # (2026-10-01, fb_..._e2000_fk_s1 at ep1). One training signature -> one compile.
+        # (at epoch 1). One training signature -> one compile.
         if not (self._fk_compile and torch.is_grad_enabled() and q.requires_grad):
             return self._body_poses_subset_eager(q, bodies, need_com)
         assert q.dim() == 2, q.shape
@@ -628,7 +628,7 @@ class DnModelMonitor:
           ball   `w_f = R_f * qd[vadr:vadr+3]` -- the rate is in the CHILD frame, which is what R_f maps out
                  of; `pos[f]` is again the origin.
           slide  pure translation, `R_f * axis * qd` -- no origin needed.
-          free   `[w_body; v_body]` with S = I6 (core/dyn/articulated.h), both in the child frame, so
+          free   `[w_body; v_body]` with S = I6 (the previous DiffNeuSim engine's convention), both in the child frame, so
                  `w_f = R_f * qd[v:v+3]` and `l_f = R_f * qd[v+3:v+6]` about the frame origin `pos[f]`.
 
         WHY NOT torch.func.jvp THROUGH THE FK. That is the obvious one-liner and it works (it was implemented

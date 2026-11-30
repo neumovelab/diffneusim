@@ -1,11 +1,11 @@
 #pragma once
-// The moment-arm row's closed-form group sums, on the host (2026-11-08; tools/d16_bodies/rowcf/PREREG_ROWCF.md, the review of ROW_PHASE.md). A body
+// The moment-arm row's closed-form group sums, on the host. A body
 // built with D16_BODY_ROW_CF stores in each joint entry's record (erec_i.y) the code of its site mask instead of the mask: a mask is a contiguous,
 // non-empty, non-full prefix or suffix of the muscle's sites, so its group sums telescope to the one segment k that crosses the joint, with a sign:
 //   suffix [a, n): k = a - 1, sigma +1;   prefix [0, b): k = b - 1, sigma -1;   code = k << 1 | (sigma < 0)
 // Equal masks give equal codes, so row_ms_rec_cf's change test is today's. Any other mask aborts here: the closed form does not cover it.
 // No device or CUDA dependency (every builder calls it: mus_upload_tables, the engine binding's build(), mus_classes.h's class records).
-// KMUS_ROWCF_PLANT 1 (gate builds only): every prefix code gets sigma +1, which kmus_gate's G1 must catch.
+// KMUS_ROWCF_PLANT 1 (gate builds only): every prefix code gets sigma +1, which the muscle gate must catch.
 #include <cstdio>
 #include <cstdlib>
 #include <vector>

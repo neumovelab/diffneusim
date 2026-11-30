@@ -5,12 +5,14 @@ Checked per body: the muscle count and order (l_opt in body order), F_max, l_opt
 parameters (gainprm) and passive-element rest and strain; the Millard set of each muscle, its pennation (pen_h = l_opt sin(alpha_opt)) and
 the rigid-tendon rule (rigid = the body's rigid_tendon flag, or l_slack < 0.05 l_opt); the path: the number of points of each muscle, every
 fixed point's position and every moving point's polynomial in its body's fused frame (diffneusim.model.fuse_fixed_bodies), and the joint
-coordinate a moving point follows; exact for the Millard bodies. The three Geyer bodies' cases (exported 11-12 by the earlier exporter)
+coordinate a moving point follows; exact for the Millard bodies. The three Geyer bodies' cases (exported by the earlier exporter)
 round the fused transform differently at 90 path points of 70 muscles, the same points in G290, G356-SRC and G416: points on the welded
 bodies whose fused frame carries a 90-degree rotation (sacrum, pelvis) and on the tibias, off by at most 1.39e-17 m. M290C-SRC's case,
 exported later, matches the same paths (identical in both body files) exactly, and G356-SRC's case provenance is certain, so the cause
-is the export arithmetic; the cases ship as the paper ran them. The test pins those points (GEYER_ROUNDED) at |d| <= 2e-17 m and holds
-every other entry exact. The Millard curve tables (mc_*, pfl_*, lce_min) are a function of the body's curve definitions, so
+is the export arithmetic; the cases ship as the paper ran them. The test pins those points (GEYER_ROUNDED) at |d| <= 2e-17 m for every
+body and holds every other entry exact. The recomputation itself rounds differently on some platforms at exactly those points (arm64
+with Accelerate numpy: the Millard bodies off by up to 6.9e-18 there and the Geyer bodies exact), so the bound, not the set of differing
+points, is what is checked there. The Millard curve tables (mc_*, pfl_*, lce_min) are a function of the body's curve definitions, so
 bodies with the same definitions must carry the same tables. Not checked here: the engine's slot, joint and row-scheduling tables, which
 are compiled from the body's kinematic tree rather than copied from a body field."""
 import json
@@ -101,12 +103,9 @@ def check_paths(name):
                 assert v2q[int(p["cdof"])] == int(cq[s]), (name, m["name"], k, p["cdof"], int(cq[s]))
             if not np.array_equal(d, np.zeros_like(d)):
                 off[f"{m['name']}:{k}"] = float(np.max(d))
-    if jm.get("muscle_model") == "millard2012":
-        assert not off, f"{name}: {len(off)} path points differ from the body: {sorted(off)[:8]}"
-    else:
-        assert set(off) == GEYER_ROUNDED, (f"{name}: differing points are not the known 90: extra {sorted(set(off) - GEYER_ROUNDED)[:8]}, "
-                                           f"missing {sorted(GEYER_ROUNDED - set(off))[:8]}")
-        assert max(off.values()) <= GEYER_TOL, (name, max(off.values()))
+    extra = sorted(set(off) - GEYER_ROUNDED)
+    assert not extra, f"{name}: {len(extra)} path points differ from the body outside the known 90: {extra[:8]}"
+    assert max(off.values(), default=0.0) <= GEYER_TOL, (name, max(off.values()))
 
 
 def check_curves():

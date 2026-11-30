@@ -1,12 +1,12 @@
 #pragma once
-// The muscle stage by class, on the host (2026-11-08; tools/d16_bodies/MUSCLE_SPLIT.md, the review R1-R5): a case's two muscle classes and
+// The muscle stage by class, on the host: a case's two muscle classes and
 // each class's tables, derived from the case's own arrays (mus_upload_tables' layout: the tables a[0..42], the perm a[51]). No device or CUDA
-// dependency, so tools/d16_bodies/split/mus_classes_check.cpp runs it on the CPU against split/mus_classes.py; k_mus_host.cuh mus_class_upload
+// dependency, so a host check runs it on the CPU against a Python reference; k_mus_host.cuh mus_class_upload
 // uploads its output.
 //   class 0, narrow: the muscles with at most ns0 sites and kd0 row entries; class 1, wide: the rest
 //   a class's slot table: its muscles' site and joint-entry slots with their ancestors (slot_parent), plus the identity, in global order (so
 //   by level); its levels are the global levels it touches
-//   R2: every value array stays global; a class has its own copies only of the slot-indexed arrays, of site_body, jent_body and the entry
+//   every value array stays global; a class has its own copies only of the slot-indexed arrays, of site_body, jent_body and the entry
 //   records' int part (full length, indexed by the global site / entry, holding class slots; the other class's entries hold -1), and of its
 //   rounds' perm (global muscle ids, in the case perm's relative order) and gather (at the class's KD)
 #include <cstdio>
@@ -18,7 +18,7 @@
 
 namespace js::soft::gpu {
 
-// the export's tau / q_bar gather (muscle_ref_gate.cpp export_gpu_case) for the muscle order perm [nm] at the staging stride kd: per round r and
+// the export's tau / q_bar gather for the muscle order perm [nm] at the staging stride kd: per round r and
 // dof d, the round's lanes in order, each lane's row entries on d as lane * kd + (k - row_off[m]); g_off [nround nv + 1]
 inline void mus_gather(int nv, int nm, const int* perm, const int* row_off, const int* row_dof, int kd, std::vector<int>& g_off,
                        std::vector<int>& g_ent) {
@@ -38,7 +38,7 @@ inline void mus_gather(int nv, int nm, const int* perm, const int* row_off, cons
 inline int mus_class_of(const int* site_off, const int* row_off, int m, int ns0, int kd0) {
   return site_off[m + 1] - site_off[m] > ns0 || row_off[m + 1] - row_off[m] > kd0 ? 1 : 0;
 }
-// every muscle's class. fill (gen_body --mus-fill; PREREG_MW2.md, the 12-round partition): the narrow muscles past the narrow class's whole rounds of 32,
+// every muscle's class. fill (the 12-round partition): the narrow muscles past the narrow class's whole rounds of 32,
 // the last ones in perm order, join the wide class when the wide round has the lanes for them, so the narrow class runs whole rounds only
 inline void mus_class_vec(int nm, const int* perm, const int* site_off, const int* row_off, int ns0, int kd0, bool fill, std::vector<int>& cls) {
   cls.assign(nm, 0);
@@ -49,7 +49,7 @@ inline void mus_class_vec(int nm, const int* perm, const int* site_off, const in
   for (int i = nm - 1, moved = 0; i >= 0 && moved < rem; --i)
     if (cls[perm[i]] == 0) { cls[perm[i]] = 1; ++moved; }
 }
-// the class order (the Q2): perm with the class 1 muscles moved last, each class in perm's relative order. The split's sums equal the single
+// the class order: perm with the class 1 muscles moved last, each class in perm's relative order. The split's sums equal the single
 // kernel's on this order with its gather rebuilt for it: the bitwise control.
 inline void mus_perm_prime(int nm, const int* perm, const std::vector<int>& cls, std::vector<int>& pp) {
   pp.clear();
@@ -63,10 +63,10 @@ inline void mus_perm_prime(int nm, const int* perm, const std::vector<int>& cls,
   std::abort();
 }
 
-// the case's dims, in kmus_gate.py bind_dims' order (k_mus_host.cuh MusDim)
+// the case's dims, in case_tables.bind_dims' order (k_mus_host.cuh MusDim)
 enum MusClsDim { kMcNQ, kMcNV, kMcNM, kMcNSITE, kMcNSLOT, kMcNLEV, kMcNROUND, kMcNNZ, kMcNJE, kMcNSEED, kMcNGENT, kMcNW, kMcKD };
 
-// R4's premise: mus_gather rebuilds the case's own gather from its perm at its KD
+// the checks' premise: mus_gather rebuilds the case's own gather from its perm at its KD
 inline void mus_gather_check(const int* dm, void* const* a) {
   std::vector<int> go, ge;
   mus_gather(dm[kMcNV], dm[kMcNM], static_cast<const int*>(a[51]), static_cast<const int*>(a[17]), static_cast<const int*>(a[18]), dm[kMcKD], go, ge);
@@ -84,12 +84,12 @@ template <class T> struct MusClassHost {
   std::vector<T> pos, quat, axis, cpl_coef;
 };
 
-// Both classes' tables, with R4's checks (each aborts with its reason): the class perms are disjoint and cover every muscle; each class's
+// Both classes' tables, with their checks (each aborts with its reason): the class perms are disjoint and cover every muscle; each class's
 // muscles fit its widths (sites 2 .. ns_c, row entries <= kd_c); each class slot holds its global slot's fields, its parent is its global
 // slot's parent, on an earlier level of the class's table; the gather rule rebuilds the case's own gather.
-// What two of them can catch (the review of the diff): the class is a function of the muscle, so "in two classes or in none" checks that the case
+// What two of them can catch: the class is a function of the muscle, so "in two classes or in none" checks that the case
 // perm is a permutation; the field compare reads back the arrays this function just copied, so only a NaN can fail it. The evidence for the
-// derivation is the CPU check against mus_classes.py (split/mus_classes_check.py) and the device's bitwise gate (split/split_gate.py).
+// derivation is a CPU check against a Python reference and the device's bitwise gate.
 template <class T>
 void mus_classes_host(const int* dm, void* const* a, const int ns[2], const int kd[2], bool fill, MusClassHost<T> out[2]) {
   const int nm = dm[kMcNM], nsite = dm[kMcNSITE], ns_ = dm[kMcNSLOT], nje = dm[kMcNJE], nlev = dm[kMcNLEV], nv = dm[kMcNV];
@@ -152,7 +152,7 @@ void mus_classes_host(const int* dm, void* const* a, const int ns[2], const int 
       for (int k = 0; k < 4; ++k) o.quat[4 * i + k] = quat[4 * g + k];
       for (int k = 0; k < 5; ++k) o.cpl_coef[5 * i + k] = bcc[5 * g + k];
     }
-    for (int i = 1; i < cn; ++i) {   // R4: fields, parent, level
+    for (int i = 1; i < cn; ++i) {   // the checks: fields, parent, level
       const int g = gsl[i];
       if (glev[g] < 0) mus_class_fail("a class slot outside the global levels", c, i);
       if (o.parent[i] < 0 || gsl[o.parent[i]] != parent[g]) mus_class_fail("a class slot's parent is not its global slot's parent", c, i);

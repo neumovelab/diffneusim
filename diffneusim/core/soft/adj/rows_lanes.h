@@ -1,5 +1,5 @@
 #pragma once
-// D16 adjoint (engine B, 2026-11-02): the row + PD reverse of rows_adj.h reorganized for one warp per world (NablaEngine's
+// D16 adjoint: the row + PD reverse of rows_adj.h reorganized for one warp per world (NablaEngine's
 // shape), the same math in a different summation order (gated against rows_adj.h, host f64 <= 1e-12; on the device f64 against
 // host, f32 against f64). Phases, each lane writing only its own slots (deterministic, no float atomics):
 //   F  lane = body, root to leaf: for x in {lambda, a*, v} the twist of every body (Om_b(x), V_b(x) at the body origin), so a
@@ -11,11 +11,11 @@
 //   B  lane = body, leaf to root: subtree sums; each body's dofs: axis / anchor cotangents -> xrot_bar / xpos_bar, and the
 //      pull-back of W_v (aref's J v) -> v_bar;
 //   L  lane = joint: limit rows (J = +-1 at the dof): v_bar, q_bar;  P  lane = dof: PD (u_bar, q_bar, v_bar).
-// The model is read through Tab (d5's body accessor, rnea_adj.h) and CTab (contact / joint / actuator data, below).
+// The model is read through Tab (the body accessor, rnea_adj.h) and CTab (contact / joint / actuator data, below).
 #include <cstdint>
 
-#include "shell_adj.h"  // ADJ_STAMP (L5 section timers, compiled out by default)
-#include "tree_adj.h"   // d5: rnea_adj.h (lanes, Tab) + the pose layout (pose_xpos / pose_xquat)
+#include "shell_adj.h"  // ADJ_STAMP (section timers, compiled out by default)
+#include "tree_adj.h"   // rnea_adj.h (lanes, Tab) + the pose layout (pose_xpos / pose_xquat)
 #include "rows_adj.h"
 
 namespace js::soft::adj {
@@ -29,8 +29,8 @@ constexpr uint32_t kRowsNoContact = 1u << 8;   // flag: a recorded contact did n
 
 // The contact / joint / actuator model as the reverse reads it: VIEWS whose fields are already the derived law values (K, B, the
 // clamped solimp, tran, the joint's dof invweight0), of the parameter type P (double on the host and the f64 gate, float on the f32
-// device path: L5 (i), no FP64 in the f32 kernel). Hook 2: the scalable fields (K, B, imp, margin, mu0) are what an accessor scales;
-// the derived values (cR, dA, imp, its derivative) are recomputed from them per contact (README / EXTENSION_HOOKS.md).
+// device path: no FP64 in the f32 kernel). Hook 2: the scalable fields (K, B, imp, margin, mu0) are what an accessor scales;
+// the derived values (cR, dA, imp, its derivative) are recomputed from them per contact.
 template <class P> struct PairV { int g1, g2, condim, foot; P margin, gap, mu0, tran, imp[5]; KBT<P> kb; };
 template <class P> struct GeomV { int body, type; P size[3], pos[3], quat[4]; };
 template <class P> struct JointV { int dof, qadr; bool limited; P range[2], margin, diw, imp[5]; KBT<P> kb; };
@@ -83,7 +83,7 @@ struct HostCTab {   // host only (std::vector): the views computed on the fly in
   int nv() const { return m->nv; }
 };
 
-// L5 (ii): an exclusive prefix sum of one int per lane and the total, on every lane (integer shuffles: exact and fixed order). Used as
+// An exclusive prefix sum of one int per lane and the total, on every lane (integer shuffles: exact and fixed order). Used as
 // LANE_SCAN(cnt, pre, tot) after a block that set LV(cnt); cnt / pre / tot are LANE1(int, ...) arrays.
 #if defined(__CUDA_ARCH__)
 #define LANE_SCAN(cnt, pre, tot) ADJ_LANES(lane) { int v_ = LV(cnt), in_ = v_; \
@@ -114,7 +114,7 @@ DN_HOST_DEVICE inline GeomPose<S> geom_pose_from(const S* xp, const S* xq, const
   return gp;
 }
 
-// inputs of one substep: pose (SoA, d5's pose_xpos / pose_xquat), q, v, lambda, a*, zone(row) / clamp(dof) bits, the contact table
+// inputs of one substep: pose (SoA, pose_xpos / pose_xquat), q, v, lambda, a*, zone(row) / clamp(dof) bits, the contact table
 // (pair, slot) in row order, ncon, foot friction (< 0: the pair's own). ADDS into q_bar, v_bar, u_bar, xpos_bar, xrot_bar (nb x 3).
 // scratch: kNB x kTw + kConBatch x kConRec words of S.
 // con(i, pair, slot): contact i of the row order (the record's table, or arrays on the host)
@@ -183,7 +183,7 @@ DN_HOST_DEVICE void rows_act_reverse_lanes(const Tab& B, const CTab& C, const S*
   LANEA(S, acc, kTw);
   ADJ_LANES(lane) { for (int k = 0; k < kTw; ++k) LV(acc)[k] = S(0); }
   // limit rows come first in the row order (make_rows: joints in order, lower side then upper): lane = joint counts its active sides,
-  // an exclusive scan gives each joint's first row and nlim (L5 (ii); was a serial scan on every lane)
+  // an exclusive scan gives each joint's first row and nlim (was a serial scan on every lane)
 #if !defined(__CUDA_ARCH__)
   assert(C.njoint() <= 32 && "rows_act_reverse_lanes: one lane per joint");
 #endif
@@ -219,7 +219,7 @@ DN_HOST_DEVICE void rows_act_reverse_lanes(const Tab& B, const CTab& C, const S*
         const int row0 = LV(nlimv) + carry + LV(crow);
         const GeomPose<S> pa = geom_pose_from(pose_xpos(pose, b1), pose_xquat(pose, b1), ga);
         const GeomPose<S> pbp = geom_pose_from(pose_xpos(pose, b2), pose_xquat(pose, b2), gb);
-        PreContact<S> pc[2];   // L5 (iii): every collider writes at most 2 (capsule-capsule returns once it has two; plane-capsule 2)
+        PreContact<S> pc[2];   // every collider writes at most 2 (capsule-capsule returns once it has two; plane-capsule 2)
         const int n = collide(pc, pr.margin + pr.gap, ga.type, pa, ga.size, gb.type, pbp, gb.size);
         int hit = -1;
         for (int k = 0; k < n; ++k) if (pc[k].slot == csl) hit = k;
@@ -396,7 +396,7 @@ DN_HOST_DEVICE void rows_act_reverse_lanes(const Tab& B, const CTab& C, const S*
   // ---- L: lane = joint, the limit rows (J = +-1 at the dof; lower side first)
   ADJ_LANES(lane) {
     if (lane < C.njoint()) {
-      int row = LV(jrow);   // this joint's first limit row (the scan above, L5 (ii))
+      int row = LV(jrow);   // this joint's first limit row (the scan above)
       const auto jt = C.joint(lane);
       if (jt.limited) {
         for (int side = -1; side <= 1; side += 2) {

@@ -3,7 +3,7 @@
 Meshes are generated once on the host as (vertices[N,3], normals[N,3],
 indices[M]); the renderer uploads them and draws each geom with a per-frame
 model matrix (geom local offset/quat composed with the body pose, scaled by
-size). Matches the geom-type/size table in docs/engine/concepts/renderer.md.
+size).
 """
 from __future__ import annotations
 
@@ -105,7 +105,7 @@ def _finalize(verts, normals, faces):
 # the primitives return, so the renderer uploads it through the identical path.
 # Flat-shaded: every triangle keeps its own 3 vertices with a shared face normal
 # (matching unit_box), so no vertex welding / smoothing is needed and negative
-# per-axis scales (left-side mirror meshes) stay correct — the renderer's
+# per-axis scales (left-side mirror meshes) stay correct, because the renderer's
 # inverse-transpose normal matrix flips the face normals for a mirrored geom.
 # ----------------------------------------------------------------------------
 _STL_CACHE: dict[str, tuple] = {}

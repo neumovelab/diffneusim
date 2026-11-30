@@ -1,9 +1,9 @@
 #pragma once
-// D16 adjoint (engine B, 2026-11-02): B's row / PD reverse as the shell's Rows functor (d5's shell_adj.h, step 5:
+// D16 adjoint: B's row / PD reverse as the shell's Rows functor (shell_adj.h, step 5:
 //   rows(s, q, v, lambda, a*, q_bar, v_bar, u_bar, xpos_bar, xrot_bar), all ADDED).
 // It reads substep s's record of the control step (rec + s L.words, the core/soft/tape.h layout): the zone and clamp bits, the
 // contact table (u16 pair | slot << 9, hdr's ncon), and the POSE block when the layout has one (npose = kNB; the A/B's READ arm).
-// Without it (npose 0, the RECOMPUTE arm) it runs a level-parallel FK pre-pass (d5's body_kin, the replay's rounding) into scratch.
+// Without it (npose 0, the RECOMPUTE arm) it runs a level-parallel FK pre-pass (body_kin, the replay's rounding) into scratch.
 // scratch: the shell's adj_tree staging area, idle during step 5 (1,152 words): twists 576 + one contact batch 288 + pose 224.
 #include "rows_lanes.h"
 #include "../tape.h"
@@ -73,7 +73,7 @@ struct RowsB {
   }
 };
 
-// The kernel's per-world binding (d5's k_adjoint_step: rows.bind(w, recs_w, scratch, flag) before adj_control_step): the model tables
+// The kernel's per-world binding (k_adjoint_step: rows.bind(w, recs_w, scratch, flag) before adj_control_step): the model tables
 // and the layout are shared, the world's records, foot friction, scratch and flag word are bound per world.
 template <class S, class Tab, class CTab>
 struct RowsBFactory {

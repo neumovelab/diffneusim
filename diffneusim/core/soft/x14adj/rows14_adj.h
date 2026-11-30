@@ -1,5 +1,5 @@
 #pragma once
-// D16 14x adjoint, the constraint rows (engine C, 2026-11-03; tools/d16_x14adj/PLAN.md "rows14"): the cotangent of
+// D16 14x adjoint, the constraint rows: the cotangent of
 //   F_rows(q, v) = sum over the QUADRATIC rows r of D_r (J_r lam) (J_r a - aref_r)
 // for held lam, a, the contact list (pair, slot) and the zones (the solve's decisions, from the tape).
 // The rows are recomputed from the tree's poses (tree14's DOWN), exactly as the L2 forms them (core/soft/gpu/l2x14.cuh):
@@ -26,7 +26,7 @@
 
 namespace d16::x14adj {
 
-#if defined(D16_NV_GT64)   // a body with more limits than the 14x (tools/d16_bodies/PHASE_B.md section 6.2): every limit has a slot, so `nl < kMaxLim14` drops none
+#if defined(D16_NV_GT64)   // a body with more limits than the 14x: every limit has a slot, so `nl < kMaxLim14` drops none
 constexpr int kMaxCon14 = 64, kMaxLim14 = MD::NLIM, kConBatch14 = 8;
 static_assert(kMaxLim14 >= MD::NLIM, "one limit row slot per limit (one side at most: gen14 asserts range > 2 margin)");
 #else
@@ -34,7 +34,7 @@ constexpr int kMaxCon14 = 64, kMaxLim14 = 64, kConBatch14 = 8;   // contacts rev
 #endif
 
 template <class T> struct Rows14 {
-#if defined(D16_X14_ADJ5)   // (11-08; up/PREREG_X14ADJ5.md) the 14x's k_adj14 at 5 per SM: the row indices in 16 bits; every read widens to int
+#if defined(D16_X14_ADJ5)   // the 14x's k_adj14 at 5 per SM: the row indices in 16 bits; every read widens to int
   int ncon, nlim;
   short crow0[kMaxCon14];
   short lim_l[kMaxLim14], lim_side[kMaxLim14];
@@ -228,7 +228,7 @@ DN_HOST_DEVICE inline bool r14_contact(const Tree14<T>& s, const T* V, int pr, i
   bool tused;
   if (X14ADJ_PLANT == 32) for (int k = 0; k < 3; ++k) fbar[k] = V3T{T(0), T(0), T(0)};   // (planted: no frame cotangent)
   adj::make_frame_reverse<T>(pc.normal, pc.tangent, fbar, nb, tb, tused);
-  if (!tused) tb = V3T{T(0), T(0), T(0)};   // (B's rule: the hint's cotangent only when the frame used it)
+  if (!tused) tb = V3T{T(0), T(0), T(0)};   // (the hint's cotangent only when the frame used it)
   const V3T posb{pbar[0], pbar[1], pbar[2]};
   T xgb[2][3] = {{T(0), T(0), T(0)}, {T(0), T(0), T(0)}}, rgb[2][3] = {{T(0), T(0), T(0)}, {T(0), T(0), T(0)}};   // g2, g1
   if (t1 == 0 && t2 == 4) {   // plane-ellipsoid: the frame is the plane's (no pose dependence: nb, tb unused)
@@ -351,7 +351,7 @@ DN_HOST_DEVICE inline void rows14_vjp(Tree14<T>& s, Rows14<T>& w, const T* V, in
                                             const unsigned* limmask = nullptr) {
   (void)lane;
   // the limit rows in L2's order (lane 0: a short serial scan; <= 60 limits). limmask (the record's, the k_pre14): the forward's
-  // decision held, limit l active iff its bit, on its nearer side (one side at most: range > 2 margin, gen14); null: L2's test
+  // decision held, limit l active iff its bit, on its nearer side (one side at most: range > 2 margin, the generator's assert); null: L2's test
   if (lane == 0) {
     int nl = 0;
     for (int l = 0; l < MD::NLIM; ++l) {

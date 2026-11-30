@@ -1,4 +1,4 @@
-"""Modern on-screen control panel for the interactive viewer (`tools/view.py`).
+"""Modern on-screen control panel for the interactive viewer (`viewer.py`).
 
 Blender/MuJoCo-style: instead of hiding every action behind a memorized keystroke, this draws a
 docked panel that shows EVERY control with its current state, and each row is clickable (the keyboard

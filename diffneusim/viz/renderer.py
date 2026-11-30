@@ -1,16 +1,15 @@
 """THE single renderer. Every render (mp4 / stills / interactive) goes through this module.
 
-Mandate (see docs/engine/concepts/renderer.md + memory renderer-single-module-mandate): there is exactly ONE
-renderer. To add or change a rendering feature, MODIFY this module -- do NOT create a new render path,
-a script-local `Scene`, or a script-local camera/muscle policy. `snapshot.py`, `to_mp4.py`, `play.py`
-are thin CLI wrappers over the functions here, so the SAME clip renders the SAME way from all three.
+There is exactly one renderer: a rendering feature is added or changed here, never as a new render path, a
+script-local `Scene`, or a script-local camera/muscle policy. `to_mp4.py` and the viewer's headless shot are thin
+wrappers over the functions here, so the same clip renders the same way from each.
 
 Layering:
   - `render.py::Scene` is the low-level drawing engine (geoms, muscles, contacts, shadows). Unchanged.
   - THIS module owns the *policy*: consistent muscle-mode / camera / fps / geom-group / overlay defaults,
     applied in one place so output is consistent without remembering flags.
   - Producing a `.dnrec` is the other half of the pipeline and lives in the producer path
-    (`tools/rl_env_render.py` builders + `tools/viz/dnrec_io.py::write_dnrec`), which stamps the
+    (`rl_env_render.py` builders + `dnrec_io.py::write_dnrec`), which stamps the
     `lce_source` provenance this module reads. New producers must call `dnrec_io.write_dnrec`, never
     hand-roll their own writer.
 
@@ -27,7 +26,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional, Sequence, Union
 
+import importlib.util
+
 import numpy as np
+assert importlib.util.find_spec("moderngl"), 'the renderer needs the viz extra: pip install "diffneusim[viz]"'
 import moderngl
 
 from diffneusim.viz import render

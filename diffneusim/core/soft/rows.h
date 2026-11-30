@@ -2,8 +2,8 @@
 // Portions of this file are translated from MuJoCo 3.16.0 (https://github.com/google-deepmind/mujoco), Copyright 2021
 // DeepMind Technologies Limited, licensed under the Apache License, Version 2.0. Changed by this project: transcribed to
 // templated C++ (double, Dual, float), restructured for the G1 soft law and the GPU path. See core/soft/NOTICE.md.
-// D16 C1 (2026-11-02): the soft law's constraint rows for one state, MuJoCo 3.16.0's mj_makeConstraint for the
-// G1 scene (LAW_SPEC_MUJOCO316.md: row order, joint limits, contacts, diagApprox, impedance, reference): geom poses, the
+// D16 C1: the soft law's constraint rows for one state, MuJoCo 3.16.0's mj_makeConstraint for the
+// G1 scene (row order, joint limits, contacts, diagApprox, impedance, reference): geom poses, the
 // colliders over the exported candidate pairs, then the rows in MuJoCo's order (limits by joint, lower side first; then the
 // contacts in contact order: condim 1 one frictionless row, condim 3 four pyramid edges), each with J (dense, nv), pos,
 // margin, diagA, imp, R, D, K, B and aref. Templated on the scalar (C2's Dual evaluates the rows at a fixed contact set:

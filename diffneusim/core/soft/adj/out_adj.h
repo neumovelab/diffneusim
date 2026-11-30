@@ -1,5 +1,5 @@
 #pragma once
-// D16 adjoint, the control step's OUTPUT pull-back (d5, 2026-11-02; tools/d16_adj_shell/PREREG.md, gate G-TW): the tracked bodies'
+// D16 adjoint, the control step's OUTPUT pull-back: the tracked bodies'
 // world poses and twists at (q, v) = (q_{t+1}, v_{t+1}), the trainer's definition [v_b; w_b] = J_b(q) v (v_b the body origin's
 // world velocity, w_b its world angular velocity), and their cotangents pulled back to the q tangent and to v:
 //   s = sum_b xpos_bar_b . xpos_b + xrot_bar_b . theta_b + vb_bar_b . v_b + wb_bar_b . w_b

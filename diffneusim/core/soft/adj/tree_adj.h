@@ -1,6 +1,6 @@
 #pragma once
-// D16 adjoint, the contact-free reverse half FUSED into one tree sweep per substep (d5, 2026-11-02; prediction and gate in
-// tools/d16_adj_rnea/PREREG.md, "Section split ... and the fused version's prediction"). adj_tree adds, in one root-to-leaf and
+// D16 adjoint, the contact-free reverse half FUSED into one tree sweep per substep.
+// adj_tree adds, in one root-to-leaf and
 // one leaf-to-root sweep, the sum of what B's three calls per substep add:
 //   coef1 d/d(q, v) [seed1' RNEA(q, v, acc1)] with gravity       (channel 1: B's (q, v, a*, gravity, lambda, -1))
 //   coef2 d/d q     [seed2' RNEA(q, 0, acc2)] without gravity    (channel 2: B's (q, null, a* - a_adv, y, +1))
@@ -16,7 +16,7 @@ constexpr int kSlotT = 36;   // forward publish: xq 4, xp 3, w, al, ao, wt, vot 
 constexpr int kMsgT = 36;    // reverse message: xpb, tau, ch 1 (wb, alb, aob, wtb, vtb), ch 2 (alb2, aob2, wtb2, vtb2); 3 pad
 constexpr int kMaxKids = 4;  // children per body held in registers (the G1: at most 3)
 
-// The pose input's layout, in one place (the review: fixes ONE layout in tape.h): SoA as kernel P's hand, xpos [kNB][3] at word 0,
+// The pose input's layout, in one place (tape.h fixes ONE layout): SoA as kernel P's hand, xpos [kNB][3] at word 0,
 // then xquat [kNB][4]; the world's row holds the identity.
 constexpr int kPoseXpos = 0, kPoseXquat = 3 * kNB, kPoseWords = 7 * kNB;
 template <class S> DN_HOST_DEVICE inline const S* pose_xpos(const S* pose, int b) { return pose + kPoseXpos + 3 * b; }

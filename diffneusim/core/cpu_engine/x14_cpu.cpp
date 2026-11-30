@@ -1,18 +1,18 @@
-// The CPU engine's prototype for the 14x (ENGINE_UNIFY_PLAN.md section 2.3 (a), phase 2; C, 2026-11-09): one control step of the composed
+// The CPU engine for the 14x: one control step of the composed
 // 14x, world by world, from the GPU engine's OWN device code compiled for the host through the fiber shim (fiber/cuda_runtime.h). Per
 // substep, as bindings/soft14_engine_ext.cu's step_t runs it: k_mus (core/soft/gpu/k_mus.cuh, the kernel itself), kernel P + L2
 // (kp14.cuh p14_world, l2x14.cuh l2x14_world: kpre14's body), k_post (l3.cuh world_hand at X14Opts: kpost14's body, the fast path at
 // NR 128 rows unless the world's nefc exceeds it, else the big path at NRK), then the ping-pong.
-// Single-sourced with the GPU binding since 11-09 (the design rule: GPU code may move if the GPU behaves exactly as before):
+// Single-sourced with the GPU binding (the design rule: GPU code may move if the GPU behaves exactly as before):
 //   - X14Opts, the tape layouts and the kernels kpre14, k_order14 (the fast / big world order), kpost14 (both paths) and tail14: the
-//     binding's own block, core/soft/gpu/x14_engine_kernels.cuh, which the binding includes at the same place (token_check EQUAL);
+//     binding's own block, core/soft/gpu/x14_engine_kernels.cuh, which the binding includes at the same place;
 //   - the muscle tables: k_mus_host.cuh's own host builders, extracted verbatim by build.sh (the header's launchers use <<<>>>);
 //   - adj14.cuh's tape layout, which the shared block's static_assert reads: extracted verbatim by build.sh.
 //   - the substep sequence (x14_control_step: the launch order, k_post's arguments, the ping-pong), which the binding's step_t calls with its
-//     CUDA launcher and this driver with CpuLaunch14 below (step (c)).
-// Still mirrored, pinned by mirror_pins.py: the binding's build() (the CPU builds the same tables with mus_upload_tables) in make() below.
-// build: tools/d16_unify/cpu_engine/build.sh [mm|e0] (f32 and f64 in one library)
-#include <cuda_runtime.h>   // the fiber shim: -I tools/d16_unify/cpu_engine/fiber first
+//     CUDA launcher and this driver with CpuLaunch14 below.
+// Still mirrored (a development check pins it): the binding's build() (the CPU builds the same tables with mus_upload_tables) in make() below.
+// build: core/cpu_engine/build.sh [mm|e0] (f32 and f64 in one library)
+#include <cuda_runtime.h>   // the fiber shim: -I core/cpu_engine/fiber first
 
 #include <chrono>
 #include <cstdint>
@@ -62,7 +62,7 @@ template <class T> Model<T>* make(const int* dims, void* const* tabs) {
                            static_cast<const int*>(tabs[17]), NM, D16_BODY_NSLOT, D16_BODY_NS, D16_BODY_MKD))
       std::abort();
   }
-#ifdef D16_X14_MILLARD   // a Millard build (11-17, M0): the law's eleven arrays follow the perm, tabs[44 ..], at mus_upload_tables' a[52 ..]
+#ifdef D16_X14_MILLARD   // a Millard build: the law's eleven arrays follow the perm, tabs[44 ..], at mus_upload_tables' a[52 ..]
   void* a[63] = {};
   for (int i = 0; i < 11; ++i) a[52 + i] = tabs[44 + i];
 #else
@@ -71,7 +71,7 @@ template <class T> Model<T>* make(const int* dims, void* const* tabs) {
   for (int i = 0; i < 43; ++i) a[i] = tabs[i];
   a[51] = tabs[43];   // the perm (the binding's tabs[43])
   sg::mus_upload_tables<T, NQ, NV>(M->P, dims, a, M->mt, M->ms, M->mb);
-#if defined(X14CPU_PLANT) && X14CPU_PLANT == 1   // D3's positive control (d3_gate.py): muscle 0's F_max x 1.001, a table drift the gate must see
+#if defined(X14CPU_PLANT) && X14CPU_PLANT == 1   // a positive control: muscle 0's F_max x 1.001, a table drift the gate must see
   const_cast<T*>(M->mt.fmax)[0] *= T(1.001);
 #endif
   M->V.resize(MD::NVALS);
@@ -244,7 +244,7 @@ void x14cpu_equil(int prec, void* h, int n, const void* q, const void* lce, cons
 }
 // one control step of nsub substeps and the last substep's hand record [n][HL.words] (k_pre's rows at that substep's start state: the contact
 // frames' Jacobians, aref, efc_D, the metadata) beside the solved warm start wo (its qacc): the host decodes the contact forces from them
-// (feat/d16-taskwalk's W reading: the D16 law's own ground reaction at a recorded state, muscles and coupling included)
+// (the W reading: the D16 law's own ground reaction at a recorded state, muscles and coupling included)
 double x14cpu_step_hand(int prec, void* h, int n, const void* q, const void* v, const void* w, const void* l, const void* a, const void* u, int nsub,
                         int dt_iters, void* qo, void* vo, void* wo, void* lo, void* ao, void* hand_o) {
   return prec == 0 ? run<float>(h, n, q, v, w, l, a, u, nsub, dt_iters, 1, qo, vo, wo, lo, ao, nullptr, nullptr, hand_o)
@@ -262,7 +262,7 @@ void x14cpu_sizes(int* o) { o[0] = NQ; o[1] = NV; o[2] = NM; o[3] = HL.words; o[
 // Geyer case only on one that does not (the Geyer build's symbols are unchanged)
 int x14cpu_millard() { return 1; }
 #endif
-// prec 0 f32, 1 f64; dims: kmus_gate.bind_dims (13 ints); tabs: kmus_gate.TABLE (43 arrays) + perm, each in the precision's float type or int32
+// prec 0 f32, 1 f64; dims: case_tables.bind_dims (13 ints); tabs: case_tables.TABLE (43 arrays) + perm, each in the precision's float type or int32
 void* x14cpu_new(int prec, const int* dims, void* const* tabs) {
   return prec == 0 ? static_cast<void*>(make<float>(dims, tabs)) : static_cast<void*>(make<double>(dims, tabs));
 }

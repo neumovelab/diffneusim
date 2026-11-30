@@ -1,23 +1,23 @@
-// D16 14x engine binding (2026-11-02): the composed forward of the 14x on the new engine, one control step of nsub
+// D16 14x engine binding: the composed forward of the 14x on the new engine, one control step of nsub
 // substeps, every kernel one world per 32-thread block:
-//   k_mus    the muscle stage (core/soft/gpu/k_mus.cuh at feat/d16-muscle 981c61f9): (q_k, lce_k, a_k, u) -> tau_mus,
+//   k_mus    the muscle stage (core/soft/gpu/k_mus.cuh): (q_k, lce_k, a_k, u) -> tau_mus,
 //            lce_k+1, a_k+1 (lce / a ping-pong; u held for the control step)
 //   k_pre14  the kernel P + L2 (kp14.cuh, l2x14.cuh): the smooth terms with tau_ext = tau_mus, collision and rows, into the hand
 //   k_order14  the row-count order (engine_launch.cuh's k_order at the 14x's NRH 255, copied): the big worlds first
-//   k_post14 the world_hand<..., X14Opts> (l3.cuh at feat/d16-l3 f5a1368f): Newton (cap 4), Euler with explicit damping,
+//   k_post14 the world_hand<..., X14Opts> (l3.cuh): Newton (cap 4), Euler with explicit damping,
 //            the root and the hip balls by quat_integrate; the fast path (NR 128 shared) and the big path (NRK 256 shared for the
 //            hand's 255 rows: the solve works in 32-row words)
 //   tail14   per world the flag word and the stats row (ncon, nefc, niter, warm kept, nlim, 0)
 // q / v / warm and lce / a are ping-pong buffers that end in the output buffers for any nsub (substep k writes buffer
-// (nsub - 1 - k) & 1: 0 = out, 1 = scratch). Optional per-substep records for the composed gates C1-C4: tau, lce, a [nsub][n][.].
+// (nsub - 1 - k) & 1: 0 = out, 1 = scratch). Optional per-substep records for the composed gates: tau, lce, a [nsub][n][.].
 #define JS_TAPE_STREAM 1   // the 14x tape's stores are evict-first (core/soft/tape.h tape_st); the G1's builds leave it undefined
 #include <ATen/cuda/CUDAContext.h>
 #include <torch/extension.h>
 
 #include <vector>
 
-// the model, chosen at build time: -DD16_X14_MMFLOOR, the floor-contact set x14_soft_f1c2243ae6be_mmfloor (FLOOR_CONTACT_TABLE.md;
-// the tools' default, X14_VARIANT=mm), or without it the 14x with its 10 foot spheres (X14_VARIANT=e0)
+// the model, chosen at build time: -DD16_X14_MMFLOOR, the floor-contact set x14_soft_f1c2243ae6be_mmfloor
+// (the tools' default, X14_VARIANT=mm), or without it the 14x with its 10 foot spheres (X14_VARIANT=e0)
 // or, with -DD16_BODY_HEADER, another body of the family (core/soft/gpu/body14.cuh)
 #if defined(D16_BODY_HEADER)
 #include D16_BODY_HEADER
@@ -34,7 +34,7 @@
 #include "soft/gpu/l3.cuh"
 #include "soft/gpu/k_mus.cuh"
 #include "soft/gpu/adj14.cuh"   // the 14x adjoint megakernel and its launcher (the backward of engine14's training path)
-#include "soft/gpu/adj14_mus.cuh"   // the step 4: the control step's VJP with the muscle_adj (the composed backward)
+#include "soft/gpu/adj14_mus.cuh"   // the control step's VJP with the muscle_adj (the composed backward)
 
 #define CKE(x) do { cudaError_t e_ = (x); TORCH_CHECK(e_ == cudaSuccess, #x, ": ", cudaGetErrorString(e_)); } while (0)
 
@@ -49,7 +49,7 @@ template <class T> struct Dev {
   js::soft::MuscleTables<T> mt{};
   sg::MusSlots<T> ms{};
   sg::MusBall mb{};   // the ball term's lists (k_mus_host.cuh mus_ball_list)
-#if defined(D16_BODY_MUS_SPLIT)   // the muscle split's class tables (k_mus_host.cuh mus_class_upload); mt / ms stay for k_mus_equil (the Q3)
+#if defined(D16_BODY_MUS_SPLIT)   // the muscle split's class tables (k_mus_host.cuh mus_class_upload); mt / ms stay for k_mus_equil
   sg::MusPool cpool;
   sg::MusClasses<T> mc{};
 #endif
@@ -70,9 +70,9 @@ template <class X> X* up_t(const torch::Tensor& t) {   // a CPU tensor of the ri
   return up<X>(static_cast<const X*>(t.data_ptr()), static_cast<size_t>(t.numel()));
 }
 
-// tabs: the 43 TABLE arrays of tools/d16/muscle_ref/kmus_gate.py in its order (float arrays in T, int arrays int32), then perm;
-// a Millard build (-DD16_X14_MILLARD, engine14 compiles a Millard case's extension with it) then the law's eleven (kmus_gate.py MILLARD);
-// dims: k_mus_host.cuh MusDim, kmus_gate.py bind_dims: nq, nv, nm, nsite, nslot, nlev, nround, nnz, nje, nseed, ngent, nw (unused here), kd
+// tabs: the 43 TABLE arrays of engine/case_tables.py in its order (float arrays in T, int arrays int32), then perm;
+// a Millard build (-DD16_X14_MILLARD, engine14 compiles a Millard case's extension with it) then the law's eleven (case_tables.py MILLARD);
+// dims: k_mus_host.cuh MusDim, case_tables.py bind_dims: nq, nv, nm, nsite, nslot, nlev, nround, nnz, nje, nseed, ngent, nw (unused here), kd
 #ifdef D16_X14_MILLARD
 constexpr size_t kTabs = 55;
 #else
@@ -112,7 +112,7 @@ template <class T> void build(Dev<T>& D, const std::vector<torch::Tensor>& tabs,
   sl.cpl_qadr = t.body_cpl_qadr; sl.cpl_coef = t.body_cpl_coef; sl.axis = t.body_jaxis;
   sl.g_off = up_t<int>(tabs[40]); sl.g_ent = up_t<int>(tabs[41]); sl.seed = up_t<int>(tabs[42]);
   sl.perm = up_t<int>(tabs[43]);
-  {   // the per-entry records (bindings/muscle_gpu_test.cu run_model at 981c61f9, the fix 5 (i)), built on the host
+  {   // the per-entry records, built on the host
     const int nje = static_cast<int>(dims[8]);
     const int* jb = tabs[20].data_ptr<int>(); const int* jm = tabs[21].data_ptr<int>(); const int* js_ = tabs[22].data_ptr<int>();
     const int* bj = tabs[29].data_ptr<int>(); const T* bax = static_cast<const T*>(tabs[30].data_ptr());
@@ -149,7 +149,7 @@ template <class T> void build(Dev<T>& D, const std::vector<torch::Tensor>& tabs,
   }
 #endif
 #if defined(D16_BODY_MUS_SPLIT)
-  {   // the classes from the same arrays, in mus_upload_tables' layout (the tables a[0..42], the perm a[51]); R4's checks abort on a failure
+  {   // the classes from the same arrays, in mus_upload_tables' layout (the tables a[0..42], the perm a[51]); its checks abort on a failure
     int dm[sg::kMusKD + 1];
     for (int i = 0; i <= sg::kMusKD; ++i) dm[i] = static_cast<int>(dims[i]);
     void* a[52] = {};
@@ -173,13 +173,13 @@ void chk(const torch::Tensor& t, at::ScalarType st, std::vector<int64_t> shape, 
 
 // one control step. bufs (CUDA, T): qpos [n,40], qvel / warm [n,37], lce / a / u [n,356] (inputs); oq / ov / ow / olce / oa (outputs);
 // sq / sv / sw / slce / sa (scratch); tau [n,37]; hand [n,words]. ints: nefc, order, niter, kflags, nls, nfact, flags [n]; nbig [1];
-// cycles [n] i64; stats [n, nsub, 6]. rec_tau / rec_lce / rec_a: [nsub, n, .] or empty (no record). parts: 1 k_mus, 2 k_pre, 4 k_post.
-// tape_rec [nsub, n, TL14.words] (this control step's slice of engine14.alloc_tape), or empty (untaped: the record-off
-// kernels): k_mus writes MUS, k_pre14 writes POSE, k_post (the l3.cuh, d8002e2b) writes [0, POSE): the header, zones, contacts,
-// q, v, a*, a_adv and L_H. No control record: the adjoint reads the step's own a_0 and u (the autograd Function saves them;
-// F and C agreed 2026-11-03), so substep 0 runs the same MusTapeSub as the others.
+// cycles [n] i64; stats [n, nsub, 6]. rec_tau / rec_lce / rec_a: [nsub, n, .] or empty (no record). parts: 1 k_mus, 2 k_pre, 4 k_post
 // (with the order), 8 tail (15 = everything; subsets for timing only).
-// the binding's launcher for x14_control_step: every launch as step_t made it before 11-09 (the same kernels, grids, arguments and stream)
+// tape_rec [nsub, n, TL14.words] (this control step's slice of engine14.alloc_tape), or empty (untaped: the record-off
+// kernels): k_mus writes MUS, k_pre14 writes POSE, k_post (l3.cuh) writes [0, POSE): the header, zones, contacts,
+// q, v, a*, a_adv and L_H. No control record: the adjoint reads the step's own a_0 and u (the autograd Function saves them),
+// so substep 0 runs the same MusTapeSub as the others.
+// the binding's launcher for x14_control_step: every launch as step_t used to make it (the same kernels, grids, arguments and stream)
 template <class T> struct CudaLaunch14 {
   const Dev<T>& D;
   cudaStream_t s;
@@ -195,7 +195,7 @@ template <class T> struct CudaLaunch14 {
   int* stats;
   T *rtau, *rlce, *ra;
   void mus(const T* iq, const T* il, const T* ia, T* l1, T* a1, T* rk) const {
-#if defined(D16_BODY_MUS_SPLIT)   // R5: the two class kernels, narrow then wide continuing tau (k_mus_host.cuh mus_fwd_cls)
+#if defined(D16_BODY_MUS_SPLIT)   // the two class kernels, narrow then wide continuing tau (k_mus_host.cuh mus_fwd_cls)
     if (!taped)
       sg::mus_fwd_cls<T, NQ, NV, NM>(D.mc, nw, s, iq, il, ia, u, dt, dt_iters, tau, l1, a1, nullptr, sg::NoMusTape{});
     else
@@ -256,7 +256,7 @@ void step_t(const Dev<T>& D, std::vector<torch::Tensor> b, int nsub, int dt_iter
   const bool taped = trec.numel() > 0;
   if (taped) {
     chk(trec, st, {nsub, n, TL14.words}, "tape_rec");
-#if defined(D16_NV_GT64)   // B3c: the record's layout with the limit count and the split words
+#if defined(D16_NV_GT64)   // the record's layout with the limit count and the split words
     TORCH_CHECK(l3::kpost_tape_ok(trec.data_ptr<T>(), TL14.words, NV, NC, NRH, NQ, X14Opts::kNpose, X14Opts::kNmus, X14Opts::kLq,
                                   X14Opts::kNlim, ::d16::split::WORDS),
                 "k_post's tape stride is below its record");
@@ -284,7 +284,7 @@ void step_t(const Dev<T>& D, std::vector<torch::Tensor> b, int nsub, int dt_iter
   CKE(cudaGetLastError());
 }
 
-// P1 (tools/e0speed/CAPTURE_PLAN.md): the reset's fibre equilibrium on this law, k_mus_equil on the tables init() uploaded
+// the reset's fibre equilibrium on this law, k_mus_equil on the tables init() uploaded
 // (D.mt / D.ms; nothing new is uploaded). b: q [n, NQ] (the law chart), lce, a0 [n, NM], mask [n] uint8 (nonzero: equilibrate
 // this world; the others copy lce through), lce_out [n, NM] (may alias lce). outer rounds of the fibre solve at niter Newton
 // steps each, at A = a0 with l_ce_prev <- l_ce (v_ce -> 0). On the current stream.
@@ -292,10 +292,10 @@ template <class T>
 void equil_t(const Dev<T>& D, std::vector<torch::Tensor> b, int niter, int outer, double dt) {
   TORCH_CHECK(D.ready, "init() first");
 #ifdef D16_X14_MILLARD
-  // Millard's reset runs its rounds at a large dt (engine14.EQUIL_DT_MILLARD, the review's decision (a), 11-05): the static residual's Newton
+  // Millard's reset runs its rounds at a large dt (engine14.EQUIL_DT_MILLARD): the static residual's Newton
   TORCH_CHECK(dt >= MD::TIMESTEP, "the equilibration's dt is the law's timestep or larger (Millard's static reset)");
 #else
-  // The Geyer-root arm (engine14's X14_EQUIL_SCHEDULE, the review 11-06): the same relaxation for the reset only. k_mus_equil passes dt at run
+  // The Geyer-root arm (engine14's X14_EQUIL_SCHEDULE): the same relaxation for the reset only. k_mus_equil passes dt at run
   // time to muscle_fiber_h; the step's own check (step_t) is unchanged, and the default reset's dt (TIMESTEP) passes as before.
   TORCH_CHECK(dt >= MD::TIMESTEP, "the equilibration's dt is the law's timestep or larger (a static reset)");
 #endif
@@ -307,7 +307,7 @@ void equil_t(const Dev<T>& D, std::vector<torch::Tensor> b, int niter, int outer
   chk(q, st, {n, NQ}, "q (law chart)");
   for (torch::Tensor* t : {&lce, &a0, &out}) chk(*t, st, {n, NM}, "nm-sized");
   chk(mask, torch::kUInt8, {n}, "mask");
-  {   // out is lce itself (in place) or disjoint from it: a partial overlap would race across worlds (the review)
+  {   // out is lce itself (in place) or disjoint from it: a partial overlap would race across worlds
     const char *l0 = static_cast<const char*>(lce.data_ptr()), *o0 = static_cast<const char*>(out.data_ptr());
     const size_t nb = static_cast<size_t>(lce.numel()) * lce.element_size();
     TORCH_CHECK(o0 == l0 || o0 + nb <= l0 || l0 + nb <= o0, "equil_lce: lce_out must be lce itself or not overlap it");
@@ -319,7 +319,7 @@ void equil_t(const Dev<T>& D, std::vector<torch::Tensor> b, int niter, int outer
   CKE(cudaGetLastError());
 }
 
-// the engine's activation alone (feat/d16-taskwalk step 2; k_act14 in x14_engine_kernels.cuh): b = u, a_prev, a_new [n, NM]
+// the engine's activation alone (k_act14 in x14_engine_kernels.cuh): b = u, a_prev, a_new [n, NM]
 template <class T> void act_t(const Dev<T>& D, std::vector<torch::Tensor> b, double dt) {
   TORCH_CHECK(D.ready, "init() first");
   const int64_t n = b[0].size(0);
@@ -362,7 +362,7 @@ void control_step(std::vector<torch::Tensor> b, int64_t nsub, int64_t niter_fibr
   else step_t<double>(d64, b, static_cast<int>(nsub), static_cast<int>(niter_fibre), dt, static_cast<int>(parts));
 }
 
-// The backward of one control step (the adj14_control_step, rigid until the muscle_adj is wired at the step 4):
+// The backward of one control step (adj14_control_step, rigid only: the muscle_adj is in the composed backward below):
 // rec [nsub, n, words] (the step's records), a0 / u [n, NM] (the step's saved inputs: no control record), wq / wv [n, NV]
 // (the cotangents of q_{t+1} in its tangent chart and of v_{t+1}) -> qbar / vbar [n, NV] (of q_t, v_t, same charts), flags [n]
 // (nonzero: a record the adjoint could not reproduce; the caller asserts). The launcher's null checks are host asserts, which
@@ -467,7 +467,7 @@ void adjoint_raw(std::vector<torch::Tensor> b) {
   if (b[0].scalar_type() == torch::kFloat32) adjoint_raw_t<float>(d32, b);
   else adjoint_raw_t<double>(d64, b);
 }
-// The composed backward (the step 4, adj14_control_step_mus) in raw coordinates: rec [nsub, n, words], a0 / u / lce_out [n, NM]
+// The composed backward (adj14_control_step_mus) in raw coordinates: rec [nsub, n, words], a0 / u / lce_out [n, NM]
 // (the step's a, u and output lce), q / q1 [n, NQ], the loss's cotangents gq1 [n, NQ], gv1 [n, NV], glce1 / ga1 [n, NM] (zeros
 // when the loss has none) -> gq [n, NQ], vbar [n, NV], lcebar / actbar / ubar [n, NM], flags [nsub, n]; scratch
 // [adj14_mus_scratch_elems(n)] from the caller (the launcher's size assert is a host assert: enforced here)
@@ -539,7 +539,7 @@ pybind11::dict attrs() {
                                                                           sg::MusTapeSub<float>, D16_BODY_MC1_NM, sg::kMusWideAccIn>));
   one("muscle_adj_taped_c0_f32", reinterpret_cast<const void*>(sg::muscle_adj_taped<float, D16_BODY_MC0_NS, D16_BODY_MC0_KD, D16_BODY_MC0_NSLOT, NQ, NV, NM,
                                                                                D16_BODY_MC0_NM, false>));
-#if defined(D16_BODY_MUS_W2)   // the narrow class the step runs: two warps per world (PREREG_MW2.md), at 64 threads per block
+#if defined(D16_BODY_MUS_W2)   // the narrow class the step runs: two warps per world, at 64 threads per block
   auto one64 = [&](const char* name, const void* fn) {
     cudaFuncAttributes a; CKE(cudaFuncGetAttributes(&a, fn));
     int occ = 0; CKE(cudaOccupancyMaxActiveBlocksPerMultiprocessor(&occ, fn, 64, 0));
@@ -569,10 +569,10 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
   m.def("equil_lce", &equil_lce, "P1: the reset's fibre equilibrium on the 14x law (k_mus_equil) for the masked worlds (see engine14.py)");
   m.def("act", &act, "the engine's activation alone (k_mus's first stage, k_act14): u, a_prev, a_new [n, NM]; dt");
   m.def("act_vjp", &act_vjp, "its VJP (muscle_activation_vjp, k_act14_vjp): u, a_prev, a_bar, u_bar, a_prev_bar [n, NM]; dt");
-  m.def("adjoint", &adjoint, "one control step's backward (C's adj14_control_step; rigid until C's step 4)");
+  m.def("adjoint", &adjoint, "one control step's backward (adj14_control_step; rigid only: the muscles' backward is adjoint_mus_raw)");
   m.def("adjoint_raw", &adjoint_raw, "the backward in raw coordinates: the boundary charts fused around the adjoint (Step14's call)");
   m.def("charts", &charts, "the two boundary chart kernels alone (the gate's check)");
-  m.def("adjoint_mus_raw", &adjoint_mus_raw, "the composed backward with the muscles (C's step 4) in raw coordinates (Step14's call)");
+  m.def("adjoint_mus_raw", &adjoint_mus_raw, "the composed backward with the muscles (adj14_control_step_mus) in raw coordinates (Step14's call)");
   m.def("mus_scratch_elems", [](int64_t n) { return static_cast<int64_t>(d16::adj14::adj14_mus_scratch_elems(static_cast<int>(n))); },
         "the composed backward's scratch elements for n worlds");
   m.def("hand_words", []() { return HL.words; }, "the hand record's words");
@@ -584,13 +584,13 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
   m.def("law", []() { return 0; }, "the muscle law this extension was built for: 0 Geyer 2010, 1 Millard 2013 (D16_X14_MILLARD)");
 #endif
   m.def("attrs", &attrs, "(regs, local bytes, static shared bytes, blocks / SM) of the f32 kernels");
-#if defined(D16_X14_ADJ5)   // (11-08; up/PREREG_X14ADJ5.md) present only in a build with the 14x's k_adj14 at 5 per SM: bench_final and paper_package assert its absence
+#if defined(D16_X14_ADJ5)   // present only in a build with the 14x's k_adj14 at 5 per SM: the paper's builds assert its absence
   m.def("x14_adj5", []() { return 1; }, "this extension was built with D16_X14_ADJ5 (deck-only numbers)");
 #endif
-#if defined(D16_X14_ROWCF)   // (11-08; rowcf/PREREG_X14ROWCF.md) present only in a build with the 14x's row closed form: bench_final and paper_package assert its absence
+#if defined(D16_X14_ROWCF)   // present only in a build with the 14x's row closed form: the paper's builds assert its absence
   m.def("x14_rowcf", []() { return 1; }, "this extension was built with D16_X14_ROWCF (deck-only numbers)");
 #endif
-#if defined(D16_B416_KPOST9)   // (11-09; kpost9/PREREG_KPOST9.md) present only in a build with the 416's kpost14 at 9 per SM: bench_final and paper_package assert its absence
+#if defined(D16_B416_KPOST9)   // present only in a build with the 416's kpost14 at 9 per SM: the paper's builds assert its absence
   m.def("b416_kpost9", []() { return 1; }, "this extension was built with D16_B416_KPOST9 (deck-only numbers)");
 #endif
 }

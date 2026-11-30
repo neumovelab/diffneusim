@@ -1,4 +1,4 @@
-"""The D16 extensions' build-cache tag over every file the build reads (ENGINE_UNIFY_PLAN.md item 3.0.5).
+"""The D16 extensions' build-cache tag over every file the build reads.
 
 torch's cpp_extension reuses a cached build by name, so the name's tag must change whenever any file the compiler reads changes. Before this,
 engine14.load_ext hashed a fixed list of folders that missed core/soft/adj/*.h (adj/rows_adj.h is in the production closure),
@@ -47,6 +47,9 @@ def tag(root, files, flags, n=10):
     fs, _ = closure(root, list(files) + gen)
     fs |= {pathlib.Path(f).resolve() for f in files}
     h = hashlib.sha1(" ".join(flags).encode())
-    for f in sorted(fs, key=lambda p: str(p.relative_to(root))):
-        h.update(str(f.relative_to(root)).encode() + b"\0" + f.read_bytes())
+    # a file outside root (a learn-layer CUDA source that includes the engine's headers) is named by "@" + its file name; every file
+    # under root keeps its relative path, so the engine's own tags are unchanged
+    name = lambda p: str(p.relative_to(root)) if p.is_relative_to(root) else "@" + p.name  # noqa: E731
+    for f in sorted(fs, key=name):
+        h.update(name(f).encode() + b"\0" + f.read_bytes())
     return h.hexdigest()[:n]

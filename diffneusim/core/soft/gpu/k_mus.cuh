@@ -1,5 +1,5 @@
 #pragma once
-// D16 muscle stage on the GPU (agent F, item 4; ITEM4_PREDICTION.md): k_mus (the forward) and muscle_adj (its VJP), one
+// D16 muscle stage on the GPU: k_mus (the forward) and muscle_adj (its VJP), one
 // warp per world. Both run core/soft/muscle.h's lane functions unchanged on a shared table of relative poses.
 //
 // The slot table. Slot 0 is the identity. Slots 1.. are the (L, b) poses a muscle needs, where L is the muscle's lowest
@@ -7,16 +7,16 @@
 // slots depend only on earlier levels. Each is composed exactly as kin::forward_kinematics composes a body:
 //   pose = parent o (pos_tree, quat_tree) o joint(q).
 // The generator remaps every muscle's site and joint-entry "body" index to its slot, so muscle.h indexes this table as it
-// indexes a pose array. Precision: each muscle's geometry lives in its LCA's frame (F_ITEM2_DESIGN.md section 2, f32).
+// indexes a pose array. Precision: each muscle's geometry lives in its LCA's frame (f32).
 //
 // tau's reduction is a fixed-order gather. Per round of 32 muscles, each lane stages F r_k; then lane = dof subtracts its
 // staged products in round, lane, slot order, i.e. muscle order, the CPU reference's summation order. No atomics.
 // No device asserts in production: the library is built with -DNDEBUG; host-side checks guard the sizes.
 //
-// The law (2026-11-05; tools/d16_x14adj/MILLARD14.md): a build with -DD16_X14_MILLARD runs core/soft/muscle.h's Millard 2013
+// The law: a build with -DD16_X14_MILLARD runs core/soft/muscle.h's Millard 2013
 // fibre (section 4m) in place of the Geyer one at the three fibre calls below (k_mus_body, muscle_adj_body, k_mus_equil); the
 // staging, rounds, tape and geometry are the same code. Without it the preprocessed source is today's, so the Geyer kernels'
-// SASS is unchanged (gate 1).
+// SASS is unchanged.
 #include <type_traits>
 
 #include "diffneusim/macros.h"
@@ -35,7 +35,7 @@ namespace js::soft::gpu {
 constexpr int kProfMarks = 12;
 #ifdef F_KMUS_PROF
 __device__ long long* g_mus_prof = nullptr;
-__device__ void* g_adj_F = nullptr;   // muscle_adj's recomputed F [n_worlds][NM] (the primal-consistency check of fix 3)
+__device__ void* g_adj_F = nullptr;   // muscle_adj's recomputed F [n_worlds][NM] (the primal-consistency check)
 #define F_PROF_DECL long long f_prof_acc[kProfMarks] = {}; long long f_prof_t = clock64()
 #define F_PROF_MARK(i) do { const long long f_now = clock64(); f_prof_acc[i] += f_now - f_prof_t; f_prof_t = f_now; } while (0)
 #define F_PROF_STORE do { if (g_mus_prof) { _Pragma("unroll") for (int f_i = 0; f_i < kProfMarks; ++f_i) \
@@ -46,13 +46,13 @@ __device__ void* g_adj_F = nullptr;   // muscle_adj's recomputed F [n_worlds][NM
 #define F_PROF_STORE do {} while (0)
 #endif
 
-// The 416's muscle classes (2026-11-08; tools/d16_bodies/MUSCLE_SPLIT.md, the review R1 / R3). A body header that defines
+// The 416's muscle classes. A body header that defines
 // D16_BODY_MUS_SPLIT runs the stage as two class kernels (narrow, then wide):
 //   - each loops over its class's NMC muscles (its MusSlots perm holds global muscle ids), while every stride, tape word and per-muscle index stays global (NM);
 //   - with ACC_IN it starts its accumulator from what the class before it left (tau in the forward, q_bar in the adjoint) and continues that running sum in its
 //     own order, so the two kernels equal one kernel on the reordered perm (the bitwise control).
 // Without the macro these expand to the original tokens (KMUS_P / KMUS_A wrap the last parameter or argument, so no empty expansion changes the spacing), so the 14x's (and every other body's) preprocessed source is unchanged.
-#define D16_KMUS_INCLUDED 1   // a muscle-split body header must come before this file (gen_body.py --mus-split checks it)
+#define D16_KMUS_INCLUDED 1   // a muscle-split body header must come before this file (its generator checks it)
 #if defined(D16_BODY_MUS_SPLIT)
 #define KMUS_P(x) x, int NMC = NM, bool ACC_IN = false
 #define KMUS_A(x) x, NMC, ACC_IN
@@ -82,43 +82,18 @@ template <class P> struct MusSlots {
   const int* g_ent;       // staging index lane * KD + k
   int nseed = 0;
   const int* seed;        // [3 nseed] (kin jtype, qadr, vadr): the q chart (integrate_pos) for the tangent pass
-  const int* perm;        // [nm] the rounds' fixed muscle order (step 2a: cost-sorted); per-muscle data keeps its index
-  const int4* erec_i;     // [nje] fix 5 (i): the per-entry records (row_ms_rec)
+  const int* perm;        // [nm] the rounds' fixed muscle order (cost-sorted); per-muscle data keeps its index
+  const int4* erec_i;     // [nje] the per-entry records (row_ms_rec)
   const P* erec_f;        // [8 nje]
 };
 
-// Step 2b (ITEM4_FASTFK_PREREG.md), NOT adopted: with -DF_MUS_FASTFK, a hinge's rotation via __sincosf and quaternion
-// normalization via rsqrtf on the device in f32. It fails G3 on the 14x (dF / F_max 2.3e-4 > 2e-4), so the default is
-// kin::joint_transform / so3::quat_normalize everywhere.
+// A hinge's rotation and a quaternion's normalization on the device: kin::joint_transform / so3::quat_normalize (a faster f32 form via
+// __sincosf and rsqrtf failed the 2e-4 force check on the 14x, dF / F_max 2.3e-4, and was not adopted).
 template <class S>
 __device__ __forceinline__ void mus_joint_transform(kin::JointType jt, so3::Vec3<S> ax, const S* q, so3::Quat<S>& R, so3::Vec3<S>& p) {
   kin::joint_transform(jt, ax, q, R, p);
 }
 template <class S> __device__ __forceinline__ so3::Quat<S> mus_qnormalize(so3::Quat<S> q) { return so3::quat_normalize(q); }
-#ifdef F_MUS_FASTFK   // NOT adopted: fails G3 on the 14x (ITEM4_FASTFK_PREREG.md); kept opt-in for the record
-template <>
-__device__ __forceinline__ void mus_joint_transform<float>(kin::JointType jt, so3::Vec3<float> ax, const float* q, so3::Quat<float>& R,
-                                                           so3::Vec3<float>& p) {
-  if (jt == kin::JointType::Revolute) {   // unit axes (checked): exp_map(axis q) = (cos(q / 2), sin(q / 2) axis)
-    float s, c;
-    __sincosf(0.5f * q[0], &s, &c);
-    R = {c, s * ax.x, s * ax.y, s * ax.z};
-    p = {0.f, 0.f, 0.f};
-    return;
-  }
-  if (jt == kin::JointType::Ball) {
-    const float k = rsqrtf(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
-    R = {q[0] * k, q[1] * k, q[2] * k, q[3] * k};
-    p = {0.f, 0.f, 0.f};
-    return;
-  }
-  kin::joint_transform(jt, ax, q, R, p);
-}
-template <> __device__ __forceinline__ so3::Quat<float> mus_qnormalize<float>(so3::Quat<float> q) {
-  const float k = rsqrtf(q.w * q.w + q.x * q.x + q.y * q.y + q.z * q.z);
-  return {q.w * k, q.x * k, q.y * k, q.z * k};
-}
-#endif
 
 // one slot's relative pose from its parent's (kin::forward_kinematics' composition; coupled_q's polynomial)
 template <class S, class P>
@@ -154,7 +129,7 @@ __device__ __forceinline__ void mus_rel_fk(const MusSlots<P>& sl, const S* q, ki
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Fix 5 (i) (ITEM4_LOADTEST_PREREG.md, ITEM4_FIX5_PREREG.md): muscle_row_ms reading one denormalized record per joint
+// muscle_row_ms reading one denormalized record per joint
 // entry, int4 {body, mask, slot, jtype | (cpl_qadr + 1) << 8} and 8 values {c1, c2, c3, c4, axis x, y, z, 0}, built by
 // the model build from the same tables. An entry costs one level of independent loads instead of entry -> body ->
 // coefficients. The same arithmetic and order as muscle_row_ms (S is the arithmetic type: T, or Dual for the adjoint's
@@ -174,7 +149,7 @@ template <class T> __device__ __forceinline__ ERec<T> load_erec(const EntryRecs<
   }
   return o;
 }
-// Arm R1 (-DF_MUS_SHROW): the row r lives in shared memory and an update indexes it at the runtime slot, in place of
+// -DF_MUS_SHROW: the row r lives in shared memory and an update indexes it at the runtime slot, in place of
 // row_add / row_axpy's unrolled select over KD slots; the same additions in the same order (bitwise).
 #ifdef F_MUS_SHROW
 constexpr bool kShRow = true;
@@ -232,7 +207,7 @@ __device__ __forceinline__ int row_ms_rec(const MuscleTables<T>& t, const MV& mv
   V Pm{S(0), S(0), S(0)}, Gm{S(0), S(0), S(0)};
   const int e0 = t.jent_off[m], e1 = t.jent_off[m + 1];
 #ifdef F_MUS_ILP2
-  // Arm R2: entries in pairs, the odd ones into a second row, summed in a fixed order at the end (a reassociation)
+  // F_MUS_ILP2: entries in pairs, the odd ones into a second row, summed in a fixed order at the end (a reassociation)
   S r1[KD];
   JS_MUS_UNROLL
   for (int k = 0; k < KD; ++k) r1[k] = S(0);
@@ -282,11 +257,11 @@ __device__ __forceinline__ int row_ms_rec(const MuscleTables<T>& t, const MV& mv
   return nd;
 }
 
-#if defined(D16_X14_ROWCF) && !defined(D16_BODY_ROW_CF)   // (PREREG_X14ROWCF.md, the review) the first consumer checks the 14x's mapping happened
+#if defined(D16_X14_ROWCF) && !defined(D16_BODY_ROW_CF)   // the first consumer checks the 14x's mapping happened
 #error "D16_X14_ROWCF without D16_BODY_ROW_CF: include soft/gpu/x14_rowcf.h (body14.cuh's 14x branch does) before k_mus.cuh"
 #endif
 #if defined(D16_BODY_ROW_CF)
-// The row's closed-form group sums (2026-11-08; tools/d16_bodies/rowcf/PREREG_ROWCF.md, the review of ROW_PHASE.md). path_grad's g_j is
+// The row's closed-form group sums. path_grad's g_j is
 // u_(j-1) - u_j (u_s the unit vector of segment s, u_(-1) = u_(n-1) = 0) and p_j x u_(j-1) = p_(j-1) x u_(j-1), so a contiguous prefix or suffix
 // mask's sums telescope to its crossing segment k: Gm = sigma u_k, Pm = sigma p_k x u_k. The record carries (k, sigma) (mus_row_cf.h).
 // muscle_path_units: u_s for s < n - 1, with muscle_path_grad's exact expression per segment; the caller's g[NS] buffer holds them.
@@ -361,7 +336,7 @@ __device__ __forceinline__ int row_ms_rec_cf(const MuscleTables<T>& t, const MV&
 #define KMUS_ROW row_ms_rec
 #endif
 
-// The 14x tape (the core/soft/tape.h, feat/d16-14x afde993c; KMUS_TAPE_PREREG.md), a compile-time policy so the record-off
+// The 14x tape (core/soft/tape.h), a compile-time policy so the record-off
 // kernel is unchanged: NoMusTape (k_mus), MusTapeSub (substeps 1..): this world's substep record gets lce_prev in its MUS block,
 // MusTapeSub0 (substep 0): also the control record's a_0 and u. No runtime null test (the WARPSYNC-stub lesson).
 struct NoMusTape {};
@@ -377,8 +352,8 @@ __device__ __forceinline__ void k_mus_body(MuscleTables<T> t, MusSlots<T> sl, co
   const int w = blockIdx.x, lane = threadIdx.x;
   // The tape (the layout: the MUS block [TL.mus, TL.words) = lce_prev [NM] then zero words; the control record [CL.words] =
   // a_0 [NM], u [NM], zero words). The per-muscle words are written in the main loop below from the values it loads anyway
-  // (no re-read, the stores spread over the kernel: T3 measured the up-front tape_pack_range at +20 / +60 us per launch);
-  // here only the padding words. The words equal tape_pack_range's / tape_ctl_pack's (T1 checks it bitwise).
+  // (no re-read, the stores spread over the kernel: the up-front tape_pack_range measured +20 / +60 us per launch);
+  // here only the padding words. The words equal tape_pack_range's / tape_ctl_pack's (checked bitwise).
   if constexpr (!std::is_same_v<Tp, NoMusTape>) {
     T* rec = tp.rec + static_cast<long long>(w) * tp.stride;
     for (int k = NM + lane; k < tp.TL.words - tp.TL.mus; k += 32) js::soft::tape_put_u(rec, tp.TL.mus + k, 0u);
@@ -391,7 +366,7 @@ __device__ __forceinline__ void k_mus_body(MuscleTables<T> t, MusSlots<T> sl, co
   __shared__ T q[NQ];
   __shared__ kin::Pose<T> pose[NSLOT];
   __shared__ T stage[32 * KD];
-  __shared__ T rsh[kShRow ? 32 * KD : 1];   // arm R1's per-lane rows
+  __shared__ T rsh[kShRow ? 32 * KD : 1];   // the per-lane rows (kShRow)
   F_PROF_DECL;
   F_PROF_MARK(0);
   for (int i = lane; i < NQ; i += 32) q[i] = q_g[static_cast<long>(w) * NQ + i];
@@ -404,12 +379,12 @@ __device__ __forceinline__ void k_mus_body(MuscleTables<T> t, MusSlots<T> sl, co
   T acc[NVL];
   for (int j = 0; j < NVL; ++j) acc[j] = KMUS_ACC0(lane + 32 * j < NV ? tau_g[static_cast<long>(w) * NV + lane + 32 * j] : T(0));
   for (int r = 0; r * 32 < KMUS_NMC; ++r) {
-    // KMUS_SEG_BEGIN k_mus_round (mw/body_pair_check.py: token-identical in k_mus_body_w2)
+    // KMUS_SEG_BEGIN k_mus_round (token-identical in k_mus_body_w2)
     const int mi = r * 32 + lane;
     const int m = mi < KMUS_NMC ? sl.perm[mi] : NM;
     if (mi < KMUS_NMC) {
       const long im = static_cast<long>(w) * NM + m;
-      MuscleLaneOut<T, NS, KD> L;   // muscle_lane_p's pieces; the row reads the entry records (fix 5 (i))
+      MuscleLaneOut<T, NS, KD> L;   // muscle_lane_p's pieces; the row reads the entry records
       const EntryRecs<T> R{sl.erec_i, sl.erec_f};
       L.a = muscle_activation<T>(t, mv, m, u_g[im], a_g[im], dt); F_PROF_MARK(3);
       L.l = muscle_path<NS, T>(t, mv, pose, q, m, L.p, L.n); F_PROF_MARK(4);
@@ -464,7 +439,7 @@ __device__ __forceinline__ void k_mus_body(MuscleTables<T> t, MusSlots<T> sl, co
   F_PROF_STORE;
 }
 
-// k_mus: the record-off kernel, its signature and name unchanged (its SASS is gated identical to 981c61f9's, KMUS_TAPE_PREREG T2)
+// k_mus: the record-off kernel, its signature and name unchanged (its SASS is gated identical to the pre-tape kernel's)
 template <class T, int NS, int KD, int NSLOT, int NQ, int NV, int KMUS_P(NM)>
 __global__ void __launch_bounds__(32) k_mus(MuscleTables<T> t, MusSlots<T> sl, const T* __restrict__ q_g, const T* __restrict__ lce_g,
                                             const T* __restrict__ a_g, const T* __restrict__ u_g, T dt, int niter,
@@ -482,13 +457,13 @@ __global__ void __launch_bounds__(32) k_mus_taped(MuscleTables<T> t, MusSlots<T>
   k_mus_body<T, NS, KD, NSLOT, NQ, NV, NM, KMUS_A(Tp)>(t, sl, q_g, lce_g, a_g, u_g, dt, niter, tau_g, lce_o, a_o, F_o, tp);
 }
 
-// muscle_adj's body: Item 3's stage_vjp, with the geometry walked once (fix 3,
-// ITEM4_FIX3_PREREG.md): FK, path, path_grad and row in Dual<T, 1> seeded along tau_bar, whose value channel is the primal
+// muscle_adj's body: the stage VJP, with the geometry walked once:
+// FK, path, path_grad and row in Dual<T, 1> seeded along tau_bar, whose value channel is the primal
 // (l, r) and whose derivative channel is J_r tau_bar (the Hessian-vector product). Then the fibre's IFT, the activation's
 // VJP and the ball term tau_bar x r. q_bar's three contributions per row slot are staged apart and applied in the CPU order.
-// muscle_adj's inputs, a policy (the 14x tape, the step 4): AdjSrcContig reads the world-major arrays (the item-4 kernel);
+// muscle_adj's inputs, a policy (the 14x tape): AdjSrcContig reads the world-major arrays (muscle_adj);
 // AdjSrcTape reads q_k and lce_k from the substep record, lce_{k+1} from (ptr, stride), recomputes a_k from the control
-// step's a_0 and u by k activation steps (muscle_activation, as k_mus: KMUS_TAPE_PREREG T1 shows it bitwise), and accumulates
+// step's a_0 and u by k activation steps (muscle_activation, as k_mus does: bitwise the same), and accumulates
 // u_bar (one writer per element; the substeps run in a fixed order, so no atomics).
 template <class T, int NQ, int NM> struct AdjSrcContig {
   const T* q_g; const T* lce_g; const T* a_g; const T* u_g; const T* lnew_g; T* ub_o;
@@ -499,7 +474,7 @@ template <class T, int NQ, int NM> struct AdjSrcContig {
   template <class MV> __device__ __forceinline__ T a(const MuscleTables<T>&, const MV&, int, long im, T, T) const { return a_g[im]; }
   __device__ __forceinline__ void ub_out(long im, T v) const { ub_o[im] = v; }
 };
-// The ball term's entries per muscle (the lever 1, tools/d16_14x/LEVERS_BALL_PREREG.md): muscle m's joint entries on a ball, in
+// The ball term's entries per muscle: muscle m's joint entries on a ball, in
 // entry order, as (jent_slot[e], vadr[jent_body[e]]) pairs: off [NM + 1], sv [2 off[NM]] (k_mus_host.cuh mus_ball_list builds
 // them). muscle_adj's ball loop walks these instead of every entry with its two dependent table loads; the same entries in the
 // same order and the same arithmetic, so its outputs are unchanged bitwise. Only the adjoint kernels take it, so k_mus's
@@ -546,13 +521,13 @@ __device__ __forceinline__ void muscle_adj_body(MuscleTables<T> t, MusSlots<T> s
   __shared__ SD qd[NQ];
   __shared__ kin::Pose<SD> posed[NSLOT];
   __shared__ T st_l[32 * KD], st_h[32 * KD], st_b[32 * KD];
-  __shared__ SD rdsh[kShRow ? 32 * KD : 1];   // arm R1's per-lane Dual rows
+  __shared__ SD rdsh[kShRow ? 32 * KD : 1];   // the per-lane Dual rows (kShRow)
   F_PROF_DECL;
   F_PROF_MARK(0);
   for (int i = lane; i < NQ; i += 32) { q[i] = src.q(w, i); qd[i] = SD(q[i]); }
   for (int i = lane; i < NV; i += 32) tb[i] = tb_g[static_cast<long>(w) * NV + i];
   __syncwarp();
-  // KMUS_SEG_BEGIN adj_seed (mw/body_pair_check.py: token-identical in muscle_adj_body_w2)
+  // KMUS_SEG_BEGIN adj_seed (token-identical in muscle_adj_body_w2)
   for (int j = lane; j < sl.nseed; j += 32) {   // the tangent along tau_bar in today's chart (the CPU's seed_q)
     const kin::JointType jt = static_cast<kin::JointType>(sl.seed[3 * j]);
     const int qa = sl.seed[3 * j + 1], va = sl.seed[3 * j + 2];
@@ -569,7 +544,7 @@ __device__ __forceinline__ void muscle_adj_body(MuscleTables<T> t, MusSlots<T> s
   // KMUS_SEG_END adj_seed
   __syncwarp();
   F_PROF_MARK(1);
-  F_PROF_MARK(2);   // (fix 3: no separate primal FK)
+  F_PROF_MARK(2);   // (no separate primal FK)
   mus_rel_fk<SD>(sl, qd, posed, lane);
   F_PROF_MARK(3);
   ModelView<MVShared> mv(w);
@@ -577,7 +552,7 @@ __device__ __forceinline__ void muscle_adj_body(MuscleTables<T> t, MusSlots<T> s
   T acc[NVL];
   for (int j = 0; j < NVL; ++j) acc[j] = KMUS_ACC0(lane + 32 * j < NV ? qb_o[static_cast<long>(w) * NV + lane + 32 * j] : T(0));
   for (int r = 0; r * 32 < KMUS_NMC; ++r) {
-    // KMUS_SEG_BEGIN adj_round (mw/body_pair_check.py: token-identical in muscle_adj_body_w2)
+    // KMUS_SEG_BEGIN adj_round (token-identical in muscle_adj_body_w2)
     const int mi = r * 32 + lane;
     const int m = mi < KMUS_NMC ? sl.perm[mi] : NM;
     for (int k = 0; k < KD; ++k) { st_l[lane * KD + k] = T(0); st_h[lane * KD + k] = T(0); st_b[lane * KD + k] = T(0); }
@@ -668,7 +643,7 @@ __device__ __forceinline__ void muscle_adj_body(MuscleTables<T> t, MusSlots<T> s
 }
 
 // muscle_adj: per world, (q, lce_prev, a_prev, u, lce_new; tau_bar [NV], lce_bar, a_bar [NM]) ->
-// (q_bar [NV], lce_prev_bar, a_prev_bar, u_bar [NM]), world-major arrays (the item-4 kernel; MusBall appended by lever 1)
+// (q_bar [NV], lce_prev_bar, a_prev_bar, u_bar [NM]), world-major arrays (MusBall appended last)
 template <class T, int NS, int KD, int NSLOT, int NQ, int NV, int KMUS_P(NM)>
 __global__ void __launch_bounds__(32) muscle_adj(MuscleTables<T> t, MusSlots<T> sl, const T* __restrict__ q_g, const T* __restrict__ lce_g,
                                                  const T* __restrict__ a_g, const T* __restrict__ u_g, const T* __restrict__ lnew_g, T dt,
@@ -679,7 +654,7 @@ __global__ void __launch_bounds__(32) muscle_adj(MuscleTables<T> t, MusSlots<T> 
                                                 qb_o, lpb_o, apb_o, bl);
 }
 
-// muscle_adj_taped: one substep k of the 14x control step's reverse (the step 4) from the tape: tau_bar_k [n][NV] (from the
+// muscle_adj_taped: one substep k of the 14x control step's reverse from the tape: tau_bar_k [n][NV] (from the
 // rigid adjoint), lce_{k+1}_bar and a_{k+1}_bar [n][NM] in; qmus_k [n][NV] (law14's chart: the root entries are 0, balls the
 // body-frame Exp(delta / 2) increment, hinges and masters additive), lce_k_bar and a_k_bar [n][NM] out; u_bar accumulated.
 // The caller runs k = 4..0, zeroes u_bar first and chains lce_k_bar / a_k_bar into substep k - 1.
@@ -691,12 +666,12 @@ __global__ void __launch_bounds__(32) muscle_adj_taped(MuscleTables<T> t, MusSlo
 }
 
 #if defined(D16_BODY_MUS_W2)
-// ---- The narrow muscle class at two warps per world (2026-11-08; tools/d16_bodies/mw/PREREG_MW2.md, the review MW2_REVIEW.md) ----
+// ---- The narrow muscle class at two warps per world ----
 // k_mus_body / muscle_adj_body run by 64 threads: warp 0 alone loads q and runs the slot FK (and the adjoint's seed and Dual FK), one __syncthreads, then
 // warp k runs the rounds of pair p as r = 2p + (k ^ (p & 1)) (a snake: 0, 3, 4, 7, 8, 11 / 1, 2, 5, 6, 9, 10) with its own stage arrays and acc, and at
 // the end warp 1 hands its acc to warp 0 through red[NV] (tau or q_bar = warp 0's sum + warp 1's: a new summation order, a tolerance gate). The
-// marked segments are today's text, token for token (mw/body_pair_check.py, the A1); the per-warp stage arrays are reached by today's names.
-// Tape padding from warp 0 only (the A2); a two-warp profile indexes its buffer by 64 threads (F_PROF_STORE64, the host's [n][64][marks]).
+// marked segments are today's text, token for token; the per-warp stage arrays are reached by today's names.
+// Tape padding from warp 0 only; a two-warp profile indexes its buffer by 64 threads (F_PROF_STORE64, the host's [n][64][marks]).
 #ifdef F_KMUS_PROF
 #define F_PROF_STORE64 do { if (g_mus_prof) { _Pragma("unroll") for (int f_i = 0; f_i < kProfMarks; ++f_i) \
     g_mus_prof[(static_cast<long>(blockIdx.x) * 64 + threadIdx.x) * kProfMarks + f_i] = f_prof_acc[f_i]; } } while (0)
@@ -704,7 +679,7 @@ __global__ void __launch_bounds__(32) muscle_adj_taped(MuscleTables<T> t, MusSlo
 #define F_PROF_STORE64 do {} while (0)
 #endif
 #ifndef KMUS_W2_PLANT
-#define KMUS_W2_PLANT 0   // 1 (gate builds only): warp 1's sum is dropped from the reduction, which kmus_gate's G1 must catch
+#define KMUS_W2_PLANT 0   // 1 (gate builds only): warp 1's sum is dropped from the reduction, which the muscle gate must catch
 #endif
 
 template <class T, int NS, int KD, int NSLOT, int NQ, int NV, int NM, class Tp, int NMC, bool ACC_IN>
@@ -748,12 +723,12 @@ __device__ __forceinline__ void k_mus_body_w2(MuscleTables<T> t, MusSlots<T> sl,
   for (int rp = 0; 2 * rp * 32 < KMUS_NMC; ++rp) {
     const int r = 2 * rp + (warp ^ (rp & 1));
     if (r * 32 >= KMUS_NMC) break;
-    // KMUS_SEG_BEGIN k_mus_round (a copy: mw/body_pair_check.py)
+    // KMUS_SEG_BEGIN k_mus_round (a copy)
     const int mi = r * 32 + lane;
     const int m = mi < KMUS_NMC ? sl.perm[mi] : NM;
     if (mi < KMUS_NMC) {
       const long im = static_cast<long>(w) * NM + m;
-      MuscleLaneOut<T, NS, KD> L;   // muscle_lane_p's pieces; the row reads the entry records (fix 5 (i))
+      MuscleLaneOut<T, NS, KD> L;   // muscle_lane_p's pieces; the row reads the entry records
       const EntryRecs<T> R{sl.erec_i, sl.erec_f};
       L.a = muscle_activation<T>(t, mv, m, u_g[im], a_g[im], dt); F_PROF_MARK(3);
       L.l = muscle_path<NS, T>(t, mv, pose, q, m, L.p, L.n); F_PROF_MARK(4);
@@ -838,7 +813,7 @@ __device__ __forceinline__ void muscle_adj_body_w2(MuscleTables<T> t, MusSlots<T
     for (int i = lane; i < NQ; i += 32) { q[i] = src.q(w, i); qd[i] = SD(q[i]); }
     for (int i = lane; i < NV; i += 32) tb[i] = tb_g[static_cast<long>(w) * NV + i];
     __syncwarp();
-    // KMUS_SEG_BEGIN adj_seed (a copy: mw/body_pair_check.py)
+    // KMUS_SEG_BEGIN adj_seed (a copy)
     for (int j = lane; j < sl.nseed; j += 32) {   // the tangent along tau_bar in today's chart (the CPU's seed_q)
       const kin::JointType jt = static_cast<kin::JointType>(sl.seed[3 * j]);
       const int qa = sl.seed[3 * j + 1], va = sl.seed[3 * j + 2];
@@ -855,7 +830,7 @@ __device__ __forceinline__ void muscle_adj_body_w2(MuscleTables<T> t, MusSlots<T
     // KMUS_SEG_END adj_seed
     __syncwarp();
     F_PROF_MARK(1);
-    F_PROF_MARK(2);   // (fix 3: no separate primal FK)
+    F_PROF_MARK(2);   // (no separate primal FK)
     mus_rel_fk<SD>(sl, qd, posed, lane);
   }
   __syncthreads();
@@ -867,7 +842,7 @@ __device__ __forceinline__ void muscle_adj_body_w2(MuscleTables<T> t, MusSlots<T
   for (int rp = 0; 2 * rp * 32 < KMUS_NMC; ++rp) {
     const int r = 2 * rp + (warp ^ (rp & 1));
     if (r * 32 >= KMUS_NMC) break;
-    // KMUS_SEG_BEGIN adj_round (a copy: mw/body_pair_check.py)
+    // KMUS_SEG_BEGIN adj_round (a copy)
     const int mi = r * 32 + lane;
     const int m = mi < KMUS_NMC ? sl.perm[mi] : NM;
     for (int k = 0; k < KD; ++k) { st_l[lane * KD + k] = T(0); st_h[lane * KD + k] = T(0); st_b[lane * KD + k] = T(0); }
@@ -964,7 +939,7 @@ __device__ __forceinline__ void muscle_adj_body_w2(MuscleTables<T> t, MusSlots<T
   F_PROF_STORE64;
 }
 
-// the two-warp kernels: launched <<<n, 64>>> by k_mus_host.cuh's class launchers (the narrow class); k_mus at <= 128 registers (the A3: 16 warp slots)
+// the two-warp kernels: launched <<<n, 64>>> by k_mus_host.cuh's class launchers (the narrow class); k_mus at <= 128 registers (16 warp slots)
 template <class T, int NS, int KD, int NSLOT, int NQ, int NV, int NM, int NMC>
 __global__ void __launch_bounds__(64, 8) k_mus_w2(MuscleTables<T> t, MusSlots<T> sl, const T* __restrict__ q_g, const T* __restrict__ lce_g,
                                                   const T* __restrict__ a_g, const T* __restrict__ u_g, T dt, int niter, T* __restrict__ tau_g,
@@ -995,7 +970,7 @@ __global__ void __launch_bounds__(64) muscle_adj_taped_w2(MuscleTables<T> t, Mus
 }
 #endif
 
-// k_mus_equil (P1, tools/e0speed/CAPTURE_PLAN.md): the reset's fibre equilibrium on this law. Per world under `mask`: the
+// k_mus_equil: the reset's fibre equilibrium on this law. Per world under `mask`: the
 // relative FK, each muscle's path length, then `outer` rounds of the stage's own fibre solve at A = a0 with l_ce_prev <- l_ce,
 // i.e. v_ce -> 0, whose fixed point is the isometric equilibrium (the same iteration mtu_gpu.equilibrate_fibers runs on the old
 // engine's f64 coupling call). Worlds off the mask copy l_ce through, so the launch has fixed shapes and no host read.

@@ -1,5 +1,5 @@
 #pragma once
-// D16 14x C2 (2026-11-03; the request for the 14x adjoint): the 14x soft law's derivative, forward mode, in the
+// D16 14x C2 (for the 14x adjoint): the 14x soft law's derivative, forward mode, in the
 // design of core/soft/jvp.h (the G1's C2) on core/soft/x14/law14.h. One substep in Dual<double, K> (K input directions), the
 // decisions held from the primal (double) substep: the contact list (pair, slot), the rows, the Newton solve's QUADRATIC set
 // at the returned iterate a*.

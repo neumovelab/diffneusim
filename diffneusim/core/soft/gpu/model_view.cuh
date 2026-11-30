@@ -1,9 +1,9 @@
 #pragma once
-// D16 extension hook 2 (2026-11-02; core/soft/EXTENSION_HOOKS.md): every read of a model value in device code goes
+// D16 extension hook 2: every read of a model value in device code goes
 // through one accessor that takes the world, mv.at(field, p), so per-world model values (digital twins, populations,
 // domain randomization) can be switched on at compile time without touching the call sites.
 // The default policy, MVShared, ignores the world and the field and reads __ldg(p): the same load as before the hook,
-// so a default build's SASS is unchanged (the hook's acceptance gate, tools/d16/sass_same.py). MVScaled and MVPerWorld are
+// so a default build's SASS is unchanged (the hook's acceptance gate). MVScaled and MVPerWorld are
 // declared for the call sites' sake and refuse to compile until they are implemented (fail fast, no half-built path).
 #include "diffneusim/macros.h"
 
@@ -14,7 +14,7 @@ enum ModelField : int {
   kFieldGeomPose = 0, kFieldGeomSize, kFieldPairThr, kFieldPairReach, kFieldPairMargin, kFieldPairMu0, kFieldPairK,
   kFieldPairB, kFieldPairImp, kFieldPairTran, kFieldJointRange, kFieldJointMargin, kFieldJointK, kFieldJointB,
   kFieldJointImp, kFieldJointInvw,
-  // the muscles (the request, 2026-11-02; appended, so the ids above keep their values)
+  // the muscles (appended, so the ids above keep their values)
   kFieldMuscleFmax, kFieldMuscleLopt, kFieldMuscleLslack, kFieldMuscleVmax, kFieldMuscleCurve, kFieldMuscleAct, kFieldMuscleSite,
   kFieldCount
 };
@@ -43,6 +43,6 @@ template <> struct ModelView<MVShared> {
 };
 
 // ModelView<MVScaled> and ModelView<MVPerWorld> are left undefined on purpose: selecting either is a compile error (an
-// incomplete type) until it is implemented (EXTENSION_HOOKS.md hook 2).
+// incomplete type) until it is implemented (hook 2).
 
 }  // namespace js::soft::gpu

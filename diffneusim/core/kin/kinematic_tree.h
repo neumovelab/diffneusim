@@ -1,8 +1,8 @@
 #pragma once
 // Phase 2: minimal-coordinate kinematic tree + forward kinematics.
 //
-// Codex-debated (discuss_20260621_1008): minimal/generalized coordinates (matches
-// mujoco-son for parity, smallest solve). FK is a per-body assembly stage — the
+// Minimal/generalized coordinates (matches
+// mujoco-son for parity, smallest solve). FK is a per-body assembly stage: the
 // batch maps env x body in parallel (NOT one thread per env walking the whole
 // tree, which is the mjwarp env-serial trap, postmortem). Bodies are stored in
 // tree order (parent index < child), so a single forward sweep resolves poses.
@@ -72,7 +72,7 @@ template <class S> struct KinModel {
   // --- coupled ("mimic") joint (optional; nullptr => no coupling) ---
   // A coupled body has ZERO own coords in q; its scalar joint (jtype[i]/jaxis[i], a hinge or slide)
   // is DRIVEN by a master DOF: q_dep = Σ_k coef[5*i+k]·q[master]^k (a quartic, so it covers the
-  // source mjEQ_JOINT couplings — the same quartic-in-one-master form MuJoCo's mjEQ_JOINT uses;
+  // source mjEQ_JOINT couplings, in the same quartic-in-one-master form MuJoCo's mjEQ_JOINT uses;
   // linear for the spine, quartic for the knee). This is the
   // coordinate-reduction of the MuJoCo equality constraints the engine cannot solve; it REMOVES the
   // dependent coord from nq/nv. coupled_master_qadr[i] < 0 => body i is not coupled (legacy path).
@@ -84,7 +84,7 @@ template <class S> struct KinModel {
 #if defined(DN_KIN_SIMPLE_JOINTS)
 // A build for models without compound stacks or coupled joints (the rigid GPU ext, which refuses any other model at load):
 // both tests are false at compile time, so the per-body null-pointer tests and their branches inside every FK / RNE / M loop
-// disappear (forward item (c), 2026-11-01: about 10-17% of the forward kernel's stall samples on an RTX 3080 Ti laptop GPU). The same answers
+// disappear (about 10-17% of the forward kernel's stall samples on an RTX 3080 Ti laptop GPU). The same answers
 // as the runtime tests give for such a model, so the arithmetic is unchanged.
 template <class S>
 DN_HOST_DEVICE inline constexpr bool is_compound(const KinModel<S>&, int) { return false; }
@@ -108,7 +108,7 @@ DN_HOST_DEVICE inline bool is_coupled(const KinModel<S>& m, int i) {
 // and second derivatives when the out-pointers are non-null.
 //
 // BOTH derivatives are load-bearing, and for a while only the first one existed anywhere and only its
-// CONSTANT term was used (docs/logs/bug-grad-audits.md, 2026-08-27). The kinematic relations are
+// CONSTANT term was used. The kinematic relations are
 //     q̇_dep = f'(q_m) q̇_m                    -- the coupling Jacobian G
 //     q̈_dep = f'(q_m) q̈_m + f''(q_m) q̇_m²    -- the second term is the joint's Ṡq̇ bias
 // so a non-linear coupling needs f' at every site that projects through G (velocity, force, the mass
@@ -156,7 +156,7 @@ template <class S> struct Pose { Quat<S> q; Vec3<S> p; };  // body -> world
 // the one place every path reads a joint rotation from q (forward_kinematics, the spatial transforms of
 // body_velocities / RNE / ABA, the contact and muscle chains, their adjoints). The GPU state stores q in f32, so its
 // quaternions are unit only to ~1e-7; read raw, from_pose -> quat_to_mat built a non-orthogonal transform while the
-// pose chains normalized, and the two paths disagreed by ~|q| - 1 (docs/logs/bug-grad-audits.md 2026-10-29). Every q
+// pose chains normalized, and the two paths disagreed by ~|q| - 1. Every q
 // cotangent is in the right-trivialized chart (q (x) exp(d) keeps |q|), where the normalization's Jacobian
 // (I - qh qh^T) / |q| acts as the identity; a Dual-seeded VJP carries it through this quat_normalize. The lift to a raw
 // 4-component cotangent (gpu_bridge._lift_quat) applies it explicitly.
@@ -233,8 +233,8 @@ DN_HOST_DEVICE so3::Vec3<S> compound_subspace_axis(const KinModel<S>& m, int i, 
 // evaluates its driven q_dep = poly(q_master) (its own qadr is a phantom that aliases another body's
 // coordinate), a compound body composes its stack, and a single joint reads its own coords. Every
 // sweep that rebuilds a body transform from q goes through here, so none of them can read a coupled
-// body through its phantom address (the contact velocity sweeps did, docs/logs/bug-grad-audits.md
-// 2026-10-25).
+// body through its phantom address (the contact velocity sweeps
+// did).
 template <class S>
 DN_HOST_DEVICE void body_joint_transform(const KinModel<S>& m, int i, const S* q, Quat<S>& R_j,
                                                Vec3<S>& p_j) {

@@ -1,6 +1,6 @@
 #pragma once
-// D16 14x adjoint, step 4 (engine C, 2026-11-03; tools/d16_x14adj/PLAN.md "Step 4"): one control step's VJP with the muscles,
-// the launcher the engine binding and gate 4 share. Per substep k = nsub - 1 .. 0:
+// D16 14x adjoint: one control step's VJP with the muscles,
+// the launcher the engine binding and its gate share. Per substep k = nsub - 1 .. 0:
 //   rigid_k   adj14_substep: (q_{k+1}, v_{k+1})_bar (rigid path) + qmus_{k+1} (the muscle path's q_{k+1}_bar) -> (q_k, v_k)_bar
 //             (rigid path), tau_bar_k = lam_k
 //   muscle_k  the muscle_adj_taped (k_mus_host.cuh): (tau_bar_k, lce_{k+1}_bar, a_{k+1}_bar) -> qmus_k, lce_k_bar, a_k_bar,
@@ -18,8 +18,8 @@
 
 namespace d16::adj14 {
 
-// the record's offsets from TL14 itself (2026-11-04: the literal q offset 44 survived the row cap's zone growth and read q two
-// words early; nrgate.sh's A3 caught it as NaN gradients)
+// the record's offsets from TL14 itself (a literal q offset 44 once survived the row cap's zone growth and read q two
+// words early, which showed as NaN gradients)
 constexpr int kAdj14NM = D16_BODY_NM, kAdj14MusOff = TL14.mus, kAdj14QOff = TL14.qpos;
 #if defined(D16_NV_GT64)   // a phase B record: q follows the contact words (the 416: word 48, its 4 clamp words two more than the 14x's)
 static_assert(TL14.nmus == kAdj14NM && kAdj14MusOff == D16_BODY_TAPE_MUS && kAdj14QOff == TL14.con + TL14.n_con, "adj14_mus: a phase B record's q and MUS blocks");
@@ -58,7 +58,7 @@ template <class T> __global__ void k_adj14_add(const T* x, const T* y, T* o, int
 template <class T>
 void adj14_control_step_mus(int n, cudaStream_t st, const T* V, const js::soft::MuscleTables<T>& t, const js::soft::gpu::MusSlots<T>& sl,
                             const js::soft::gpu::MusBall& bl,
-#if defined(D16_BODY_MUS_SPLIT)   // R5: a muscle-split body's class tables (k_mus_host.cuh mus_class_upload); its muscle stage runs on them
+#if defined(D16_BODY_MUS_SPLIT)   // a muscle-split body's class tables (k_mus_host.cuh mus_class_upload); its muscle stage runs on them
                             const js::soft::gpu::MusClasses<T>& mc,
 #endif
                             const T* rec, const T* a0, const T* u, const T* lce_out, const T* wq, const T* wv, const T* wlce,
@@ -80,7 +80,7 @@ void adj14_control_step_mus(int n, cudaStream_t st, const T* V, const js::soft::
                                        k < NSUB - 1 ? rec + static_cast<size_t>(k + 1) * n * W + kAdj14MusOff : lce_out,
                                        k < NSUB - 1 ? static_cast<long long>(W) : static_cast<long long>(kAdj14NM), a0, kAdj14NM, u,
                                        kAdj14NM, k, ubar, kAdj14NM};
-#if defined(D16_BODY_MUS_SPLIT)   // narrow writes qmus, wide continues it (R3)
+#if defined(D16_BODY_MUS_SPLIT)   // narrow writes qmus, wide continues it
     js::soft::gpu::launch_muscle_adj_taped_cls<T, D16_X14_NS::NQ, D16_X14_NS::NV, kAdj14NM>(mc, bl, tp, static_cast<T>(D16_X14_NS::TIMESTEP), n,
                                                                                           s.taub, lnb, anb, s.qm[o], lb_out, ab_out, st);
     (void)t; (void)sl;   // the full tables: the reset's k_mus_equil only
@@ -88,7 +88,7 @@ void adj14_control_step_mus(int n, cudaStream_t st, const T* V, const js::soft::
     js::soft::gpu::launch_muscle_adj_taped<T, D16_BODY_NS, D16_BODY_MKD, D16_BODY_NSLOT, D16_X14_NS::NQ, D16_X14_NS::NV, kAdj14NM>(
         t, sl, bl, tp, static_cast<T>(D16_X14_NS::TIMESTEP), n, s.taub, lnb, anb, s.qm[o], lb_out, ab_out, st);
 #endif
-    wadd = X14ADJ_PLANT == 51 ? s.zq : s.qm[o];   // (51: planted, gate 4: the muscle path's q cotangent dropped)
+    wadd = X14ADJ_PLANT == 51 ? s.zq : s.qm[o];   // (51: planted, the muscle path's q cotangent dropped)
     wq_k = s.qb[o]; wv_k = vb_out; lnb = lb_out; anb = ab_out;
   }
   const int m = static_cast<int>(nv);

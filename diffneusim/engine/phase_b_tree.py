@@ -1,12 +1,12 @@
-"""Phase B's measured basis (2026-11-06; PHASE_B.md): the sparsity of M and of the Newton matrix H on a body's dof tree, and what eliminating the finger dofs onto a dense core costs.
+"""Phase B's measured basis: the sparsity of M and of the Newton matrix H on a body's dof tree, and what eliminating the finger dofs onto a dense core costs.
 From the law JSON only (no engine). M[i][j] != 0 exactly when dofs i and j both move one body (one is an ancestor of the other, coupled masters included), so a floor contact, whose Jacobian support is one body's chain, adds
 nothing outside M's pattern; a self pair couples its two bodies' chains. The split: E = the dofs of the bodies below a wrist (a hand's bones and fingers), the core = the rest. The elimination is exact when no E dof is coupled
 to an E dof of another chain and every E dof's off-chain coupling lands on its own core ancestors; then the core's Schur complement is dense of order |core| and E's factor has no fill.
 What else enters a matrix the engine factors (core/soft/gpu/kp14.cuh, l3.cuh): kernel P's M is the tree's CRBA plus armature on the diagonal; k_post's H adds each active limit row's D
 on its own dof's diagonal and each contact's J'DJ over its support; implicitfast's L_Q adds h kd on the diagonal. Muscles act as explicit torques (k_mus) and enter no factored matrix.
-So the checks below also cover the review's three (11-06): equality couplings (expanded as master-driven joints: none may sit below a wrist or have a master in a finger chain), MuJoCo
+So the checks below also cover three further conditions: equality couplings (expanded as master-driven joints: none may sit below a wrist or have a master in a finger chain), MuJoCo
 tendons or equalities left in the expanded model (none may exist), and limit rows on finger dofs (each one dof, not coupled).
-  python tools/d16_bodies/phase_b_tree.py LAW.json [LAW.json ...]"""
+  python -m diffneusim.engine.phase_b_tree LAW.json [LAW.json ...]"""
 import json
 import sys
 

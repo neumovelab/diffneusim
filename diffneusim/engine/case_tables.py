@@ -11,7 +11,7 @@ TABLE = VALS + ["rigid", "site_off", "row_off", "row_dof", "jent_off", "jent_bod
 
 FLOATS = set(VALS) | {"site_off3", "site_coef", "body_jaxis", "body_cpl_coef", "slot_pos", "slot_quat"}
 
-# a Millard 2013 case's law and tables (2026-11-05; tools/d16_x14adj/MILLARD14.md): appended after the 52 arrays the bindings read,
+# a Millard 2013 case's law and tables: appended after the 52 arrays the bindings read,
 # in this order (k_mus_host.cuh mus_upload_tables a[52 ..], soft14_engine_ext.cu build tabs[44 ..]); a Geyer case has none
 MILLARD = ["law", "mset", "pen_h", "lce_min", "pfl_a", "pfl_b", "mc_i", "mc_f", "mc_knot", "mc_sinmax", "pfl_curve"]
 

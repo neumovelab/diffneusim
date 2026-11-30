@@ -1,5 +1,5 @@
-// D16 engine binding (d5, 2026-11-02; tools/d16_binding/PLAN.md): the soft law's GPU control step on device tensors, with the
-// signature of tools/d16/soft_capi.py's control_step_batch. The extension includes soft_capi.cpp, so Python builds the model
+// D16 engine binding: the soft law's GPU control step on device tensors, with the
+// signature of soft_capi.py's control_step_batch. The extension includes soft_capi.cpp, so Python builds the model
 // handle in this library (soft_capi.Soft with LIB = this .so) and hands it to init(). Every launch is on torch's current stream
 // with caller-owned buffers (graph-capturable); nothing is allocated, read back or synchronized in control_step.
 #include <torch/extension.h>
@@ -34,13 +34,13 @@ template <class T> struct DevModel {
 DevModel<float> g32;
 DevModel<double> g64;
 
-// v15 arm (tools/d16_binding/RESULTS.md "v15"): tail-aware dispatch. parts 16384: k_order_it (the order by rows x the previous
+// v15 arm: tail-aware dispatch. parts 16384: k_order_it (the order by rows x the previous
 // solve's iterations); 32768: k_post_f32 for the kTailK order slots after the big worlds in a first launch padded with dynamic shared
 // memory so that its SM holds kTailM blocks in all, the rest on a side stream (a fork-join, captured into a graph as one).
 // init() sets up the side stream, the events and the padding; k_post_f32's >48 KB opt-in and max-shared carveout are set there
 // for every arm (the function's attributes are process-wide).
 constexpr int kOrderIt = 16384, kTailPad = 32768, kTailK = 16, kTailM = 8;
-// 65536 (the review's leakage rule): the iteration key at substep 0 too, from the niter the previous launch left. In a rollout that is
+// 65536: the iteration key at substep 0 too, from the niter the previous launch left. In a rollout that is
 // the previous control step's last substep (legitimate); in the replay benchmark it is the SAME state's substep nsub - 1 of the
 // previous replay, which no rollout has: an upper bound only. Without it, substep 0 keeps production's dispatch (the row order,
 // one launch) whenever kOrderIt is set.
@@ -89,7 +89,7 @@ template <class T> void build(DevModel<T>& g, const js::soft::SoftModel& sm, con
   std::vector<int> hq(sm.nv, -1);
   for (const js::soft::SoftBody& b : sm.bodies) if (b.jnt_type == js::soft::kJntHinge) hq[b.dadr] = b.qadr;
   g.hinge_qadr = to_dev_(hq);
-  // L2's tables in T (bindings/soft_gpu_test.cu's L2TabDev at 45c87412: every parameter precomputed on the host
+  // L2's tables in T (every parameter precomputed on the host
   // from the CPU law in double, then cast, so the f32 kernel runs no FP64 instruction)
   js::soft::gpu::L2Tab<T>& m = g.m2;
   m.ng = static_cast<int>(sm.geoms.size()); m.np = static_cast<int>(sm.pairs.size()); m.nj = static_cast<int>(sm.joints.size());
@@ -172,7 +172,7 @@ template <class T> void build(DevModel<T>& g, const js::soft::SoftModel& sm, con
       for (int b = sm.geoms[pr.g1].body; b > 0; b = sm.bodies[b].parent)
         TORCH_CHECK(sm.bodies[b].jnt_type == -1, "a plane on a moving body (collide_reverse differentiates static planes only)");
   }
-  {   // B's rows tables (tools/d16_adj/megakernel_time.cu, adj_ref.cpp soft_rows_export_model: body_iw = invweight0[0])
+  {   // B's rows tables (body_iw = invweight0[0])
     std::vector<double> biw(sm.bodies.size());
     for (size_t b = 0; b < sm.bodies.size(); ++b) biw[b] = sm.bodies[b].invweight0[0];
     const js::soft::adj::CTabViews<T> tv = js::soft::adj::build_ctab_views<T>(sm.geoms, sm.pairs, sm.joints, sm.actuators,
@@ -248,7 +248,7 @@ void step_t(const DevModel<T>& g, torch::Tensor qpos, torch::Tensor qvel, torch:
   if (taped) chk(tape, st, {n, nsub, E::TL.words}, "tape");
   const long long tstride = static_cast<long long>(nsub) * E::TL.words;
   TORCH_CHECK(l3::kpost_tape_ok(taped ? tape.data_ptr<T>() : nullptr, tstride, E::NV, E::NC, E::NRH),
-              "the tape's world stride is below the record's words (C's kpost_tape_ok: the launcher's check, no device assert)");
+              "the tape's world stride is below the record's words (l3::kpost_tape_ok: the launcher's check, no device assert)");
   // cycles: [n] (the last substep's k_post cycles per world) or [nsub, n] (every substep's: row k = substep k; host offsets only)
   const bool cyc_sub = cycles.dim() == 2;
   if (cyc_sub) chk(cycles, torch::kInt64, {nsub, n}, "cycles"); else chk(cycles, torch::kInt64, {n}, "cycles");
@@ -261,7 +261,7 @@ void step_t(const DevModel<T>& g, torch::Tensor qpos, torch::Tensor qvel, torch:
   const unsigned nw = static_cast<unsigned>(n);
   T *bq[2] = {sq.data_ptr<T>(), oq.data_ptr<T>()}, *bv[2] = {sv.data_ptr<T>(), ov.data_ptr<T>()}, *bw[2] = {sw.data_ptr<T>(), ow.data_ptr<T>()};
   const T *iq = qpos.data_ptr<T>(), *iv = qvel.data_ptr<T>(), *iw = warm.data_ptr<T>();
-  // v8 (the review's lever after the dump test): parts bits 8-11 = the world chunks per substep (0 or 1: one launch set over
+  // v8: parts bits 8-11 = the world chunks per substep (0 or 1: one launch set over
   // all n worlds). With nch > 1, k_pre, the order, k_post and the tail run per chunk of worlds [n c / nch, n (c + 1) / nch), so
   // a chunk's hands are still in L2 when its k_post reads them. Every per-world array is offset to the chunk's first world and
   // each chunk has its own nbig slot; a world's computation does not depend on the chunking (the outputs are bitwise the same).
@@ -378,7 +378,7 @@ void control_step(torch::Tensor qpos, torch::Tensor qvel, torch::Tensor warm, to
 }
 #endif
 
-// one control step's adjoint for n worlds (d5's shell k_adjoint_step + B's RowsBFactory), reading the tape the forward wrote:
+// one control step's adjoint for n worlds (the shell's k_adjoint_step + B's RowsBFactory), reading the tape the forward wrote:
 // tape [n, nsub, TL.words]; q_out [n, 36] / v_out [n, 35] the forward's output state (for the output frames' pull-back); wq / wv
 // [n, 35] the cotangents of the output state (q in the tangent at q_out); foot [n] f64 the worlds' foot friction (-1: the
 // pairs' own); the output frames' cotangents [n, 32, 3] each, or empty tensors; q_bar / v_bar [n, 35], u_bar [n, 29] (written),
@@ -489,7 +489,7 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
   m.def("tail", []() { return std::make_tuple(kTailK, kTailM, g_tail.dyn); }, "v15: (K heavy slots, blocks per SM beside one, padding bytes)");
   m.def("max_chunks", []() { return 15; }, "the most world chunks control_step's parts bits 8-11 take (v8: k_pre .. tail per chunk)");
 #ifdef D16_G1_COMDR
-  m.def("comdr", []() { return true; }, "COMDR build: control_step / adjoint take ipo [n, 3] and ipo_body (COMDR_DESIGN.md)");
+  m.def("comdr", []() { return true; }, "COMDR build: control_step / adjoint take ipo [n, 3] and ipo_body (a per-world CoM offset of body ipo_body)");
 #endif
   m.def("attrs", &attrs, "(regs, local bytes, static shared bytes, blocks / SM) of the f32 kernels");
 }

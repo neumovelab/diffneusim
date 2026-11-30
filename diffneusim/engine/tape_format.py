@@ -18,7 +18,7 @@ def layout(lib, nq, nv, maxcon=MAXCON, maxrows=MAXROWS, npose=0, nmus=0):
     """npose > 0: the optional POSE block (the bodies' frames at the substep's input q) after L_Q; nmus > 0: the optional MUS
     block (lce_prev [nmus]) after it. Through soft_tape_layout2 (26 entries: the 24 of soft_tape_layout, then nmus, mus)."""
     # the library's own count and names must equal KEYS (an entry inserted in the C array would otherwise shift every later
-    # index silently; the request after d5's crash, 2026-11-02)
+    # index silently)
     getattr(lib, "soft_tape_layout2_keys").restype = ctypes.c_char_p
     n_lib, k_lib = int(getattr(lib, "soft_tape_layout2_count")()), getattr(lib, "soft_tape_layout2_keys")().decode()
     assert n_lib == len(KEYS) and k_lib == ",".join(KEYS), (n_lib, len(KEYS), k_lib, ",".join(KEYS))

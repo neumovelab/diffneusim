@@ -1,6 +1,6 @@
 #pragma once
-// The split factor (2026-11-06; tools/d16_bodies/PHASE_B.md section 4, step B3a), included by chol_rn.cuh inside namespace chol under D16_NV_GT64, after the dense
-// routines, with a body's generated split header (core/soft/gpu/generated/split_<tag>.cuh, tools/d16_bodies/gen_split.py) included before. For one world per 32-thread block.
+// The split factor, included by chol_rn.cuh inside namespace chol under D16_NV_GT64, after the dense
+// routines, with a body's generated split header (core/soft/gpu/generated/split_<tag>.cuh, engine/gen_split.py) included before. For one world per 32-thread block.
 //
 // The matrix (M, the Newton matrix H or L_Q) of order NV = NC + NCH CL in the split storage of WORDS values:
 //   [0, NTRI_C)                          the core's packed lower triangle, core-local indices (gSplitCore order)

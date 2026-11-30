@@ -1,4 +1,4 @@
-"""The 14x training path's binding (2026-11-03; board item 4, the GO): the cotangent charts at the autograd Function's
+"""The 14x training path's binding: the cotangent charts at the autograd Function's
 boundary, the tape window and the Function (forward = engine14.control_step on a tape slot, backward = the adj14_control_step).
 
 Charts. The engine's q [n, 40] holds quaternions (the free root's and the two hip balls'); the adjoint's cotangents are in the
@@ -13,7 +13,6 @@ import pathlib
 import torch
 
 HERE = pathlib.Path(__file__).resolve().parent
-# (3a) was: sys.path.insert(0, str(HERE))
 from diffneusim.engine import engine14  # noqa: E402
 
 
@@ -101,8 +100,8 @@ class Window14:
 
 
 class Step14(torch.autograd.Function):
-    """One engine14 control step on the training path (board item 4). forward: control_step on the window's next tape slot;
-    the outputs are copies (the engine reuses its buffers). backward: the composed adjoint (step 4: the rigid adjoint and the
+    """One engine14 control step on the training path. forward: control_step on the window's next tape slot;
+    the outputs are copies (the engine reuses its buffers). backward: the composed adjoint (the rigid adjoint and the
     muscle_adj per substep) from that slot's records, the cotangents converted at the boundary in the binding (q1's raw -> its
     tangent chart; q's tangent -> raw). Gradients reach q, v, lce, a and u; warm carries none.
       q1, v1, lce1, a1, warm1 = Step14.apply(q, v, lce, a, u, warm, eng, win, chart)"""

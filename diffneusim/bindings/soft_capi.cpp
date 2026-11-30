@@ -1,5 +1,5 @@
-// D16 C1 / C2 test binding (2026-11-02): a plain C ABI over the soft law's CPU f64 headers (core/soft/), loaded
-// by tools/d16/*.py with ctypes, so the law and its derivative are gated against the MuJoCo reference corpus without the
+// D16 C1 / C2 test binding: a plain C ABI over the soft law's CPU f64 headers (core/soft/), loaded
+// by engine/soft_capi.py with ctypes, so the law and its derivative are gated against the MuJoCo reference corpus without the
 // CMake build of the CPU oracle. Not the engine's binding: the dnmodel switch (contact.law) and the GPU path come later.
 // Build (Mac or Linux, no CUDA):
 //   c++ -std=c++17 -O2 -fPIC -shared -I core -I core/include bindings/soft_capi.cpp -o build-soft/libsoftcapi.so
@@ -31,9 +31,9 @@ struct Model {
   int nb = 0, nq = 0, nv = 0;
   bool law_ready = false, act_ready = false;   // soft_model_law / soft_model_act ran (fail-fast: never a silent empty law)
 #if !defined(__CUDACC__) || defined(D16_G1_COMDR)
-  // COMDR (tools/g1_seconds/COMDR_DESIGN.md): a per-world offset [anc_n, 3] added to body anc_body's ipos, set once
+  // COMDR: a per-world offset [anc_n, 3] added to body anc_body's ipos, set once
   // (soft_set_anchor_ipos_offset); read only by the *_anc batch entry points. Compiled in the CPU library (no __CUDACC__) and in a
-  // CUDA unit only under -DD16_G1_COMDR, so the default CUDA builds' tokens are unchanged (tools/d16_bodies/token_check.py)
+  // CUDA unit only under -DD16_G1_COMDR, so the default CUDA builds' tokens are unchanged
   int anc_body = -1, anc_n = 0;
   std::vector<double> anc_off;
 #endif
@@ -202,7 +202,7 @@ js::soft::SoftModel step_model(void* h, int iterations, double tolerance) {
 }
 
 // the tracked bodies' frames of qpos (the law's own fk, as the step's): xpos [nbt, 3], xquat [nbt, 4]; with qvel and xvel
-// (the A2, 2026-11-02) also their world velocities as the trainer defines them (dnmodel_monitor.body_twists_from_poses): the
+// also their world velocities as the trainer defines them (dnmodel_monitor.body_twists_from_poses): the
 // body origin's linear velocity xvel = Jp(b, xpos_b) qvel and the angular velocity xangvel = Jr(b) qvel, [nbt, 3] each
 template <class S>
 void tracked_poses(const js::soft::SoftModel& sm, const S* qpos, int nbt, const int* body_ids, S* xpos, S* xquat,
@@ -267,7 +267,7 @@ void soft_control_step(void* h, double* qpos, double* qvel, double* warm, const 
   step_one(sm, qpos, qvel, warm, ctrl, foot_friction, nsub, stats, 0, nullptr, nullptr, nullptr);
 }
 
-// d5's API (A) +, 2026-11-02: n envs, one control step each, MuJoCo's native layout, in place: qpos [n, nq], qvel [n, nv],
+// the batch API: n envs, one control step each, MuJoCo's native layout, in place: qpos [n, nq], qvel [n, nv],
 // warm [n, nv]; ctrl [n, nu]; fric [n] (null: foot_friction for every env); stats [n, nsub, 6] as soft_control_step (null:
 // none); the tracked bodies' frames at the output state (the law's fk): body_ids [nbt] -> xpos [n, nbt, 3], xquat [n, nbt, 4]
 // (nbt 0: none). nthreads: CPU threads over envs (the results do not depend on it).
@@ -384,7 +384,7 @@ void soft_control_step_jvp(void* h, double* qpos, double* qvel, double* warm, co
           nullptr, nullptr);
 }
 
-// the batched JVP (d5's small-n gradient path; the GPU adjoint replaces it): n envs as soft_control_step_batch, per env
+// the batched JVP (the small-n gradient path; the GPU adjoint replaces it): n envs as soft_control_step_batch, per env
 // vq / vv [n, ndir, nv], vu [n, ndir, nu] -> dq [n, ndir, nq] (raw qpos), dv [n, ndir, nv], flags [n, nsub, 5] (or null); the
 // tracked poses xpos [n, nbt, 3], xquat [n, nbt, 4] at the output state and their JVP dxpos [n, ndir, nbt, 3], dxquat
 // [n, ndir, nbt, 4] (raw quaternion; dxpos null: values only)
@@ -439,7 +439,7 @@ void soft_substep_tape(void* h, double* qpos, double* qvel, double* warm, const 
 // D16 L4: the tape record's layout (core/soft/tape.h) for (nq, nv, maxcon, maxrows, npose): out[24] = nq, nv, ntri, maxcon,
 // maxrows, hdr, flags, min_nu, reserved, clamp, zone, con, qpos, qvel, qacc, qadv, LH, LQ, words, n_clamp, n_zone, n_con,
 // npose, pose
-// The layout arrays' entry counts and names (the request after d5's crash, 2026-11-02): a caller asserts both against its
+// The layout arrays' entry counts and names: a caller asserts both against its
 // own key list, so an entry added to these arrays can never be read silently at the wrong index. New entries go at the END.
 static const char* const kTapeLayoutKeys = "nq,nv,ntri,maxcon,maxrows,hdr,flags,min_nu,reserved,clamp,zone,con,qpos,qvel,qacc,"
                                            "qadv,LH,LQ,words,n_clamp,n_zone,n_con,npose,pose";
@@ -520,7 +520,7 @@ void soft_tape_pack_alt(int nq, int nv, int maxcon, int maxrows, int npose, int 
 
 // D16 hand (core/soft/hand.h): the layout for (nv, nc, nr, kdof): out[19] = nv, ntri, nc, nr, kdof, M, qfrc, qacc, clamp,
 // counts, min_nu, conJ, condof, conmeta, conmu, aref, efcD, rowmeta, words
-// The tape layout with the MUS block (2026-11-02): the 24 entries above, then nmus, mus (appended); its own count and names
+// The tape layout with the MUS block: the 24 entries above, then nmus, mus (appended); its own count and names
 static const char* const kTapeLayout2Keys = "nq,nv,ntri,maxcon,maxrows,hdr,flags,min_nu,reserved,clamp,zone,con,qpos,qvel,qacc,"
                                             "qadv,LH,LQ,words,n_clamp,n_zone,n_con,npose,pose,nmus,mus";
 constexpr int kTapeLayout2N = 26;
@@ -556,7 +556,7 @@ void soft_tape_pack_mus(int nq, int nv, int maxcon, int maxrows, int npose, int 
   if (rec32) js::soft::tape_pack(rec32, t, in, 0, 1);
 }
 
-// (the count and names as for the tape's; min_nu sits at index 10 since 31232470, before the rule "new entries at the END")
+// (the count and names as for the tape's; min_nu sits at index 10, from before the rule "new entries at the END")
 static const char* const kHandLayoutKeys = "nv,ntri,nc,nr,kdof,M,qfrc,qacc,clamp,counts,min_nu,conJ,condof,conmeta,conmu,aref,efcD,"
                                            "rowmeta,words";
 constexpr int kHandLayoutN = 19;
@@ -690,7 +690,7 @@ void soft_hand(void* h, const double* qpos, const double* qvel, const double* ct
 }  // extern "C"
 
 #if !defined(__CUDACC__) || defined(D16_G1_COMDR)
-// ---- COMDR (tools/g1_seconds/COMDR_DESIGN.md): a per-world CoM offset of one body (the G1's anchor, torso_link) ----
+// ---- COMDR: a per-world CoM offset of one body (the G1's anchor, torso_link) ----
 namespace {
 // world i's model: a copy of the shared one with the anchor body's ipos shifted by world i's offset
 const js::soft::SoftModel& anc_world_model(const Model& m, const js::soft::SoftModel& sm, int i, js::soft::SoftModel& local) {
@@ -759,7 +759,7 @@ void soft_control_step_jvp_batch_anc(void* h, int n, double* qpos, double* qvel,
   });
 }
 
-// soft_smooth with body `body`'s ipos shifted by off [3] (one state; line 23's MuJoCo parity of M and qfrc_bias)
+// soft_smooth with body `body`'s ipos shifted by off [3] (one state; for the MuJoCo parity check of M and qfrc_bias)
 void soft_smooth_anchor(void* h, int body, const double* off, const double* qpos, const double* qvel, double* xpos,
                         double* xquat, double* M, double* bias) {
   const Model& m = *static_cast<Model*>(h);

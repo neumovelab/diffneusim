@@ -1,3 +1,0 @@
-data/reference/pose3/pose3_scone_gait.npz
-data/reference/pose3/pose3_scone_mirror.npz
-data/reference/pose3/pose3_scone_stand.npz

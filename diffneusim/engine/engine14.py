@@ -5,6 +5,7 @@ case directory (case.json + case.bin; diffneusim.model.read_case).
 State convention: the law's (MuJoCo's); soft14.from_old_engine converts the old engine's qd."""
 import importlib.util
 import os
+from diffneusim.options import OPTIONS as _OPT
 import pathlib
 import re
 
@@ -12,12 +13,11 @@ import numpy as np
 import torch
 
 HERE = pathlib.Path(__file__).resolve().parent
-from diffneusim._paths import ROOT as ROOT  # (3a) the repo root
-# (3a) was: sys.path.insert(0, str(ROOT / "tools" / "d16_bodies"))
-from diffneusim.engine import d16_body as BODY  # noqa: E402   # the process's body: D16_BODY=<tag>, unset the 14x (PORT_DESIGN.md section 5)
+from diffneusim._paths import ROOT as ROOT  # the package directory
+from diffneusim.engine import d16_body as BODY  # noqa: E402   # the process's body: D16_BODY=<tag>, unset the 14x
 NQ, NV, NM, NSUB, KFIB, DT = BODY.NQ, BODY.NV, BODY.NM, 5, 6, 0.002
 SIZE_FIELDS = ("nq", "nv", "nm", "nb", "npr", "nsub", "ns", "mkd", "nslot")   # the extension's sizes()
-# Millard's reset (the review's decision (a), 11-05; tools/d16_x14adj/MILLARD14.md gate 6): the equilibration's rounds run the fibre solve at a
+# Millard's reset: the equilibration's rounds run the fibre solve at a
 # larger dt than DT. Every round's fixed point is the static (v = 0) root at any dt, and a larger dt takes larger pseudo-time steps, so the
 # rounds reach it fast; at DT, 8 damped rounds leave up to 5.5e-2 F_max. A very large dt alone (100) removes the damping that conditions the
 # Newton and, from a cold start, cycles on the active curve's descending limb with a slack tendon (addmagProx_r at A = 1: 0.88 F_max). So
@@ -25,8 +25,8 @@ SIZE_FIELDS = ("nq", "nv", "nm", "nb", "npr", "nsub", "ns", "mkd", "nslot")   # 
 # 1.4e-11 F_max on the case's warm states and 5.4e-6 on the jump clip's cold starts (CPU f64, 8 + 4 rounds). Geyer's reset keeps DT and its
 # 8 damped rounds (by design: not the isometric root; the census needed up to 1,229 rounds for that), so its call is unchanged.
 EQUIL_DT_MILLARD, EQUIL_POLISH_MILLARD = (0.1, 2.0), 4
-# ENGINE14_KFIB=n: the fibre's Newton count for this process (eval-only, tools/e0_eval_f64/FIBRE_CONV.md). Unset: KFIB.
-KFIB_RUN = int(os.environ.get("ENGINE14_KFIB", str(KFIB)))
+# ENGINE14_KFIB=n: the fibre's Newton count for this process (eval-only). Unset: KFIB.
+KFIB_RUN = int(_OPT.get("ENGINE14_KFIB", str(KFIB)))
 assert KFIB_RUN >= 1, KFIB_RUN
 _s = importlib.util.spec_from_file_location("case_tables", ROOT / "engine" / "case_tables.py")
 KG = importlib.util.module_from_spec(_s); _s.loader.exec_module(KG)
@@ -35,15 +35,15 @@ BT = importlib.util.module_from_spec(_s); _s.loader.exec_module(BT)
 _EXT = {}
 
 
-ADJ5 = False   # (11-08; up/PREREG_X14ADJ5.md, 1a's conditions) the D16 tools' --adj5 sets it; no paper / paper_package / bench_final path does (bench.py asserts)
-ROWCF = False  # (11-08; rowcf/PREREG_X14ROWCF.md, 1a's conditions) the D16 tools' --rowcf sets it; no paper / paper_package / bench_final path does (bench.py asserts)
-KPOST9 = False  # (11-09; kpost9/PREREG_KPOST9.md, 1a's conditions) the 416's kpost14 at 9 per SM; the D16 tools' --kpost9 sets it; no paper / paper_package / bench_final path does
+ADJ5 = False   # a development tool's --adj5 sets it; no path the paper ran does
+ROWCF = False  # a development tool's --rowcf sets it; no path the paper ran does
+KPOST9 = False  # the 416's kpost14 at 9 per SM; a development tool's --kpost9 sets it; no path the paper ran does
 
 
 def load_ext(fmad=True, millard=False, body=None, adj5=None, rowcf=None, kpost9=None):
-    """millard: the Millard 2013 muscle law (-DD16_X14_MILLARD; a Millard case, tools/d16_x14adj/MILLARD14.md). body: a body's tag, the
-    extension for core/soft/gpu/generated/body_<tag>.cuh (tools/d16_bodies/gen_body.py), by default D16_BODY's. Unset, the 14x's Geyer build. The
-    tag hashes every header the build reads and the body's own (PORT_DESIGN.md 7.8), and body is in _EXT's key, so a re-exported header or
+    """millard: the Millard 2013 muscle law (-DD16_X14_MILLARD; a Millard case). body: a body's tag, the
+    extension for core/soft/gpu/generated/body_<tag>.cuh, by default D16_BODY's. Unset, the 14x's Geyer build. The
+    tag hashes every header the build reads and the body's own, and body is in _EXT's key, so a re-exported header or
     another body never reuses a cached extension."""
     body = body if body is not None else (BODY.TAG or None)
     adj5 = ADJ5 if adj5 is None else adj5
@@ -54,19 +54,21 @@ def load_ext(fmad=True, millard=False, body=None, adj5=None, rowcf=None, kpost9=
     key = (fmad, millard, body, adj5, rowcf) + ((True,) if kpost9 else ())   # (the default's key unchanged)
     if key in _EXT:
         return _EXT[key]
+    from diffneusim.engine import torch_req
+    torch_req.check()   # a torch whose headers need C++20 stops here with the install line, not in the compiler
     from torch.utils.cpp_extension import load
     flags = ["-O3", "-std=c++17", "-lineinfo", "-DNDEBUG"] + ([] if fmad else ["-fmad=false"]) + (["-DD16_X14_MILLARD"] if millard else [])
-    v = os.environ.get("X14_VARIANT", "mm")   # soft14.VARIANT's default: the floor-contact set
+    v = _OPT.get("X14_VARIANT", "mm")   # soft14.VARIANT's default: the floor-contact set
     assert v in ("mm", "e0"), f"X14_VARIANT={v!r}: mm or e0"
     SOFT = ROOT / "core" / "soft"
     extra = []
     if body is not None:
         h = SOFT / "gpu" / "generated" / f"body_{body}.cuh"
-        assert h.exists(), f"no body header {h}: tools/d16_bodies/gen_body.py"
+        assert h.exists(), f"no generated body header {h}"
         extra = [h]
         flags += [f"""'-DD16_BODY_HEADER="soft/gpu/generated/{h.name}"'"""]   # single quotes: torch's build runs the flags through a shell
         nv = int(re.search(r"#define D16_BODY_NV (\d+)", h.read_text()).group(1))
-        if nv > 64:   # B3d: a phase B body builds only with its macro (its x14 header's #error otherwise; d16_body.build_flags)
+        if nv > 64:   # a phase B body builds only with its macro (its x14 header's #error otherwise; d16_body.build_flags)
             flags += ["-DD16_NV_GT64"]
     elif v == "mm":
         flags += ["-DD16_X14_MMFLOOR"]
@@ -92,7 +94,7 @@ def init_model(e, case_dir, C=None):
     d = [int(x) for x in C["dims"]]
     assert (d[0], d[1], d[2], d[4]) == (s["nq"], s["nv"], s["nm"], s["nslot"]), f"the case's nq, nv, nm, nslot are not this extension's {s} ({case_dir})"
     assert int(e.law()) == int(KG.is_millard(C)), f"the extension's muscle law ({int(e.law())}) is not the case's ({case_dir})"
-    rig = np.asarray(C["rigid"])                      # feat/d16-rigid2: rigid = 2 needs the X14_RIGID2 build (else the device treats it as rigid = 1)
+    rig = np.asarray(C["rigid"])                      # rigid = 2 needs the X14_RIGID2 build (else the device treats it as rigid = 1)
     assert set(np.unique(rig).tolist()) <= {0, 1, 2}, np.unique(rig)
     assert not (rig == 2).any(), \
         "the case has rigid = 2 muscles: build the engine with X14_RIGID2=1 (else the device treats them as rigid = 1)"
@@ -120,7 +122,7 @@ class Engine14:
         assert case_dir is not None, "the muscle case directory"
         C = KG.load_case(case_dir)
         self.millard = KG.is_millard(C)   # the case's muscle law selects the build (one law per model)
-        # (2026-11-17; the review GO, ISSUE 2) a Millard case with at least one compliant muscle runs its reset rounds in float64
+        # a Millard case with at least one compliant muscle runs its reset rounds in float64
         # (equil_lce); an all-rigid case (M290R) has no fibre Newton and keeps the shipped float32 lines
         self.millard_f64_reset = bool(self.millard and not np.all(np.asarray(C["rigid"]) != 0))
         self.millard_polish = None   # the last f64 Millard reset's end states (l_prev, l_end, l_more, a, dt) for env14's logged counter
@@ -128,27 +130,27 @@ class Engine14:
         # the reset's Newton count: KFIB_RUN (ENGINE14_KFIB, else KFIB) unless set; env14's E0_ENV14_RESET32 sets KFIB, the policy's own reset
         self.equil_kfib = KFIB_RUN if equil_kfib is None else int(equil_kfib)
         assert self.equil_kfib >= 1, self.equil_kfib
-        # X14_EQUIL_SCHEDULE="rounds:dt,..." (the Geyer-root arm, the review 11-06): a Geyer case's reset runs these launches of the fibre solve
+        # X14_EQUIL_SCHEDULE="rounds:dt,..." (the Geyer-root arm): a Geyer case's reset runs these launches of the fibre solve
         # (the first from the seed, the rest in place) instead of `outer` rounds at DT, so it can reach the static root as Millard's does.
         # Unset: the Geyer reset is unchanged. A Millard case refuses it (its schedule is EQUIL_DT_MILLARD's).
         sch = ""
         self.equil_schedule = None
         assert self.equil_schedule is None or (not self.millard and all(r >= 1 and d > 0 for r, d in self.equil_schedule)), \
             f"X14_EQUIL_SCHEDULE={sch!r}: Geyer cases only, rounds >= 1, dt > 0"
-        # X14_MILLARD_EQUIL_SCHEDULE="rounds:dt,..." (2026-11-18; the review after EQROOT: the Geyer hard-start cell from a SETTLED start
-        # failed as Millard step 4 did, so the Millard body gets the Geyer walking reset's start as an option): a Millard case's reset runs
+        # X14_MILLARD_EQUIL_SCHEDULE="rounds:dt,..." (the Geyer hard start from a SETTLED start failed as the Millard one had, so the
+        # Millard body gets the Geyer walking reset's start as an option): a Millard case's reset runs
         # these launches of the fibre solve (the first from the seed, the rest in place) INSTEAD of EQUIL_DT_MILLARD / EQUIL_POLISH_MILLARD.
         # "8:0.002" = the Geyer walking reset (8 rounds at DT from the l_opt seed): unconverged BY DESIGN, not the static root. Unset: the
         # Millard reset is today's code, unchanged. A Geyer case refuses it (its key is X14_EQUIL_SCHEDULE). The f64 rounds of a float32
         # engine and env14's logged counter keep working (_equil_millard_scheduled).
-        msch = os.environ.get("X14_MILLARD_EQUIL_SCHEDULE", "")
+        msch = _OPT.get("X14_MILLARD_EQUIL_SCHEDULE", "")
         self.millard_schedule = [(int(r), float(d)) for r, d in (x.split(":") for x in msch.split(","))] if msch else None
         assert self.millard_schedule is None or (self.millard and all(r >= 1 and d > 0 for r, d in self.millard_schedule)), \
             f"X14_MILLARD_EQUIL_SCHEDULE={msch!r}: Millard cases only, rounds >= 1, dt > 0"
         # X14_MILLARD_RESET_F32=1, the imitation task's reset precision: the schedule's rounds run at the engine's precision, in place, as the
-        # paper's KIT imitation runs ran them (52380ef6a, cac6a2628). Unset, a float32 engine with compliant muscles runs them on float64 copies,
+        # paper's KIT imitation runs ran them. Unset, a float32 engine with compliant muscles runs them on float64 copies,
         # the predictive walking line's setting. Each line keeps its own numerics; neither is a fallback for the other.
-        r32 = os.environ.get("X14_MILLARD_RESET_F32", "0")
+        r32 = _OPT.get("X14_MILLARD_RESET_F32", "0")
         assert r32 in ("0", "1"), f"X14_MILLARD_RESET_F32={r32!r}: 0 or 1"
         self.millard_reset_f32 = r32 == "1"
         assert not self.millard_reset_f32 or self.millard_schedule is not None, \
@@ -180,7 +182,7 @@ class Engine14:
         return dict(qpos=o["oq"], qvel=o["ov"], warm=o["ow"], lce=o["olce"], a=o["oa"], stats=i["stats"], flags=i["flags"])
 
     def equil_lce(self, q, lce, a0, mask, outer=8, out=None):
-        """P1 (tools/e0speed/CAPTURE_PLAN.md): the reset's fibre equilibrium on this law. q [n, NQ] (the law chart), lce / a0
+        """the reset's fibre equilibrium on this law. q [n, NQ] (the law chart), lce / a0
         [n, NM], mask [n] (bool or uint8: the worlds to equilibrate; the others copy lce through) -> lce [n, NM] (into `out`,
         which may be lce itself). outer rounds of the stage's fibre solve (KFIB Newton steps each) at A = a0 with
         l_ce_prev <- l_ce, as mtu_gpu.equilibrate_fibers iterates the old engine's coupling call (its default 8 rounds). A Millard case's
@@ -200,11 +202,11 @@ class Engine14:
         if self.millard_schedule is not None:   # X14_MILLARD_EQUIL_SCHEDULE (an option, OFF by default): the branches below are not entered
             return self._equil_millard_scheduled(q, lce, a0, m, outer, out)
         if self.millard_f64_reset and lce.dtype == torch.float32:
-            # (2026-11-17; the review GO, ISSUE 2: the f32 reset miss) the same rounds on float64 copies through the same extension,
+            # (the f32 reset miss) the same rounds on float64 copies through the same extension,
             # rounded to float32 once at the end. The f32 fibre Newton's undamped step (muscle.h millard_fiber) threw short trunk fibres
-            # off the root at the reset's large dt (gate 6; g6where 11-17: M290C state 227 LTpL_L1_r, f32 0.799 against the f64 0.238
+            # off the root at the reset's large dt (M290C state 227, LTpL_L1_r: f32 0.799 against the f64 0.238
             # l_opt); the f64 rounds match the CPU f64 reference (0 pairs off on case and reset states). No clamp, no retry, no fallback.
-            # (23:4x, the review) the polish's LAST round runs as its own launch so the state before it is kept: env14's logged counter
+            # the polish's LAST round runs as its own launch so the state before it is kept: env14's logged counter
             # takes the tendon force at a round's end as the fibre side at that round's own velocity (millard_curves_torch). The same kernel
             # rounds in the same order as one launch of EQUIL_POLISH_MILLARD (gated bitwise); the log still names the schedule (4, 2.0).
             # Then ONE further f64 polish round from the result, for the counter only (the result is the schedule's end).
@@ -232,7 +234,7 @@ class Engine14:
         return (out - lce).abs()
 
     def _equil_millard_scheduled(self, q, lce, a0, m, outer, out):
-        """X14_MILLARD_EQUIL_SCHEDULE's reset (2026-11-18): the schedule's launches of the stage's fibre solve on a Millard case, the
+        """X14_MILLARD_EQUIL_SCHEDULE's reset: the schedule's launches of the stage's fibre solve on a Millard case, the
         first from the seed, the rest in place. On a float32 engine with compliant muscles they run on float64 copies through the same
         extension, rounded to float32 once, as the default Millard reset's rounds do; the schedule's LAST round runs as its own launch and
         one further round from the result is taken for env14's logged counter only (millard_polish, at the last launch's dt), as the
@@ -264,7 +266,7 @@ class Engine14:
     def _equil(self, b, rounds, dt):
         if len(self.equil_log) < max(2, len(self.equil_schedule or ())):
             self.equil_log.append((rounds, dt))
-        self.ext.equil_lce(b, self.equil_kfib, rounds, dt)   # KFIB_RUN by default (main's ENGINE14_KFIB convention)
+        self.ext.equil_lce(b, self.equil_kfib, rounds, dt)   # KFIB_RUN by default (the ENGINE14_KFIB convention)
 
     def zero_flags(self):
         self.i["flags"].zero_()
@@ -272,14 +274,14 @@ class Engine14:
     def adjoint(self, rec_h, a0, u, wq, wv):
         """One control step's backward (the adj14_control_step): the step's records rec_h [nsub, n, words], its inputs a0 / u
         [n, NM], the cotangents of (q_{t+1}, v_{t+1}) in the tangent chart [n, NV] -> (qbar, vbar) [n, NV] of (q_t, v_t), flags [n].
-        Rigid until the step 4 (the muscle_adj)."""
+        Rigid only (the muscle_adj is adjoint_mus_raw's)."""
         qbar, vbar = torch.empty_like(wq), torch.empty_like(wv)
         flags = torch.zeros(wq.shape[0], dtype=torch.int32, device=wq.device)
         self.ext.adjoint([rec_h, a0, u, wq, wv, qbar, vbar, flags])
         return qbar, vbar, flags
 
     def adjoint_mus_raw(self, rec_h, a0, u, lce1, q, q1, gq1, gv1, glce1, ga1):
-        """The composed backward (the step 4: the rigid adjoint and the muscle_adj per substep) in raw coordinates: the step's
+        """The composed backward (the rigid adjoint and the muscle_adj per substep) in raw coordinates: the step's
         records, a0 / u / lce1 (its a, u and output lce), q / q1, the loss's cotangents (zeros where it has none) ->
         (gq, vbar, lcebar, actbar, ubar, flags [nsub, n]). The scratch is allocated once per n."""
         n = q.shape[0]
@@ -301,10 +303,10 @@ class Engine14:
         return gq, vbar, flags
 
 
-# ---- the 14x tape (2026-11-03; docs-dev/engine-model/20261102_d16_engine_redesign/TAPE_POLICY_38.md, the decision 2) ----
+# ---- the 14x tape ----
 TAPE_FIELDS = ("words", "hdr", "flags", "min_nu", "clamp", "zone", "con", "qpos", "qvel", "qacc", "qadv", "LH", "LQ", "pose", "mus",
                "n_clamp", "n_zone", "n_con", "ctl_words", "ctl_u")
-TAPE_BUDGET_BYTES = 16e9   # the policy's default budget for the tape on a 24 GB card (decimal GB, as the memo's sizes)
+TAPE_BUDGET_BYTES = 16e9   # the default budget for the tape on a 24 GB card (decimal GB)
 
 
 def tape_layout(npose=BODY.NPOSE, nmus=BODY.NM, nq=BODY.NQ, nv=BODY.NV, maxcon=64, maxrows=255, npair=BODY.NPR):
@@ -316,9 +318,8 @@ def tape_layout(npose=BODY.NPOSE, nmus=BODY.NM, nq=BODY.NQ, nv=BODY.NV, maxcon=6
     soft14.build()
     lib = ctypes.CDLL(str(soft14.LIB))
     out = np.zeros(len(TAPE_FIELDS), np.int32)
-    if BODY.PHASE_B:   # B3c item 4: a phase B record's layout names the limit count and the split words (tape.h; soft14_capi's s14_tape_layout_b)
-        assert "-DD16_NV_GT64" in soft14.EXTRA, "a phase B body's CPU library is the D16_NV_GT64 variant: SOFT14_EXTRA=-DD16_NV_GT64"
-        # (3a) was: sys.path.insert(0, str(ROOT / "tools" / "d16_bodies"))
+    if BODY.PHASE_B:   # a phase B record's layout names the limit count and the split words (tape.h; soft14_capi's s14_tape_layout_b)
+        assert "-DD16_NV_GT64" in soft14.EXTRA, "a phase B body's CPU library is the D16_NV_GT64 variant (soft14 adds it from the body build)"
         from diffneusim.engine import gen_split
         _, _, wmap = gen_split.split_header(BODY.LAW)
         wm = np.ascontiguousarray(wmap, np.int32)
@@ -342,7 +343,7 @@ def tape_budget_bytes():
 
 
 def tape_plan(n_worlds, horizon, nsub=5, npose=BODY.NPOSE, nmus=BODY.NM, word_bytes=4, budget_bytes=None):
-    """TAPE_POLICY's rule for the 14x: full records (every substep's record kept for the whole horizon) while
+    """The tape policy's rule for the 14x: full records (every substep's record kept for the whole horizon) while
     n x H x nsub x words x word_bytes fits the budget (budget_bytes, else tape_budget_bytes()); above it the policy's option (a),
     checkpoints and a re-forward per control step, which is not built: refused (fail fast) rather than run without a tape. (No
     control record: the autograd Function keeps each step's a_0 and u, which the adjoint reads.)"""

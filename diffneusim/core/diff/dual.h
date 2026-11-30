@@ -1,11 +1,11 @@
 #pragma once
 // Forward-mode AD dual number: value + N partials. Correctness-first oracle for
-// the contact adjoint (codex discuss_20260621_1328): differentiate the templated
+// the contact adjoint: differentiate the templated
 // engine by instantiating S = Dual<double,N>; J^T seed gives the VJP. Also an
 // independent cross-check for the reverse-mode adjoints (vs central-FD).
 // NOTE: production train path stays reverse-mode VJP (Dual register pressure
 // ~x(N+1); fine for tiny nv, prohibitive at torso_leg scale) -- now REALIZED for
-// the contact WRENCH VJP in core/diff/contact_vjp_reverse.h (REG 255->119); this Dual = f64
+// the contact WRENCH VJP of the previous DiffNeuSim engine (REG 255->119); this Dual = f64
 // oracle + A/B (the q-only contact-point helpers stay production for the IMEX/stick path).
 // Branch comparisons dispatch on the VALUE (valid where the function is smooth).
 //
@@ -90,9 +90,9 @@ template <class S, int N> DN_HOST_DEVICE bool operator<=(Dual<S, N> a, S b) { re
 // Dual-of-Dual Hvp oracle); a qualified so3::js_* would bypass ADL and break nesting.
 using so3::js_sqrt; using so3::js_exp; using so3::js_log;
 using so3::js_sin; using so3::js_cos; using so3::js_atan2; using so3::js_acos;
-// sqrt's slope 0.5 / sqrt(x) is infinite at x = 0, so a tangent through it there was 0 x inf = NaN (tools/d16_bodies/RESULTS.md, B3e's finding: so3::exp_map's
+// sqrt's slope 0.5 / sqrt(x) is infinite at x = 0, so a tangent through it there was 0 x inf = NaN (so3::exp_map's
 // theta = sqrt(phi . phi) at a hinge exactly at 0). At exactly 0 the slope is taken as 0, a valid subgradient of the norm there, which makes exp_map's tangent its exact
-// limit at 0. Every x > 0 is unchanged; only the derivative channel at exactly 0 changes (the review GO 11-08, fix/js-sqrt-dual).
+// limit at 0. Every x > 0 is unchanged; only the derivative channel at exactly 0 changes.
 template <class S, int N> DN_HOST_DEVICE Dual<S, N> js_sqrt(Dual<S, N> a) {
   S s = js_sqrt(a.v); S c = s > S(0) ? S(0.5) / s : S(0); Dual<S, N> r; r.v = s;
   for (int i = 0; i < N; ++i) r.d[i] = a.d[i] * c; return r;

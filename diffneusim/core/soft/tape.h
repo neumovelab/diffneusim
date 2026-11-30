@@ -1,8 +1,8 @@
 #pragma once
-// The record layout follows NablaEngine's tape.py (https://github.com/OamIcs/NablaEngine at 70d0c8c), Copyright 2026 The
+// The record layout follows NablaEngine's tape.py (https://github.com/sailab-ai/NablaEngine at 70d0c8c), Copyright 2026 The
 // NablaEngine Authors, Apache License, Version 2.0; the code here is this project's own. See core/soft/NOTICE.md.
-// D16 L4 (2026-11-02): the tape record, one per world and substep, that engine B's adjoint megakernel reads. The
-// layout is NablaEngine's (src/nablaengine/g1_engine/tape.py at 70d0c8c), as agreed with B (tools/d16_adj/README.md: hdr,
+// D16 L4: the tape record, one per world and substep, that engine B's adjoint megakernel reads. The
+// layout is NablaEngine's (src/nablaengine/g1_engine/tape.py at 70d0c8c: hdr,
 // flags, min_nu, clamp, zone bits, contact table, q, v, a*, a_adv, L_H, L_Q), sized from our model and capacities. For the G1
 // (nq 36, nv 35, 64 contacts, 192 rows) it is NablaEngine's table word for word: L_H at 192, L_Q at 832, 1472 words.
 //
@@ -27,13 +27,13 @@
 //   L_Q      nv(nv+1)/2  chol(M + h kd on the unclamped actuated dofs), packed TRI(i, j); absent (LQ -1) for a body without
 //                      implicitfast (the 14x: Euler, no actuator kd; tape_layout's lq false). The G1's record is unchanged.
 //   (pad to 32)
-//   POSE     7 npose   optional (npose > 0; engine B's proposal, the layout 2026-11-02): the bodies' frames at the substep's
+//   POSE     7 npose   optional (npose > 0): the bodies' frames at the substep's
 //                      input q, as L1 computed them and L2 used them: xpos [npose][3], then xquat [npose][4] (kernel P's hand
 //                      order, so its pose writes can target this slot). xmat is not stored: forward and adjoint derive it from
 //                      xquat with the same rounded helper. Present iff the flags carry kTapePose; npose 0 is NablaEngine's
-//                      record word for word. Kept only if B's pre-registered A/B (recompute against read) shows read faster.
+//                      record word for word. Kept only if an A/B (recompute against read) shows read faster.
 //   (pad to 32)
-//   MUS      nmus      optional (nmus > 0; the muscle stage, 2026-11-02): lce_prev [nmus], each muscle's fibre length at the
+//   MUS      nmus      optional (nmus > 0; the muscle stage): lce_prev [nmus], each muscle's fibre length at the
 //                      substep's input. Present iff the flags carry kTapeMus; nmus 0 leaves the record as above.
 //   (pad to 32)
 // The muscles' per-control-step values (the activation a_0 at the step's start and the excitation u, [nmus] each) are not in
@@ -75,8 +75,8 @@ struct TapeLayout {
 
 DN_HOST_DEVICE constexpr int tape_ceil(int a, int b) { return (a + b - 1) / b; }
 
-#if defined(D16_NV_GT64)   // a body whose limit mask needs more words than its dofs (PHASE_B.md section 6.1): the clamp words hold that mask on the 14x family's path.
-// B3c: the factor blocks (L_H, L_Q) are the split storage's mwords words (::d16::split::WORDS), as the solve keeps them. Required: left at
+#if defined(D16_NV_GT64)   // a body whose limit mask needs more words than its dofs: the clamp words hold that mask on the 14x family's path.
+// the factor blocks (L_H, L_Q) are the split storage's mwords words (::d16::split::WORDS), as the solve keeps them. Required: left at
 // -1, ntri is -1 and tape_layout_ok false, so a reader that forgets them fails where the layout is checked
 DN_HOST_DEVICE constexpr TapeLayout tape_layout(int nq, int nv, int maxcon, int maxrows, int npose = 0, int nmus = 0,
                                                       bool lq = true, int nlim = 0, int mwords = -1) {
@@ -90,7 +90,7 @@ DN_HOST_DEVICE constexpr TapeLayout tape_layout(int nq, int nv, int maxcon, int 
 #else
   t.nq = nq; t.nv = nv; t.ntri = nv * (nv + 1) / 2; t.maxcon = maxcon; t.maxrows = maxrows;
 #endif
-  // at least 2 clamp words (tools/d16_bodies/PORT_DESIGN.md section 5): the limit mask lives there, and l3.cuh and adj14.cuh read two of
+  // at least 2 clamp words: the limit mask lives there, and l3.cuh and adj14.cuh read two of
   // them, so at NV <= 32 a second word would land on the zone block. NV 33..64 keeps ceil(nv / 32) = 2.
   t.n_clamp = nv <= 64 ? 2 : tape_ceil(nv, 32); t.n_zone = tape_ceil(maxrows, 32); t.n_con = tape_ceil(maxcon, 2);
 #if defined(D16_NV_GT64)
@@ -128,7 +128,7 @@ DN_HOST_DEVICE constexpr TapeLayout tape_layout(int nq, int nv, int maxcon, int 
 
 // the field widths the packing assumes (pair 9 bits, slot 7, the u8 counts, clamp <= 2 words)
 DN_HOST_DEVICE constexpr bool tape_layout_ok(const TapeLayout& t, int npair) {
-#if defined(D16_NV_GT64)   // B3c: the dofs are u8 fields nowhere in the record past the clamp mask's words; the factors' split words given
+#if defined(D16_NV_GT64)   // the dofs are u8 fields nowhere in the record past the clamp mask's words; the factors' split words given
   return t.nv <= 255 && t.ntri > 0 && npair <= 512 && t.maxcon <= 255 && t.maxrows <= 255;
 #else
   return t.nv <= 64 && npair <= 512 && t.maxcon <= 255 && t.maxrows <= 255;
@@ -148,7 +148,7 @@ template <class S> struct TapeIn {
   const S* L_H = nullptr; const S* L_Q = nullptr;   // lower triangles: ld 0 packed TRI(i, j); else full storage, row stride ld
   int ld_H = 0, ld_Q = 0;
   const S* xpos = nullptr; const S* xquat = nullptr;   // the POSE block's source: [npose][3], [npose][4] (layout npose > 0)
-  // optional sources in the forms k_post holds them (the request, 2026-11-02; used when not null, instead of the arrays
+  // optional sources in the forms k_post holds them (used when not null, instead of the arrays
   // above): the clamp and zone bit words ([n_clamp], [ceil(nefc / 32)]; zone bits past nefc are masked here), and the hand's
   // conmeta words (hand.h; words of the record's scalar, read bitwise; bits 0-11 = pair | slot << 9 are the tape's entry)
   const uint32_t* clamp_bits = nullptr;
@@ -277,7 +277,7 @@ DN_HOST_DEVICE inline void tape_pack_range(T* rec, const TapeLayout& t, const Ta
     const bool H = t.LQ < 0 || w < t.LQ;   // no L_Q: every factor word past L_H is padding (k >= ntri)
     const int k = w - (H ? t.LH : t.LQ);
     if (k >= t.ntri) { tape_put_u(rec, w, 0u); continue; }
-#if defined(D16_NV_GT64)   // B3c: a factor block holds the split storage's words in their own order; a dense writer (ld > 0) has no place in it
+#if defined(D16_NV_GT64)   // a factor block holds the split storage's words in their own order; a dense writer (ld > 0) has no place in it
     const S* L = H ? in.L_H : in.L_Q;
     assert((H ? in.ld_H : in.ld_Q) == 0 && "phase B: the tape's factors are the split words (ld 0)");
     tape_st(rec + w, static_cast<T>(L[k]));

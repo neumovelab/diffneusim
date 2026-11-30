@@ -1,10 +1,10 @@
 #pragma once
-// D16 14x adjoint, one substep's reverse (engine C, 2026-11-03; tools/d16_x14adj/PLAN.md "What is reversed, per substep"):
+// D16 14x adjoint, one substep's reverse:
 // Euler with explicit damping (MuscleMimic's integrator): v' = v + h a*, q' = integrate(q, v', h) (the root's translation and every
 // hinge q' = q + h v'; the root's rotation and each ball's by mju_quatIntegrate, quat' = quat (x) Exp(h w'), body frame), with a*
 // at the soft law's optimality condition R(q, v, tau; a*) = M a* + bias - passive - tau + sum_QUADRATIC J' D (J a* - aref) = 0.
 // Given the cotangents of (q' in its tangent chart, v', a* as an output), returns those of (q in its tangent chart, v, tau):
-//   1. positions: the rotations' q_bar <- Exp(phi) q'_bar and v'_bar += h Jr(phi)' q'_bar (d5's root step at each of the three
+//   1. positions: the rotations' q_bar <- Exp(phi) q'_bar and v'_bar += h Jr(phi)' q'_bar (the G1 shell's root step at each of the three
 //      quaternion charts), the rest v'_bar += h q'_bar;
 //   2. velocities: v_bar = v'_bar, a*_bar = h v'_bar (+ the a* output's own cotangent);
 //   3. the IFT: lam = H^-1 a*_bar with H = L_H L_H' (the record's factor at a*'s zones);
@@ -100,7 +100,7 @@ DN_HOST_DEVICE inline void shell14_theta(Shell14<T>& s, const T* V, const T* q, 
   X14_MARK(prof, 3);
   tree14_up(s.t, V, qb, vb, lane, prof);
   X14_MARK(prof, 4);
-  // passive14_vjp across lanes (lever 3): the damping per dof, then the springs and the ball_roms on one lane each (disjoint
+  // passive14_vjp across lanes: the damping per dof, then the springs and the ball_roms on one lane each (disjoint
   // dofs); per element the same operations in the same order as passive14_vjp's serial loops
   X14_FOR(d, NV) vb[d] = vb[d] - V[MD::O_DAMP + d] * s.lam[d];
   X14_SYNC();

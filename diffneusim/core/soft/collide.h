@@ -2,9 +2,9 @@
 // Portions of this file are translated from MuJoCo 3.16.0 (https://github.com/google-deepmind/mujoco), Copyright 2021
 // DeepMind Technologies Limited, licensed under the Apache License, Version 2.0. Changed by this project: transcribed to
 // templated C++ (double, Dual, float), restructured for the G1 soft law and the GPU path. See core/soft/NOTICE.md.
-// D16 C1 (2026-11-02): MuJoCo 3.16.0's primitive colliders for the G1's geoms (plane, sphere, capsule) and
-// mju_makeFrame, transcribed from engine_collision_primitive.c and engine_util_spatial.c at tag 3.16.0
-// (docs-dev/engine-model/20261102_d16_engine_redesign/LAW_SPEC_MUJOCO316.md, "Primitive colliders"). Templated on the
+// D16 C1: MuJoCo 3.16.0's primitive colliders for the G1's geoms (plane, sphere, capsule) and
+// mju_makeFrame, transcribed from engine_collision_primitive.c and engine_util_spatial.c at tag 3.16.0.
+// Templated on the
 // scalar S (double, or js::diff::Dual for C2's IFT JVP: the branches and clips dispatch on the value, as MuJoCo's).
 // Conventions (MuJoCo's): dist < 0 is penetration; the normal points from geom 1 to geom 2; pos is the midpoint between the
 // two surfaces along the normal; a geom's rotation is row-major R (world = R local), its local z axis (R[2], R[5], R[8]).
@@ -158,7 +158,7 @@ template <class S> DN_HOST_DEVICE void make_frame(V3<S> normal, V3<S> tangent, V
 // geom_size (radius, half length). Returns the number of PreContacts written (at most 2). The G1 law's colliders read a
 // geom's rotation only through its local z axis (the plane's normal, the capsule's axis, the coincident-centre fallback), so
 // they take (position, z axis); a collider that needs the whole rotation (a box) changes this signature, and with it L2's
-// shared geom poses (core/soft/gpu/l2v2.cuh keeps the z axis only: the k_pre residency step, 2026-11-02).
+// shared geom poses (core/soft/gpu/l2v2.cuh keeps the z axis only: the k_pre residency step).
 // the geom-type pairs collide() handles; the GPU table builders require it of every pair on the host (no device assert)
 DN_HOST_DEVICE constexpr bool collide_handles(int t1, int t2) {
   return (t1 == 0 && (t2 == 2 || t2 == 3)) || (t1 == 2 && (t2 == 2 || t2 == 3)) || (t1 == 3 && t2 == 3);

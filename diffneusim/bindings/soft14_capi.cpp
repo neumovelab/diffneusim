@@ -1,6 +1,6 @@
-// D16 14x (2026-11-02): the C ABI of the 14x soft law's CPU f64 reference (core/soft/x14/law14.h), for the parity
-// tools (tools/d16_14x/x14_parity.py), the composed gate (soft_substep: one substep with an external generalized force) and the
-// GPU gates. The model comes from the law JSON as flat arrays (tools/d16_14x/soft14.py documents each layout).
+// D16 14x: the C ABI of the 14x soft law's CPU f64 reference (core/soft/x14/law14.h), for the parity
+// tools, the composed gate (soft_substep: one substep with an external generalized force) and the
+// GPU gates. The model comes from the law JSON as flat arrays.
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -138,7 +138,7 @@ int s14_rows(void* h, const double* qpos, const double* qvel, double foot_fricti
   return rows.n;
 }
 
-// the entry point (X14_COMPOSED_PREREG.md, agreed 2026-11-02 22:2x): one substep from (qpos, qvel, warm) with the external
+// the entry point: one substep from (qpos, qvel, warm) with the external
 // generalized force tau_ext [nv] added to qfrc_smooth as k_pre adds it; outputs to qpos1 / qvel1 / warm1 (inputs untouched);
 // stats [6] = ncon, nefc, nlim, niter, warm_used, ran_out. foot_friction < 0: the exported values.
 void soft_substep(void* h, const double* qpos, const double* qvel, const double* warm, const double* tau_ext, double foot_friction,
@@ -155,7 +155,7 @@ void soft_substep(void* h, const double* qpos, const double* qvel, const double*
 
 namespace {
 void need(bool ok, const char* what) { if (!ok) throw std::runtime_error(what); }
-#if defined(D16_NV_GT64)   // a phase B body (tools/d16_bodies/PHASE_B.md): the hand's M block is kernel P's split storage, its map given once by s14_set_split
+#if defined(D16_NV_GT64)   // a phase B body: the hand's M block is kernel P's split storage, its map given once by s14_set_split
 static std::vector<int> g_split_word;   // per dense packed entry its split word, -1 off the storage (gen_split.py's gSplitWord)
 static int g_split_words = -1;
 static js::soft::HandLayout hand14_layout(int nv, int nc, int nr, int kdof) {
@@ -171,7 +171,7 @@ extern "C" {
 //   support: dof d is in a contact's support iff its driven joints on b2's chain differ from those on b1's (a coupled master
 //     can drive a joint on the shared path and another on one branch only; the G1's dof-mask rule would drop it). The shared
 //     joints' terms are computed identically on both sides and cancel exactly.
-//   limit rows in unit form (KPRE14_PREREG.md): a row J = +-c e_m is written as J' = sign(J) e_m with D' = c^2 D and
+//   limit rows in unit form: a row J = +-c e_m is written as J' = sign(J) e_m with D' = c^2 D and
 //     aref' = aref / |c| (the same cost, active test and force J' f'), so the hand's limit row stays a signed unit row.
 // rec64 / rec32 [words] (either may be null). Over a capacity the counts carry overflow 1 and the tables stop there.
 void s14_hand(void* h, const double* qpos, const double* qvel, const double* tau_ext, double foot_friction, int nc, int nr, int kdof,
@@ -337,7 +337,7 @@ int s14_hand_words(int nv, int nc, int nr, int kdof) { return js::soft::hand_lay
 #endif
 }  // extern "C"
 
-// ---- D16 14x C2 (2026-11-03): the substep's JVP and VJP for the adjoint gates (core/soft/x14/jvp14.h) ----
+// ---- D16 14x: the substep's JVP and VJP for the adjoint gates (core/soft/x14/jvp14.h) ----
 // Tangent coordinates [nv]: the free root (world translation 3, body-frame rotation 3), each ball (body-frame rotation 3,
 // quat <- quat (x) exp(delta / 2)), each independent hinge or coupling master; v and tau_ext in qvel's coordinates. The warm
 // start has no tangent. The exported friction (law14's foot_friction -1). Outputs' values are soft_substep's, bitwise.
@@ -412,10 +412,10 @@ void s14_substep_vjp(void* h, const double* q, const double* v, const double* wa
 }  // extern "C"
 
 extern "C" {
-// The 14x tape record (core/soft/tape.h, the layout for the adjoint, 2026-11-03): tape_layout(nq, nv, maxcon, maxrows, npose,
+// The 14x tape record (core/soft/tape.h, the layout for the adjoint): tape_layout(nq, nv, maxcon, maxrows, npose,
 // nmus, lq false) (Euler: no L_Q). out [20] = words, hdr, flags, min_nu, clamp, zone, con, qpos, qvel, qacc, qadv, LH, LQ, pose,
 // mus, n_clamp, n_zone, n_con, ctl words (tape_ctl_layout(nmus)), ctl u offset. npair: the law's NPR.
-#if defined(D16_NV_GT64)   // B3c: a phase B record needs the limit count and the split words (tape.h): s14_tape_layout_b, after s14_set_split
+#if defined(D16_NV_GT64)   // a phase B record needs the limit count and the split words (tape.h): s14_tape_layout_b, after s14_set_split
 static void tape_layout_out(const js::soft::TapeLayout& t, int npair, int nmus, int* out) {
   need(js::soft::tape_layout_ok(t, npair), "s14_tape_layout: the packing's field widths");
   const js::soft::TapeCtlLayout c = js::soft::tape_ctl_layout(nmus);

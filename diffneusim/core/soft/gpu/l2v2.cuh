@@ -2,7 +2,7 @@
 // Portions of this file are translated from MuJoCo 3.16.0 (https://github.com/google-deepmind/mujoco), Copyright 2021
 // DeepMind Technologies Limited, licensed under the Apache License, Version 2.0. Changed by this project: transcribed to
 // templated C++ (double, Dual, float), restructured for the G1 soft law and the GPU path. See core/soft/NOTICE.md.
-// D16 L2 v2 (2026-11-02): the soft law's collision and constraint rows on the GPU, the second half of k_pre
+// D16 L2 v2: the soft law's collision and constraint rows on the GPU, the second half of k_pre
 // (NablaEngine's split: k_pre = P + L2 -> hand -> k_post = N). It reads L1's state (p_world's SharedP, or for the standalone
 // gate the same fields from global memory: body frames xpos / xquat, each dof's world axis; a dof's anchor is its body's xpos)
 // and writes the hand's contact and row blocks (core/soft/hand.h), plus the world's nefc to a dense array (k_post's row-count
@@ -13,7 +13,7 @@
 // lane = support slot (16 per contact: the contact-frame Jacobian on the support dofs, J2 - J1 = +lin on b2's chain, -lin on
 // b1's, the shared ancestors left out since their terms cancel exactly), the row scalars on the first lanes of each half.
 // Shared memory: L2Geo is dead once the hand is written (in k_pre a union with p_world's scratch), L2Keep is the contact table.
-// v2.1 (2026-11-02, after k_pre's first timing: L2 60k of 185k lane-0 cycles per world, contact rows 34k, broadphase 14k):
+// v2.1 (after k_pre's first timing: L2 60k of 185k lane-0 cycles per world, contact rows 34k, broadphase 14k):
 // every model parameter comes from host-built tables in T (L2Tab), so the f32 path runs no FP64 instruction (the law's
 // headers take a parameter type P); the broadphase reads one 8-byte record per pair and prefetches the next pass; a contact
 // row reads its pair's precomputed K, B, impedance parameters, tran and support masks in one dependent step.
@@ -54,7 +54,7 @@ template <class T> struct L2In { const T* xpos; const T* xquat; const T* dofax; 
 // a geom's world position and local z axis: all the G1 law's colliders read of its pose (collide.h)
 template <class T> struct GeomAx { V3<T> p, z; };
 
-// Shared memory per world, sized for 16 worlds per SM with k_pre (the residency step, 2026-11-02: 7,456 -> 5,184 B): the z axis
+// Shared memory per world, sized for 16 worlds per SM with k_pre (the residency step: 7,456 -> 5,184 B): the z axis
 // instead of the whole rotation, the broadphase's candidates as one bit per pair, the contact's table in the hand's own conmeta
 // word, the friction recomputed where it is used (section 7), not kept per contact.
 template <class T, int NG, int NP, int NC> struct L2Geo {   // dead once the hand is written

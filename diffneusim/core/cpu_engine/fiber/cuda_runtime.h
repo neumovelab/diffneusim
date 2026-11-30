@@ -1,13 +1,13 @@
 #pragma once
-// The CPU engine's host shim for the D16 device headers (ENGINE_UNIFY_PLAN.md section 2.3 (a), phase 2's prototype; C, 2026-11-09).
-// It is tools/d16_bodies/cpu_cuda/cuda_runtime.h with the same API and the same collective semantics (every warp intrinsic is an exchange
+// The CPU engine's host shim for the D16 device headers.
+// It is the CPU stand-in's cuda_runtime.h (cpu_cuda) with the same API and the same collective semantics (every warp intrinsic is an exchange
 // of all 32 lanes, its result read from the snapshot taken when the 32nd lane posts), but the 32 lanes are user-level fibers on ONE OS
 // thread instead of 32 OS threads: a lane runs until its next collective, posts, and switches to the next lane (a hand-written context
 // switch: callee-saved registers and the stack pointer), so a collective costs 32 switches, not 32 condition-variable wakes.
 // Also, unlike cpu_cuda: __shared__ is `static` (a kernel's in-body shared arrays, as k_mus.cuh declares them, are one copy for the 32 lanes
 // of the world being run; thread_local under CPU_ENGINE_THREADS), and __syncthreads is the 32-lane barrier (every D16 kernel runs one world per 32-thread block;
 // run_warp asserts blockDim 32).
-// Put this directory first on the include path (-I tools/d16_unify/cpu_engine/fiber). Never on a device build's path.
+// Put this directory first on the include path (-I core/cpu_engine/fiber). Never on a device build's path.
 // Platforms: arm64 (Apple and Linux, AAPCS64) and x86-64 (System V). The x86-64 switch is not yet run (no x86 host in this prototype).
 #include <cassert>
 #include <cmath>

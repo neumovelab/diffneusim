@@ -1,39 +1,36 @@
 """Interactive cross-platform viewer for `.dnmodel` / `.dnrec` (Blender + MuJoCo-viewer style).
 
     python -m diffneusim.viz.viewer <path.dnmodel|.dnrec>      # pops a live native window
-    python -m diffneusim.viz.viewer <model.dnmodel> --ref       # play the model's imitation REFERENCE motion
-    python -m diffneusim.viz.viewer <model.dnmodel> --sim        # live physics (real engine; needs CUDA)
+    python -m diffneusim.viz.viewer <model.dnmodel> --ref Q.npz # play a reference motion (T, nq) on the model
+    python -m diffneusim.viz.viewer <model.dnmodel> --sim        # live physics (the shipped CPU engine; a C++ compiler once)
     python -m diffneusim.viz.viewer <model.dnmodel> --sim --hang # ... with the model HUNG in the air (cannot fall)
     python -m diffneusim.viz.viewer <path> --shot out.png       # headless: render one frame to PNG and exit
                         [--muscles off] [--geom-groups 0,7] [--camera yaw,pitch,dist] [--dist-scale S]
 
 A `.dnmodel` shows a default STATIC pose (auto-loaded from a sibling `*_qk.txt`, else an
-identity-quaternion zero pose). A `.dnrec` animates its trajectory in a loop. `--ref` plays the
-imitation reference clip the model trains against (bare = the per-model default, or `--ref PATH`)
-on the model's own bones/muscles, with the normal playback controls. Drag & drop ANY
+identity-quaternion zero pose). A `.dnrec` animates its trajectory in a loop. `--ref PATH` plays a
+reference motion (an .npz of q) on the model's own bones/muscles, with the normal playback controls. Drag & drop ANY
 `.dnmodel`/`.dnrec` onto the window to (re)load it.
 
-Everything draws through the SINGLE shared render path -- `tools/viz/dnrec_io.py`
+Everything draws through the SINGLE shared render path -- `diffneusim/viz/dnrec_io.py`
 (`fk_poses` + `render_bodies_from_visual_geoms` + `write_dnrec`) produces a `.dnrec` clip and
-`tools/viz/renderer.py` (`make_scene` / `resolve_camera` / the `render.Scene`) draws it, so the
+`diffneusim/viz/renderer.py` (`make_scene` / `resolve_camera` / the `render.Scene`) draws it, so the
 window matches the mp4 renderer's look (camera framing, lighting, ground grid, geom colors) exactly.
 This module adds only the interactive shell (window, Blender-style navigation, axis gizmo, HUD,
 drag&drop, playback) -- it never forks the renderer. Torch-free: numpy + moderngl(-window) only.
 
-Live simulation (Phase 2, .dnmodel only): press M to step the model live through the REAL production
-engine (`diffneusim.load(path).step()/.activate()` — single-env, forward-only, wall-clock-paced). This is
-CUDA-only; on a machine with no NVIDIA GPU it prints "live-sim needs CUDA" and stays a viewer. Press O
+Live simulation (.dnmodel only): press M to step a shipped muscle body live on the shipped CPU engine
+(diffneusim/engine/live14.py: the GPU engine's kernels through the fibre shim; single-env, forward-only,
+wall-clock-paced). It needs a C++ compiler once, to build the engine library; without one it stays a viewer. Press O
 for a physics-options panel (dt / muscle excitation / speed are live-editable and feed the same engine;
-gravity / contact / precision are model-file facts — change them by editing the .dnmodel and re-dropping).
+gravity / contact / precision are model-file facts: change them by editing the .dnmodel and re-dropping).
 
 BAKE (.dnmodel only): live physics is slow on a heavy model, so press N (or click "Bake") to PRE-COMPUTE
 a fixed number of frames once through the real engine, assemble them into an in-memory `.dnrec`, and then
-replay/scrub that instantly — you pay the physics cost a single time and get smooth playback. "frames"
+replay/scrub that instantly: you pay the physics cost a single time and get smooth playback. "frames"
 and "steps/frame" are editable numbers (click the value to TYPE, or use the −/+ steppers); the bake runs
 non-blocking with a progress bar and starts from the model's initial pose with the current dt/excitation.
-Runs on CUDA (production `diffneusim.load()`) OR, with no GPU (Mac), the engine's forward-only CPU ext
-(`diffneusim.ext`, same core physics) for fullbody / myoLeg26 / myoLeg22 / ant — build it once with
-`cmake --build bindings/build_cpu --target _diffneusim_rl`.
+Runs on the same CPU engine as the live simulation.
 
 Controls
   A control panel (top-left) shows EVERY control with its current state; CLICK any row to toggle/run it.
@@ -76,6 +73,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import os
+from diffneusim.options import OPTIONS as _OPT
 import pathlib
 import re
 import subprocess
@@ -85,14 +83,7 @@ import time
 
 import numpy as np
 
-from diffneusim._paths import ROOT as ROOT  # (3a) the repo root
-# The shared render modules import each other by bare name (`from dnrec import DnRec`), so both
-# tools/ and tools/viz/ must be on sys.path -- exactly what tools/render_fullbody.py does.
-# (3a) was: sys.path.insert(0, str(ROOT / "tools"))
-# (3a) was: sys.path.insert(0, str(ROOT / "tools" / "viz"))
-# The engine package of THIS checkout, ahead of the venv's editable install: a worktree that shares the main
-# checkout's venv would otherwise live-sim on the main checkout's `diffneusim` (its CPU dispatch and ext).
-# (3a) was: sys.path.insert(0, str(ROOT / "python"))
+from diffneusim._paths import ROOT as ROOT  # the package directory
 
 
 def discover_models():
@@ -292,7 +283,7 @@ def _base_dof_spec(jm):
     lists, or None for a world-fixed model with no base to hold. Pure (no viewer state, so testable).
 
       * the first `free` joint: 3 translation q + the 4 quaternion q. Its 6 velocity dofs are
-        `[omega(3), v(3)]` -- ANGULAR FIRST, body frame (core/dyn/articulated.h).
+        `[omega(3), v(3)]` -- ANGULAR FIRST, body frame (the previous DiffNeuSim engine's convention).
       * else the LEADING `slide`/`prismatic` dofs plus the ONE rotation dof that follows them, which is
         how a planar model carries its base (myoleg22_2d's pelvis_tx/pelvis_ty bodies, H0918's
         pelvis slide/slide/revolute stack).
@@ -429,7 +420,7 @@ def _load_q(path):
     path = pathlib.Path(path)
     dt = None
     if path.suffix == ".npz":
-        d = load_record(path)                              # canonical reader (.npz or v2 .dnrec); dnrec-format.md P4
+        d = load_record(path)                              # canonical reader (.npz or v2 .dnrec)
         q = np.asarray(d["q"], dtype=np.float64)
         dt = float(d["dt"]) if "dt" in d else None
     elif path.suffix == ".npy":
@@ -440,38 +431,6 @@ def _load_q(path):
         q = q[None, :]
     assert q.ndim == 2, q.shape
     return q, dt
-
-
-# The imitation REFERENCE clip to play for each model. These are the LOOP refs (start pose ~= end pose,
-# tools/reference/make_loopable_ref.py; docs/training/concepts/loopable-refs.md) that training uses -- so a bare `--ref`
-# plays a motion that WRAPS SEAMLESSLY (the playback loops the clip, exactly like the imitation phase-wrap).
-# Matches the training ref_path defaults (diffneusim.rl/gpu_*_vec_env.py). $DN_REF overrides. A reference
-# is just a (T, nq) qpos trajectory .npz, so `--ref` plays it like a `--pose` trajectory through normal playback.
-_MODEL_DEFAULT_REF = {
-    "myoleg26": "data/reference/cmu/35_01_loop_myoleg26_ref.npz",
-    "myoleg22": "data/reference/cmu/07_01_loop_myoleg22_ref_global.npz",
-    # 35_01 is the shared USER-selected default for both leg + full body (matches gpu_*_vec_env.py).
-    "fullbody": "data/reference/cmu/35_01_loop_fullbody_ref.npz",
-}
-
-
-def _default_ref_for_model(dnmodel_path):
-    """Resolve the training reference clip for a `.dnmodel`: $DN_REF if set, else the per-model default.
-    Fail-fast (dev-rules) listing the available refs when the model has no mapping."""
-    env = os.environ.get("DN_REF")
-    if env:
-        assert pathlib.Path(env).exists(), f"$DN_REF does not exist: {env}"
-        return env
-    stem = pathlib.Path(dnmodel_path).stem
-    for key, rel in _MODEL_DEFAULT_REF.items():
-        if key in stem:
-            p = ROOT / rel
-            assert p.exists(), f"default reference for {key} not found: {p} (pass --ref <path>)"
-            return str(p)
-    avail = sorted((ROOT / "data/reference/cmu").glob("*ref*.npz"))
-    raise AssertionError(
-        f"no default reference mapping for model {stem!r}; pass an explicit --ref <path>. Available:\n  "
-        + "\n  ".join(str(a.relative_to(ROOT)) for a in avail))
 
 
 def _resolve_pose(dnmodel_path, jm, pose_override=None):
@@ -535,7 +494,7 @@ def _muscle_channels_for(jm, q, pose, activation=0.2, act_vec=None):
 
 
 def _dnmodel_to_dnrec(dnmodel_path, out_dnrec, pose_override=None):
-    """Pose-only `.dnrec` from a `.dnmodel` (torch-free), mirroring tools/render_fullbody.build_dnrec:
+    """Pose-only `.dnrec` from a `.dnmodel` (torch-free):
     FK the pose(s) through the real body tree + carry the model's `visual_geoms` + the muscle via-point
     polylines (so muscle models draw their muscles). Returns (jm, q, n_bodies, source_label)."""
     jm = load_dnmodel(dnmodel_path)
@@ -634,9 +593,8 @@ def render_shot(clip_path, out_png, frame=0, width=1280, height=720,
     """Render ONE frame of a clip to a PNG via the shared offscreen renderer (no window needed).
     Uses the identical camera/muscle/ground policy as to_mp4, so the still matches the mp4 look.
 
-    The muscle/group/camera arguments are the SAME RenderOptions fields tools/viz/snapshot.py exposes;
-    they are passed through here because snapshot.py only takes a `.dnrec`, and a `.dnmodel` has to come
-    through this module's ClipSource first. Without them a model shot was stuck at muscles-on and the
+    The muscle/group/camera arguments are RenderOptions fields, passed through here because a `.dnmodel`
+    has to come through this module's ClipSource first. Without them a model shot was stuck at muscles-on and the
     scene's default framing -- which hides exactly what a collider shot is for (the muscle volumes cover
     the capsules, and a default camera puts a leg model in the middle distance)."""
     from diffneusim.viz import renderer
@@ -644,7 +602,8 @@ def render_shot(clip_path, out_png, frame=0, width=1280, height=720,
                                  camera=camera, dist_scale=dist_scale, hud=hud)
     prefix = str(pathlib.Path(out_png).with_suffix(""))
     written = renderer.snapshots(clip_path, prefix, frames=[int(frame)], opt=opt)
-    return written[0]
+    pathlib.Path(written[0]).replace(out_png)                  # the name asked for, not the renderer's <prefix>_f<frame>.png
+    return str(out_png)
 
 
 _ACCEPTS_FIRST_MOUSE_IMP = None
@@ -671,6 +630,8 @@ def _install_accepts_first_mouse():
 # ----------------------------------------------------------------------------- interactive window
 def _run_window(init_path, pose_override, width, height, start_frame, selftest_out=None, start_sim=False,
                 start_bake_frames=None, start_hang=None, start_picker=False):
+    import importlib.util
+    assert importlib.util.find_spec("moderngl_window"), 'the interactive viewer needs the viz extra: pip install "diffneusim[viz]"'
     import moderngl
     import moderngl_window as mglw
     from diffneusim.viz.camera import OrbitCamera  # noqa: F401 (re-exported for reset via resolve_camera)
@@ -720,7 +681,7 @@ def _run_window(init_path, pose_override, width, height, start_frame, selftest_o
             self._idle_fps = 6.0                # cap while briefly idle
             self._deep_idle_after = 5.0         # after this long idle, throttle harder
             self._deep_idle_fps = 2.0
-            # live-sim (Phase 2) state: real engine, CUDA-only, off by default
+            # live-sim state: the shipped CPU engine, off by default
             self.sim = None              # LiveSim | None
             self.sim_running = False
             self.sim_dt = 1.0 / 600.0    # editable step dt (feeds the real step())
@@ -777,7 +738,7 @@ def _run_window(init_path, pose_override, width, height, start_frame, selftest_o
                 self._start_bake()
             elif start_sim:                      # --sim: launch straight into live simulation
                 self.toggle_sim()
-            elif selftest_out:                   # smoke test also exercises the Phase-2 UI + CUDA gate
+            elif selftest_out:                   # smoke test also exercises the live-sim UI
                 self._ctrl_visible = self.meta["kind"] == "dnmodel"   # + the joint/muscle control panel
                 self.toggle_sim()
 
@@ -1028,7 +989,7 @@ def _run_window(init_path, pose_override, width, height, start_frame, selftest_o
             """Y / the panel toggle: suspend the model by its floating base, or release it (releasing
             leaves it where it hangs -- the next step drops it from there, same as stopping the sim)."""
             if self._baking:                         # the pin is part of the physics being recorded
-                print("bake in progress — cancel it (Esc) first")
+                print("bake in progress: cancel it (Esc) first")
                 return
             if self._hang:
                 self._hang = False
@@ -1073,12 +1034,11 @@ def _run_window(init_path, pose_override, width, height, start_frame, selftest_o
                   f"(lifted {dz * 1000:+.0f} mm), orientation "
                   f"{'held' if self._hang_hold_rot else 'free (swings from the pin)'}")
 
-        # --- live simulation (Phase 2): the REAL engine, CUDA-only -----------
+        # --- live simulation: the shipped CPU engine ---------------------------
         def toggle_sim(self):
-            """Start/stop live physics through the REAL engine (`diffneusim.load()` on CUDA, or the CPU ext
-            on a no-GPU Mac). dnmodel-only. An unsupported CPU model is reported and the tool stays a viewer."""
+            """Start/stop live physics on the shipped CPU engine (diffneusim/engine/live14.py). dnmodel-only. An unsupported CPU model is reported and the tool stays a viewer."""
             if self._baking:                         # a bake owns the sim; don't yank it out mid-record
-                print("bake in progress — cancel it (Esc) first")
+                print("bake in progress: cancel it (Esc) first")
                 return
             if self.sim is not None:                 # already live -> stop, FREEZE at the current pose
                 self.sim = None
@@ -1091,9 +1051,8 @@ def _run_window(init_path, pose_override, width, height, start_frame, selftest_o
                 print("live-sim needs a .dnmodel (a .dnrec is a recorded trajectory -- just play it)")
                 return
             if not live_sim_available(self.meta):
-                print("live-sim unavailable: no CUDA GPU and the CPU ext is not built. Build it with "
-                      "`cmake -S bindings -B bindings/build_cpu -GNinja -DPython_EXECUTABLE=$(pwd)/python/"
-                      ".venv/bin/python && cmake --build bindings/build_cpu --target _diffneusim_rl`.")
+                print("live-sim unavailable: the CPU engine runs the shipped muscle bodies (models/BODIES.toml) "
+                      "and needs a C++ compiler (CXX) to build once.")
                 return
             try:
                 self.sim = make_live_sim(self.meta["dnmodel_path"], self.meta["jm"],
@@ -1187,7 +1146,7 @@ def _run_window(init_path, pose_override, width, height, start_frame, selftest_o
             if self._baking:
                 return
             if not live_sim_available(self.meta):
-                print("bake unavailable: no CUDA GPU and the CPU ext is not built (see the live-sim hint).")
+                print("bake unavailable: the CPU engine runs the shipped muscle bodies and needs a C++ compiler (see the live-sim hint).")
                 return
             try:
                 if self.sim is None:
@@ -1454,7 +1413,7 @@ def _run_window(init_path, pose_override, width, height, start_frame, selftest_o
                                  + ("running" if self.sim_running else "paused"))]
                 else:
                     ok = live_sim_available(self.meta)
-                    rows.append(Row("button", "Start live-sim (real engine)" + ("" if ok else " — no GPU/ext"),
+                    rows.append(Row("button", "Start live-sim (real engine)" + ("" if ok else " (no GPU/ext)"),
                                     key="M", action="sim", enabled=ok))
                 rows.append(Row("value", "dt", value=f"{self.sim_dt:.3e}", action="dt"))
                 if has_muscle:
@@ -1482,7 +1441,7 @@ def _run_window(init_path, pose_override, width, height, start_frame, selftest_o
                     rows += [Row("value", "frames", value=str(self._bake_target), action="bakeframes"),
                              Row("value", "steps/frame", value=str(self._bake_substeps), action="bakesubsteps"),
                              Row("text", "≈ motion", value=f"{self._bake_target * dt_clip:.2f}s · {1.0 / max(dt_clip, 1e-9):.0f}fps"),
-                             Row("button", "Bake » record & replay" + ("" if okb else " — no GPU/ext"),
+                             Row("button", "Bake » record & replay" + ("" if okb else " (no GPU/ext)"),
                                  key="N", action="bake", enabled=okb)]
                     if self._baked:
                         rows.append(Row("text", "replaying bake", value=f"{self.clip.n_frames} frames"))
@@ -1491,7 +1450,7 @@ def _run_window(init_path, pose_override, width, height, start_frame, selftest_o
             if self.sim is None and not self._baking:
                 rows.append(Row("header", "PLAYBACK"))
                 if self.clip.n_frames <= 1:
-                    rows.append(Row("text", "static pose", value="1 frame — bake or live-sim it"))
+                    rows.append(Row("text", "static pose", value="1 frame: bake or live-sim it"))
                 else:
                     rows += [Row("button", "Pause" if self.playing else "Play", key="Space", action="playpause"),
                              Row("button", "Restart", key="R", action="reset"),
@@ -2020,17 +1979,18 @@ def main():
                     help="print the model registry (models/*.dnmodel) and exit")
     ap.add_argument("--pose", default=None,
                     help=".dnmodel only: pose/trajectory file (.txt/.npy/.npz) to view (overrides the *_qk.txt sibling)")
-    ap.add_argument("--ref", nargs="?", const="__auto__", default=None,
-                    help=".dnmodel only: play the imitation REFERENCE motion on the model. Bare --ref = the "
-                         "model's training reference ($DN_REF or the per-model default); --ref PATH = a "
-                         "specific reference .npz. Plays through the normal playback controls (space/scrub/[ ]).")
+    ap.add_argument("--ref", default=None, metavar="PATH",
+                    help=".dnmodel only: play a reference motion (.npz of q) on the model, through the normal playback controls "
+                         "(space/scrub/[ ])")
+    ap.add_argument("--cpu-no-varinit", action="store_true",
+                    help="--sim / bake: build the CPU engine without -ftrivial-auto-var-init (a compiler without it, GCC < 12)")
     ap.add_argument("--shot", default=None, help="headless: render one frame to this PNG and exit (no window)")
     ap.add_argument("--selftest", default=None,
                     help="open the window, render a few frames, save the window framebuffer to this PNG, then close")
     ap.add_argument("--frame", type=int, default=0, help="frame index for --shot / initial frame")
     ap.add_argument("--pick", action="store_true", help="window: open with the model picker showing")
     ap.add_argument("--sim", action="store_true",
-                    help=".dnmodel only: launch straight into live simulation (real engine; needs CUDA)")
+                    help=".dnmodel only: launch straight into live simulation (the shipped CPU engine; a C++ compiler once)")
     ap.add_argument("--hang", nargs="?", type=float, const=0.30, default=None, metavar="M",
                     help=".dnmodel only (window): open with the model HUNG in the air -- its floating base "
                          "pinned so the lowest point sits M metres above the floor (bare --hang = 0.30). "
@@ -2040,7 +2000,7 @@ def main():
                          "and replay them instantly (avoids slow live stepping; frames/steps are editable in-UI)")
     ap.add_argument("--width", type=int, default=1280)
     ap.add_argument("--height", type=int, default=720)
-    # --shot framing pass-throughs (the same RenderOptions fields tools/viz/snapshot.py exposes)
+    # --shot framing pass-throughs (RenderOptions fields)
     ap.add_argument("--muscles", choices=["auto", "off", "mtu", "capsule"], default="auto",
                     help="--shot: muscle display; `off` is what a collider/bone shot wants")
     ap.add_argument("--geom-groups", default=None,
@@ -2048,7 +2008,10 @@ def main():
     ap.add_argument("--camera", default=None, help="--shot: yaw,pitch,dist[,zlift] (default = scene preset)")
     ap.add_argument("--dist-scale", type=float, default=1.0, help="--shot: extra zoom on the resolved distance")
     ap.add_argument("--no-hud", action="store_true", help="--shot: drop the caption/gizmo overlay")
-    args, _unknown = ap.parse_known_args()
+    args = ap.parse_args()
+    if args.cpu_no_varinit:
+        from diffneusim import options as _options
+        _options.set(DN_CPU_NO_VARINIT="1")
 
     models = discover_models()
     if args.list_models:
@@ -2058,12 +2021,11 @@ def main():
         return
     init_path = resolve_model(args.model or args.path, models)   # name | path | None -> default
 
-    # --ref: play the imitation reference motion. A reference is a (T, nq) trajectory, so it feeds the same
-    # pose_override path as --pose; bare --ref auto-resolves the model's training reference.
+    # --ref PATH: play a reference motion. A reference is a (T, nq) trajectory, so it feeds the same pose_override path as --pose.
     pose = args.pose
     if args.ref is not None:
         assert args.pose is None, "pass only one of --pose / --ref"
-        pose = _default_ref_for_model(init_path) if args.ref == "__auto__" else args.ref
+        pose = args.ref
         print(f"reference motion: {pose}")
 
     if args.shot:

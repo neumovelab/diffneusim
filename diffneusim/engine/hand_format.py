@@ -16,7 +16,7 @@ ROW_LIMIT, ROW_FRICTIONLESS, ROW_PYRAMIDAL = 1, 2, 3
 
 def layout(lib, nv, nc=NC, nr=NR, kdof=KDOF):
     # the library's own count and names must equal KEYS (an entry inserted in the C array would otherwise shift every later
-    # index silently; the request after d5's crash, 2026-11-02)
+    # index silently)
     getattr(lib, "soft_hand_layout_keys").restype = ctypes.c_char_p
     n_lib, k_lib = int(getattr(lib, "soft_hand_layout_count")()), getattr(lib, "soft_hand_layout_keys")().decode()
     assert n_lib == len(KEYS) and k_lib == ",".join(KEYS), (n_lib, len(KEYS), k_lib, ",".join(KEYS))

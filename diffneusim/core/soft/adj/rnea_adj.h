@@ -1,6 +1,5 @@
 #pragma once
-// D16 adjoint, the contact-free reverse half (d5, 2026-11-02; B's tools/d16_adj/INTERFACE.md "Revision of the slot",
-// preregistered in tools/d16_adj_rnea/PREREG.md):
+// D16 adjoint, the contact-free reverse half:
 //   adj_rnea         adds coef * d/d(q tangent, v) of s = seed' RNEA(q, v, acc)   (RNEA = M(q) acc + qfrc_bias(q, v))
 //   adj_fk_pullback  adds the pull-back of world body-origin cotangents and world rotation-vector cotangents through fk
 // in core/soft/kin.h's world-frame formulation and MuJoCo's coordinates. The q tangent is: root world translation, root
@@ -14,7 +13,7 @@
 //
 // Every phase is an ADJ_LANES block: on the device lane = threadIdx.x & 31 followed by __syncwarp(); on the host a loop over
 // the 32 lanes. No phase reads what another lane writes in the same phase, so the host loop is exact and the same template
-// is gated on the CPU (tools/d16_adj_rnea/gate.py). Per-lane values that live across phases are LANEA / LANE1 variables: one
+// is gated on the CPU. Per-lane values that live across phases are LANEA / LANE1 variables: one
 // register set per thread on the device, one array slot per lane on the host.
 #include <type_traits>
 
@@ -30,7 +29,7 @@ constexpr int kMsg = 21;         // child -> parent message: xpos_bar 3, tau 3, 
 constexpr int kPub = 22;         // parent -> child values: xquat 4, xpos 3, w, al, ao, wt, vot 3 each
 constexpr int kSlot = 22;        // scratch words per body (max of the two; the reverse reuses the forward's slots)
 
-// ADJ_PROF (section timers, tools/d16_adj_rnea/g3.cu's profiling build only): the first active lane of a phase writes clock64
+// ADJ_PROF (section timers, a profiling build only): the first active lane of a phase writes clock64
 // stamps into prof[]; per call 2 + 10 per level: forward (phase start, pose, velocities, COM / inertia, published), reverse
 // (phase start, children summed, own terms, recursion / message), and the end.
 constexpr int kProf = 128;

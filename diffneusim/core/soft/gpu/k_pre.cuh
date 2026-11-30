@@ -1,5 +1,5 @@
 #pragma once
-// D16 k_pre (2026-11-02): the first kernel of a substep in NablaEngine's split (k_pre -> hand -> k_post).
+// D16 k_pre: the first kernel of a substep in NablaEngine's split (k_pre -> hand -> k_post).
 // One world per 32-thread block:
 //   1. p_world (core/soft/gpu/kernel_p.cuh): the smooth dynamics. It writes the hand's smooth block (M unfactored,
 //      qfrc_smooth, qacc_smooth, the clamp mask) and leaves the poses, dof axes and qvel in shared memory (SharedP's live
@@ -9,7 +9,7 @@
 //   3. (when given) the tape's POSE block: the bodies' frames at the substep's input q, from the live block (tape.h).
 // Shared memory: L2's geometry (L2Geo) and its contact table (L2Keep) lie over p_world's scratch, which is dead when p_world
 // returns; the live block stays below them.
-// The model header (tools/d16/l1_gen.py) and D16_MODEL_NS must come before this file, as for kernel_p.cuh.
+// The generated model header and D16_MODEL_NS must come before this file, as for kernel_p.cuh.
 #include <cstddef>
 
 #include "kernel_p.cuh"

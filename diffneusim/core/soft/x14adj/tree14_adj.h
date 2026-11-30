@@ -1,11 +1,11 @@
 #pragma once
-// D16 14x adjoint, the tree (engine C, 2026-11-03; tools/d16_x14adj/PLAN.md "tree14"): the cotangent of
+// D16 14x adjoint, the tree: the cotangent of
 //   L(q, v) = lam' (M(q) a + bias(q, v))      (RNEA at the accelerations a with gravity, the 14x's coupled tree)
 // in q's tangent chart and in v, for given a (a*) and lam, as the reverse-mode transcription of kernel P's own sweeps
 // (core/soft/gpu/kp14.cuh: the poses, w, al, ao by levels; each body's Newton-Euler terms), not closed-form derivative formulas.
 //
 // Forward (DOWN; the frames by levels on the host, from the record's POSE block on the device, and the chains as prefix sums
-// (lever 1, tree14_chains); the root's parent is the world at rest, gravity as its base acceleration):
+// (the tree scans, tree14_chains); the root's parent is the world at rest, gravity as its base acceleration):
 //   pose (x_b, R_b), r_b = x_b - x_p = R_p pos_b, sw = R_b sl (the joint's angular velocity), swa = R_b sla, swl = R_b sll
 //   w_b = w_p + sw;  al_b = al_p + w_p x sw + swa;  ao_b = ao_p + al_p x r + w_p x (w_p x r)
 //   lw_b = lw_p + swl;  lo_b = lo_p + lw_p x r            (the twist of lam taken as joint velocities: lam's virtual power)
@@ -16,7 +16,7 @@
 //
 // Reverse:
 //   LOCAL, every body: L_b's cotangents of (w, al, ao, lw, lo) and its frame's rotation cotangent from rc and I.
-//   UP (lever 1: the transposed prefix sums, tree14_up): each body's accumulated cotangents (its own plus its children's) reversed
+//   UP (the transposed prefix sums, tree14_up): each body's accumulated cotangents (its own plus its children's) reversed
 //   through its recursion step, which hands its parent: wbar, albar, aobar, lwbar, lobar, and the subtree's pose
 //   wrench W = (force, torque about O = the root origin).
 //   Every q dependence is a frame-attached quantity:
@@ -48,12 +48,12 @@ namespace d16::x14adj {
 constexpr int kMsg = 30;
 constexpr int kMW = 0, kMAL = 3, kMAO = 6, kMLW = 9, kMLO = 12, kMF = 15, kMT = 18, kMVO = 21, kMWA = 24, kMVOA = 27;
 
-// D16_T14_DEVLAYOUT (2026-11-08; tools/d16_bodies/ADJ_RESIDENCY.md stage A): for a phase B body, in every nvcc pass (and the CPU stand-in), Tree14 holds
-// the frames as views into the record's POSE block instead of arrays (A2: k_adj14 reads them in place, 2,968 B less shared memory on the 416) and drops the
-// host-only Lb (A1: the launch's host-pass sizeof is then the device's layout). A view is read-only, so a frame writer (tree14_pose: the host build, rew14)
+// D16_T14_DEVLAYOUT (stage A): for a phase B body, in every nvcc pass (and the CPU stand-in), Tree14 holds
+// the frames as views into the record's POSE block instead of arrays (k_adj14 reads them in place, 2,968 B less shared memory on the 416) and drops the
+// host-only Lb (the launch's host-pass sizeof is then the device's layout). A view is read-only, so a frame writer (tree14_pose: the host build, rew14)
 // does not compile under it. Unset for the 14x and every host build: the arrays and Lb as before.
-// D16_X14_ADJ5 (2026-11-08; tools/d16_bodies/up/PREREG_X14ADJ5.md, 1a's five conditions): the same layout for the 14x's k_adj14, the lever to 5 worlds
-// per SM; a compile-time macro that no paper, paper_package or bench_final build sets (engine14.load_ext's adj5, the gate tools' --adj5).
+// D16_X14_ADJ5: the same layout for the 14x's k_adj14, the lever to 5 worlds
+// per SM; a compile-time macro that no paper build sets (engine14.load_ext's adj5).
 #if defined(D16_X14_ADJ5) && defined(D16_NV_GT64)
 #error "D16_X14_ADJ5 is the 14x's (NV <= 64) k_adj14 residency lever; a phase B body has stage A already"
 #endif
@@ -82,7 +82,7 @@ template <class T> struct Tree14 {
   T acc[NB][kMsg];   // each body's cotangent words (LOCAL's, the rows', then UP's stages)
   T xb[NE], vb[NE];   // the expanded dofs' tangent and rate cotangents
 #if !defined(__CUDA_ARCH__) && !defined(D16_T14_DEVLAYOUT)
-  T Lb[NB];           // each body's L_b (the host gates' value check; not in the device build: lever 2)
+  T Lb[NB];           // each body's L_b (the host gates' value check; not in the device build)
 #endif
 };
 
@@ -194,7 +194,7 @@ template <class T> DN_HOST_DEVICE inline void t14_local_bar(Tree14<T>& s, const 
 // The sweep for one world in three phases (the rows' reverse, rows14_vjp, goes between LOCAL and UP), given s.q, s.v, s.a,
 // s.lam: DOWN (the poses and every chain), LOCAL (the tree's L_b cotangents into s.acc; ne false: zero, the rows' gate), UP
 // (the reverse sweep and the reduction: ADDS the cotangents into qbar (tangent chart) and vbar; s.Lb holds the bodies' L_b)
-// lever 1 (PLAN.md "Lever 1"): DOWN as prefix sums. Given the frames (the device reads the record's POSE block, k_pre14's; the
+// DOWN as prefix sums. Given the frames (the device reads the record's POSE block, k_pre14's; the
 // host builds compute them by levels below, the same arithmetic as before), every chain is a sum along the root path of a
 // per-body increment, in three dependency stages:
 //   B: w, lw, wa;
@@ -304,12 +304,12 @@ template <class T> DN_HOST_DEVICE inline void tree14_local(Tree14<T>& s, const T
   X14_FOR(i, NB - 1) t14_local_bar(s, V, i + 1, ne);
   X14_SYNC();
 }
-#if defined(D16_BODY_UP_SWEEP)   // U2 (2026-11-08; tools/d16_bodies/up/PREREG_U2.md): a phase B body's UP as one fused level sweep
+#if defined(D16_BODY_UP_SWEEP)   // a phase B body's UP as one fused level sweep
 }  // namespace d16::x14adj
 #include "sweep14.h"
 namespace d16::x14adj {
 #endif
-// lever 1 stage 2: UP as the transpose of DOWN's prefix sums. Each chain's cotangent at b is the subtree sum of the local
+// UP as the transpose of DOWN's prefix sums. Each chain's cotangent at b is the subtree sum of the local
 // cotangents (LOCAL's, the rows', and the children's increment reverses), by kNR transposed rounds over the bodies 2..65 (gather
 // from the 2^r-th descendants, fan-in <= 2, rounds kNR - 1 .. 0; the root's totals are its own plus its 3 children's subtree
 // sums, on one lane). Stages in reverse order, each: the gather, then each body's increment reverse (its parent's local

@@ -1,12 +1,12 @@
 #pragma once
-// D16 adjoint (engine B, 2026-11-02): the closed-form reverse of the constraint-row term of one substep,
+// D16 adjoint: the closed-form reverse of the constraint-row term of one substep,
 //   G_rows = - sum_{quadratic rows r} D_r (J_r lambda) (J_r a* - aref_r),
 // and of the PD actuator term G_act = lambda^T act (unclamped actuators), with lambda, a* held and the decisions held.
 // The primal is the core/soft (rows.h, collide.h, impedance.h, kin.h point_jacobian) and is recomputed here from the
 // body states; the outputs are the world-frame body pose cotangents (xpos_bar, xrot_bar: rotation-vector cotangent of
-// delta R = [dtheta]x R) for d5's adj_tree pull-back, plus the direct q_bar (limit rows, PD), v_bar (aref's J v, PD) and
+// delta R = [dtheta]x R) for the adj_tree pull-back, plus the direct q_bar (limit rows, PD), v_bar (aref's J v, PD) and
 // u_bar (PD). Templated on S; this CPU serial form is the reference the lane-parallel device code is gated against.
-// Derivation: tools/d16_adj/INTERFACE.md "Revision of the slot"; collision: the capsule-capsule closest points are
+// Collision: the capsule-capsule closest points are
 // differentiated through their stationarity conditions on the coordinates free in the primal's branch.
 #include "diffneusim/macros.h"   // JS_DEVICE_ASSERT
 #include <cassert>

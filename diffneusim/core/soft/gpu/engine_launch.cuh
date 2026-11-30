@@ -1,9 +1,9 @@
 #pragma once
-// D16 engine binding's kernels (d5, 2026-11-02; tools/d16_binding/PLAN.md, the launch rules):
-//   kpre_kernel   k_pre (the p_world + the L2 v2 -> the hand), copied as is from bindings/soft_gpu_test.cu (the rule: moved)
+// D16 engine binding's kernels:
+//   kpre_kernel   k_pre (the p_world + the L2 v2 -> the hand), copied as is from the L2 test binding (the rule: moved)
 //   k_post_f32 / k_post_big_f32 (and f64)   the k_post on the hand (core/soft/gpu/l3.cuh world_hand), from
-//                 bindings/soft_l3_test.cu: the fast path holds NR = 128 rows in shared memory, the big path NRH = 192
-//   k_order       the row-count order on the device (the l3_time.py order: most rows first, stable): a deterministic counting
+//                 the L3 test binding: the fast path holds NR = 128 rows in shared memory, the big path NRH = 192
+//   k_order       the row-count order on the device (most rows first, stable): a deterministic counting
 //                 sort of nefc, one block; the worlds over NR rows come first (the big kernel takes them), the rest go to the
 //                 fast kernel in descending row count. Identity dispatch (order null) keeps v0's one fast launch.
 //   k_substep_tail  per world after k_post: the flag word (k_post's overflow / cap and k_pre's hand overflow, OR-ed) and the
@@ -40,7 +40,7 @@ constexpr js::soft::TapeLayout TL = js::soft::tape_layout(MDK::NQ, NV, NC, NRH, 
 static_assert(l3::kTapeNpose == MDK::NB && js::soft::adj::kNB == MDK::NB, "the tape's POSE block holds every body");
 constexpr int kZoneWords = NRH / 32;   // k_post's zone stride (Args.zone_words): the 192-row big kernel writes 6 words
 
-// ---- k_pre (bindings/soft_gpu_test.cu; L2 v2.2, 45c87412) ----
+// ---- k_pre (L2 v2.2) ----
 #ifdef D16_G1_COMDR
 // COMDR (deck-only): ipo [nw, 3] the worlds' CoM offsets of body ipo_body (kernel_p.cuh's ComExt)
 template <class T>
@@ -73,7 +73,7 @@ __global__ void __launch_bounds__(32) kpre_kernel(const T* __restrict__ V, js::s
 }
 #endif
 
-// ---- k_post (bindings/soft_l3_test.cu, engine C, L3 v3c-a 59ac6faa) and its dispatch ----
+// ---- k_post (L3 v3c-a) and its dispatch ----
 // order [nw]: the worlds by row count, most first; nbig [1]: how many lead it on the big kernel. order null: identity, all fast.
 __device__ __forceinline__ int fast_world(const int* order, const int* nbig, int nw) {
   const int b = static_cast<int>(blockIdx.x);
@@ -85,7 +85,7 @@ __device__ __forceinline__ int big_world(const int* order, const int* nbig) {
   const int b = static_cast<int>(blockIdx.x);
   return b < *nbig ? order[b] : -1;
 }
-// v6: the v3e (b8ea278e) fast path at 16 blocks per SM (<= 128 registers, <= 5,376 B of shared memory); the big path stays
+// v6: the v3e fast path at 16 blocks per SM (<= 128 registers, <= 5,376 B of shared memory); the big path stays
 // at (32, 10)
 static_assert(sizeof(l3::Shared<float, NV, NR>) <= 5376, "16 blocks per SM on sm_89");
 __global__ void __launch_bounds__(32, 16) k_post_f32(l3::Args<float> a, const int* order, const int* nbig) {

@@ -1,6 +1,6 @@
 #pragma once
-// D16 (2026-11-02): the tree-sparse factor and solve of a matrix with M's sparsity (tools/d16/TREE_M_PREDICTION.md).
-// A shared header: kernel P's qacc_smooth; k_post's lazy chol(M) and L_Q = M + h kd (diagonal kd: the same sparsity); d5's
+// D16: the tree-sparse factor and solve of a matrix with M's sparsity.
+// A shared header: kernel P's qacc_smooth; k_post's lazy chol(M) and L_Q = M + h kd (diagonal kd: the same sparsity); the
 // adjoint shell; the sparse L_Q tape item. (the chol_rn.cuh solves the DENSE H = M + J' D J.)
 //
 // Storage: packed sparse rows. Row i holds its ancestor-or-self dofs ascending (the generated header's kAnc / kNAnc), the
@@ -17,10 +17,10 @@
 // The solve x = M^-1 b (in place in x): L' z = b leaves first (the same ordered sums into the ancestors), z / D, then
 // L x = w root first (by depth).
 //
-// Step 5b (TREE_M_PREDICTION.md): specialized at compile time. Every level loop is unrolled through templates and every
+// Specialized at compile time. Every level loop is unrolled through templates and every
 // table entry on the chain is a constexpr (an immediate), so no index table is read at run time on the chain; only the
 // per-lane update items (one u32 per item row) and the lane's own row offset / ancestor mask are loaded, off the chain.
-// The rounded operations, their operands and their order are step 5's (16010b84), so the results are bit-identical.
+// The rounded operations, their operands and their order are the table-driven form's, so the results are bit-identical.
 //   factor  pivots: every lane computes the level's <= 4 reciprocals itself; A reads all its sources before its first write
 //           (sources: rows of the level's dofs; targets: rows of their strict ancestors); one __syncwarp per level
 //   solve   forward by height and back by depth with the values moved by __shfl_sync (no shared memory on the chain)
@@ -121,7 +121,7 @@ template <class T, int H> __device__ __forceinline__ void pivots(const T* Msp, T
   });
 }
 
-// the factor, in place on Msp [NNZ]; invD [NV]: the reciprocal pivots (for the solve). invL: the scratch step 5 used, no
+// the factor, in place on Msp [NNZ]; invD [NV]: the reciprocal pivots (for the solve). invL: the scratch an earlier form used, no
 // longer touched (kept so the signature is stable). The caller has synced Msp; the factor ends with a __syncwarp.
 template <class T> __device__ __forceinline__ void factor(T* Msp, T* invD, T* invL, int lane) {
   (void)invL;

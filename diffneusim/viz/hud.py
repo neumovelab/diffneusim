@@ -3,7 +3,7 @@
 Rasterizes text to an RGBA texture with Pillow and blits it as a screen-aligned
 quad over the 3D scene. Used to label each scene ("what am I looking at") and to
 show live engine values (activation, contact force, ...). This is overlay chrome
-only — it never touches the physics or the 3D geometry.
+only: it never touches the physics or the 3D geometry.
 """
 from __future__ import annotations
 
@@ -146,7 +146,7 @@ class AxisGizmo:
     """Blender-style orientation widget: three axis handles (X red, Y green, Z blue)
     rotated by the camera VIEW matrix and blitted in a screen corner, so you can always
     read which way the world axes point (and thus which side of the model you are seeing).
-    Overlay chrome only — it never touches the physics or the 3D geometry.
+    Overlay chrome only: it never touches the physics or the 3D geometry.
 
     Rasterized with Pillow into a small RGBA texture each frame (like TextHUD), then blitted
     through the same screen-frac quad shader. CONVENTION (matches meshes.look_at): with
@@ -408,7 +408,7 @@ def live_lines(clip, frame: int) -> list[str]:
 
 
 # ---------------------------------------------------------------- steering task: live map + readout
-# A clip whose header carries "task" (dnrec_io.set_task; tools/eval_ckpt.py stamps it from the env's heading command) gets a
+# A clip whose header carries "task" (dnrec_io.set_task, stamped from the env's heading command) gets a
 # top-down map of the commanded task and the path so far (bottom-right) and task lines under the caption. The command is
 # REBUILT from the record with the env's own rules (task_walk_env._tw_advance_heading): target mode points at the current
 # waypoint and advances within the radius, schedule mode is the start heading plus the scheduled angle. All in the start

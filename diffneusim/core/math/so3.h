@@ -1,8 +1,8 @@
 #pragma once
 // SO(3) / unit-quaternion tangent algebra (Phase 1).
 //
-// Conventions (pinned; everything downstream — FK, free-body integration, the
-// IFT adjoint — builds on these, and they match the mujoco-son f64 oracle so
+// Conventions (pinned; FK, free-body integration and the IFT adjoint all
+// build on these, and they match the mujoco-son f64 oracle so
 // parity is well-defined):
 //   * Quaternion: Hamilton convention, scalar-first layout [w, x, y, z], unit
 //     norm = rotation. (MuJoCo/mujoco-son use scalar-first Hamilton.)
@@ -13,10 +13,10 @@
 //
 // Pure precision-agnostic primitives templated on the scalar S: a component
 // instantiates them at its PrecisionTraits<C>::Scalar (the precision *policy*
-// stays in component_scalars.h; these are just math). Same source compiles for
+// stays with the component's PrecisionTraits; these are just math). Same source compiles for
 // the CPU f64 oracle and CUDA (DN_HOST_DEVICE).
 //
-// Small-angle error budget (dev-rules §3): below kSmallAngle the 1/theta and
+// Small-angle error budget: below kSmallAngle the 1/theta and
 // 1/theta^2 forms are replaced by their leading Taylor terms. The threshold is
 // set so the dropped O(theta^2) correction is below f32 round-off; truncation
 // error at the switch is O(theta^2) ~ 1e-12 (f32) / negligible (f64).

@@ -2,10 +2,10 @@
 // Portions of this file are translated from MuJoCo 3.16.0 (https://github.com/google-deepmind/mujoco), Copyright 2021
 // DeepMind Technologies Limited, licensed under the Apache License, Version 2.0. Changed by this project: transcribed to
 // templated C++ (double, Dual, float), restructured for the G1 soft law and the GPU path. See core/soft/NOTICE.md.
-// D16 C1 (2026-11-02): MuJoCo 3.16.0's soft-constraint impedance, regularizer and reference acceleration,
+// D16 C1: MuJoCo 3.16.0's soft-constraint impedance, regularizer and reference acceleration,
 // the non-metric path (mj_isMetric(m) == 0, i.e. not the discrete integrator: the G1 scene is implicitfast). Transcribed
-// from engine_core_constraint.c at tag 3.16.0; docs-dev/engine-model/20261102_d16_engine_redesign/LAW_SPEC_MUJOCO316.md
-// cites the lines. Templated on the row scalar S: double for the law, js::diff::Dual for C2's forward-mode IFT JVP (the
+// from engine_core_constraint.c at tag 3.16.0.
+// Templated on the row scalar S: double for the law, js::diff::Dual for C2's forward-mode IFT JVP (the
 // branches dispatch on the value, as MuJoCo's do). The model constants (solref, solimp, timestep, invweights) stay double.
 #include <cassert>
 
@@ -21,7 +21,7 @@ constexpr double kMaxImp = 0.9999;   // mjMAXIMP
 template <class T> DN_HOST_DEVICE T smax(T a, T b) { return a < b ? b : a; }
 template <class T> DN_HOST_DEVICE T smin(T a, T b) { return a < b ? a : b; }
 
-// The parameter type P of the functions below (D16 L2 v2.1, 2026-11-02): double by default (the CPU law and C2's Dual JVP,
+// The parameter type P of the functions below (D16 L2 v2.1): double by default (the CPU law and C2's Dual JVP,
 // unchanged), float on the GPU's f32 path, whose parameters are precomputed in f32 so no FP64 instruction runs there.
 // lit_t<S>: the type a literal is compared in where no P is at hand: float for S = float, else double (double, and Dual,
 // which compares against double only).

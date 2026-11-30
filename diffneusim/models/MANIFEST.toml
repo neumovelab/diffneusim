@@ -1,10 +1,10 @@
-# Every model file the release ships: body, role, path, sha256 (release step 3b.6). Generated, do not edit.
+# Every model file the release ships: body, role, path, sha256. Generated, do not edit.
 
 [[file]]
 body = "all"
 role = "body table (model, engine build tag, case)"
 path = "BODIES.toml"
-sha256 = "35015c7112f9e7ab3c4e355ced29627f5a9ba77222e38d65353843de68a3f6cf"
+sha256 = "648c5d09c099605d9cad3867f35525db1376eb2d1e03380015e8fb0f24267162"
 
 [[file]]
 body = "G290"
@@ -118,61 +118,61 @@ sha256 = "f763afb6f8cfb2d7ef5ac27bd1e6ed9c2a369f40e54fe5f511777fef29cf7d1d"
 body = "G290"
 role = "law (mmfloor)"
 path = "derived/d16_soft_law_019e20820f8633b9_mmfloor.json"
-sha256 = "a7df612d05dc9965f62b7eb4fa18fd57276645e426ce481e68f6667f27b6ef10"
+sha256 = "bef806121ab2a30bb82a79fbf767833a7fc6bbf07990d529ce7d906bca65ace3"
 
 [[file]]
 body = "G416"
 role = "law (mmfloor)"
 path = "derived/d16_soft_law_62f77a4bb16b1e67_mmfloor.json"
-sha256 = "c9d0de6434edddbf4a4261fc0e677edb8d1da613bd458677ce913df10a2c6e2d"
+sha256 = "2ed73dbfd1b494df70387b6e0a54187f794d0eb32996402f9b1d78177accb5c8"
 
 [[file]]
 body = "M290R-SRC"
 role = "law (mmfloor_rampsb3l_n6t12)"
 path = "derived/d16_soft_law_77dbb7213f26e821_mmfloor_rampsb3l_n6t12.json"
-sha256 = "6c49b1ff01a32a35f030956b3c2d7998b72ffe8fdbea375e9f8d899c86b7ec75"
+sha256 = "06f2d54fbbe4517806e3326fc0d0a9935ab573d9770535c37e84d20a7962ce7d"
 
 [[file]]
 body = "M290C-SRC"
 role = "law (mmfloor_rampsb3l_n6t12)"
 path = "derived/d16_soft_law_8989b60e44860c5b_mmfloor_rampsb3l_n6t12.json"
-sha256 = "81a2091fd9ea8c7b265f0648f0cbbe22c68947ac3834a70f6fb9865290f14977"
+sha256 = "a2d09f57df12b4eaf0deb8f8be70fd96203e64dd4e58de36cf9e86731174c3e6"
 
 [[file]]
 body = "M290C-SRC"
 role = "law (mmfloor_rhlsd05_n6t12)"
 path = "derived/d16_soft_law_8989b60e44860c5b_mmfloor_rhlsd05_n6t12.json"
-sha256 = "1f7fd7b8cae1ba5372f47f147e91c8da6b4bd3711037214aaa6855a6d47bb1a4"
+sha256 = "bde8bd368d2eb2dfcaebf8039fdf81538ed5cccc5f4508995d460b06a3180c61"
 
 [[file]]
 body = "M290C-SRC"
 role = "law (mmfloor_rhlsdef_n6t12)"
 path = "derived/d16_soft_law_8989b60e44860c5b_mmfloor_rhlsdef_n6t12.json"
-sha256 = "230eef0fc93a2a4ce7bee7c29991835a1c1a029676bd5017b15dba46d48fcf54"
+sha256 = "9dcf1b7c35971c1b073a7fa98c731ba50014bb3cdbd9bda1e9f343df9146fb8c"
 
 [[file]]
 body = "M290C-SRC"
 role = "law (mmfloor_rhlsmjd_n6t12)"
 path = "derived/d16_soft_law_8989b60e44860c5b_mmfloor_rhlsmjd_n6t12.json"
-sha256 = "48ef51dc5e55898aa7e1995be44a6ca9ea37bec857aca81cb22bb15627449b05"
+sha256 = "cfd9dc7f4e68776a505f4c536ad504b03dd449404d126918fe7ff83d5c9432ca"
 
 [[file]]
 body = "M416C-SRC"
 role = "law (mmfloor_rampsb3l_n6t12)"
 path = "derived/d16_soft_law_a1e8b196b2cd7b3c_mmfloor_rampsb3l_n6t12.json"
-sha256 = "dc2bd70ff4a0d00b61424651829690efaa831e74e67648a21998f76663b516de"
+sha256 = "186a43ab8e171d56c7dda14707068396c01b7aa920c21ae3dad7343865cef46a"
 
 [[file]]
 body = "G356-SRC"
 role = "law (mmfloor)"
 path = "derived/d16_soft_law_a944653edd642082_mmfloor.json"
-sha256 = "a77a404cd86d0e37ead18c225cabeddc0904d908fc7f76686efa6d124595e29b"
+sha256 = "bc4998056034b12905061902ce6b970936d3486ef920cf9d9a03835919ab807f"
 
 [[file]]
 body = "M356C-SRC"
 role = "law (mmfloor_rampsb3l_n6t12)"
 path = "derived/d16_soft_law_a944653edd642082_mmfloor_rampsb3l_n6t12.json"
-sha256 = "fd0a28e25c4d1ccacb8e1626aaec8f452864d2c139e7f189c1bdd34c02a87362"
+sha256 = "570b72ba73c55b62e74b637b6409514b89c8a8e26c2536e764a014b0ee815688"
 
 [[file]]
 body = "UNITREE-G1"
@@ -226,7 +226,7 @@ sha256 = "ff45913ac0cbd1e3eb94d625b76ad6932cea6b2f5cdd53668026b97e0f7fe021"
 body = "M416C-SRC"
 role = "body"
 path = "fullbody_contact_spinecoupled_ball_lspine_girdle_millard_stickspin_wrapvia_mtp60k25_trunkfix_toepair_n1_src.dnmodel"
-sha256 = "b25d46cde3a697f35f8f32b9fbdfc1cb25b60b7e3c8aa2d2ae7d6412d6ab0a4c"
+sha256 = "921de6b48ba6c8afd9eb16088bce0e35588ebb1953d5b1f5bd9a082670193759"
 
 [[file]]
 body = "M416C-SRC"
@@ -388,7 +388,7 @@ sha256 = "b04672ea67df7403705ff58aa89cef984fe9c679177608a934034413b1e339cb"
 body = "viewer"
 role = "render mesh"
 path = "fullbody_meshes/NOTICE"
-sha256 = "ee77bae245b6f2a82c49db79fbddd176c5fe4219af38d98ef12dd6054bb558c8"
+sha256 = "e899f58ba656c6738aafe16fe4b0a5407197d8159052e9e376068bbc419698fc"
 
 [[file]]
 body = "viewer"
@@ -712,13 +712,13 @@ sha256 = "710264159b68764dfd28fa51ae490d9b6c7ff7c0d2418f910c9db02969b1223e"
 body = "source"
 role = "model source / licence"
 path = "source/myo_fullbody/UPSTREAM.md"
-sha256 = "5c38daf8cfd8fd8c0ac31be0b164cf06a20934ddff8eaa72952696d1316a874e"
+sha256 = "98848bd4406062cf0b2bce3a2d7bb5dc119de0d176eeb1dbde0260b69031420b"
 
 [[file]]
 body = "source"
 role = "model source / licence"
-path = "source/myoleg/UPSTREAM.md"
-sha256 = "205cd0673cbfd3fc0e418af8bea2af8b9131dcec98a0813ab8f897269bc639bb"
+path = "source/unitree_g1/LICENSE"
+sha256 = "98335465f43a20b5850e4651db6e74c4aa1e9fc8e8813d38f345178045c0da50"
 
 [[file]]
 body = "source"
@@ -730,7 +730,7 @@ sha256 = "8ca04d9dbbccd20f0f1842fb33e13949f9e57064b150dad36af8e7a751ca3321"
 body = "source"
 role = "model source / licence"
 path = "source/unitree_g1/UPSTREAM.md"
-sha256 = "509d292ac515d9296d880ea54b5b8b1ff45cf95669867dbb3848c9577bec7a24"
+sha256 = "64ad90a30124f1266ad936aa504a86e878ded0aa191c8ef36cff15cdb090e0a2"
 
 [[file]]
 body = "source"

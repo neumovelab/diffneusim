@@ -1,7 +1,7 @@
 #pragma once
-// D16 C1 (2026-11-02): the soft law's own kinematics and smooth dynamics, in MuJoCo's coordinates (qpos = [root
+// D16 C1: the soft law's own kinematics and smooth dynamics, in MuJoCo's coordinates (qpos = [root
 // pos, root quat wxyz, hinges in MuJoCo's joint order]; qvel = [v_world of the root origin, w_body, hinges]), from the model
-// data tools/d16/export_soft_law.py exports. The CPU f64 reference of the law and of its derivative (C2, S = Dual); the
+// data in the exported law JSON. The CPU f64 reference of the law and of its derivative (C2, S = Dual); the
 // GPU path (L1) computes the same quantities lane-parallel and is gated against this.
 //   fk            mj_kinematics for a free root and hinges at body origins (jnt_pos 0): xpos, xquat, xmat, xipos, ximat
 //   point_jacobian the translational Jacobian of a point on a body: the free dofs [I | (R e_k) x (p - x_root)], a hinge
@@ -40,7 +40,7 @@ template <class S> DN_HOST_DEVICE void quat_mul(const S* a, const S* b, S* r) { 
 }
 template <class S> DN_HOST_DEVICE void quat_normalize(S* q) {   // mju_normalize4: rescale only if |norm - 1| > MINVAL
   using so3::js_sqrt;
-  using L = lit_t<S>;   // float on the f32 path (no FP64 compare there, the 2026-11-02 count in k_post); double otherwise, unchanged
+  using L = lit_t<S>;   // float on the f32 path (no FP64 compare there, per k_post's FP64 count); double otherwise, unchanged
   const S n = js_sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
   if (n < L(kMinVal)) { q[0] = S(1); q[1] = q[2] = q[3] = S(0); return; }
   const S d = n - S(1);

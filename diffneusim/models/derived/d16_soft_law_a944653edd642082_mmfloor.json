@@ -12650,6 +12650,6 @@
     0.06023
    ]
   },
-  "note": "hinge passive limit torques dropped (decision 3: MuJoCo rows); coupled bodies' damping dropped as the old engine does"
+  "note": "hinge passive limit torques dropped (joint limits act as MuJoCo-style limit constraint rows on every limited hinge, the coupled ones included); the coupled bodies' damping dropped, as in the earlier engine"
  }
 }

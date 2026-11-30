@@ -12,6 +12,7 @@ import math
 import struct
 
 import os
+from diffneusim.options import OPTIONS as _OPT
 import numpy as np
 
 MAGIC = b"JPLY"
@@ -33,7 +34,7 @@ def muscle_l_opt(mu):
 
     A muscle declares its scalars EITHER as MuJoCo's positional `gainprm`
     [F_max, l_opt, l_slack, v_max, W, C, N, K, E_REF] OR with the source's own names -- OpenSim's and
-    Hyfydy's (decisions/0020). The C++ loader handles both; python consumers that re-read the raw JSON
+    Hyfydy's. The C++ loader handles both; python consumers that re-read the raw JSON
     did not, and every one of them reached for `mu["gainprm"][1]`. A converted Hyfydy/OpenSim model has
     no `gainprm` at all, so that read is a KeyError -- which is how the H1622 smoke test failed.
 
@@ -44,15 +45,15 @@ def muscle_l_opt(mu):
     v = mu.get("optimal_fiber_length")
     assert v is not None, (
         f"muscle {mu.get('name', '?')!r} declares neither `gainprm` nor `optimal_fiber_length`; "
-        "a .dnmodel muscle must carry one of the two forms (decisions/0020)")
+        "a .dnmodel muscle must carry one of the two forms (MuJoCo's gainprm or the source's own names)")
     return float(v)
 
 
 def muscle_f_max(mu):
     """`max_isometric_force` for one muscle dict, whichever spelling the .dnmodel uses.
 
-    Same two forms as muscle_l_opt: MuJoCo's positional `gainprm[0]` or the source's own name
-    (decisions/0020). The render path needs it for PCSA = Fmax/sigma_max, and it was the LAST
+    Same two forms as muscle_l_opt: MuJoCo's positional `gainprm[0]` or the source's own name.
+    The render path needs it for PCSA = Fmax/sigma_max, and it was the LAST
     positional read left after the l_opt sweep -- which only looked for `[1]`, so every converted model
     still died with KeyError: 'gainprm' when the viewer tried to draw its muscles.
     """
@@ -121,7 +122,7 @@ def normalize_quat(q):
 
 def quat_to_R(q):
     """[w, x, y, z] quat -> 3x3 rotation matrix (f64; the render-side companion to quat_mul/quat_rotate).
-    Exporters use the SEPARATE tools/_mjcf_export_util.quat_to_R (same math, MJCF-export dialect)."""
+    Exporters use a SEPARATE quat_to_R (same math, MJCF-export dialect)."""
     w, x, y, z = (float(v) for v in q)
     return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
                      [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
@@ -158,7 +159,7 @@ def fk_poses(jm, q, subset=None):
     # RENDER-ONLY kinematic couplings (physics ignores this top-level key, like `visual_geoms`): a body
     # pinned to `fixed` for the dynamics but whose VISUAL mesh should track a coupling joint (the full-body
     # patella -- pinned for stability, muscle handled by moving via-points, but the kneecap mesh must follow
-    # the knee to match the muscle). See docs/training/campaigns/fullbody/knee-simplification.md.
+    # the knee to match the muscle).
     rc = jm.get("render_couplings", {})
     v2q = {int(b["vadr"]): int(b["qadr"]) for b in bodies if b.get("vadr") is not None and b.get("qadr") is not None}
     for i in (range(len(bodies)) if subset is None else subset):
@@ -287,12 +288,12 @@ SELFCOL_RENDER_GROUP = 7          # its own group so the collider can be toggled
 
 
 def selfcol_shown():
-    """Whether renders SHOW the self-collision colliders by default. Design note, 2026-09-26: "turn the self collider
-    off in every render unless I explicitly ask for it" -- the translucent capsules overlapped the limbs oddly. They
+    """Whether renders SHOW the self-collision colliders by default: off in every
+    render unless explicitly asked for -- the translucent capsules overlapped the limbs oddly. They
     are still written into the .dnrec and listed in its header's geom_groups_default (the file bytes do not depend on
     this preference), and the offline renderer (renderer.make_scene: to_mp4 / snapshot / strobe) drops the group;
     DN_RENDER_SELFCOL=1, or naming the group in --geom-groups, shows them."""
-    return os.environ.get("DN_RENDER_SELFCOL") == "1"
+    return _OPT.get("DN_RENDER_SELFCOL") == "1"
 
 
 def _quat_from_z_to(v):
@@ -310,16 +311,16 @@ def _quat_from_z_to(v):
 
 def render_bodies_from_visual_geoms(jm):
     """Build the write_dnrec `bodies` list (one {name, geoms} per engine body) from the .dnmodel's
-    top-level ``visual_geoms`` block — the SINGLE source of render geometry, carried WITH the model.
+    top-level ``visual_geoms`` block, the SINGLE source of render geometry, carried WITH the model.
 
-    Fail-fast on purpose (dev-rules: no fallback): a model with no ``visual_geoms`` or zero geoms is a
+    Fail-fast on purpose (no fallback): a model with no ``visual_geoms`` or zero geoms is a
     hard error, NOT a cue to synthesize placeholder spheres. Synthesizing "dots" from mass/COM is exactly
-    the recurring bug this replaces — a physics model must not render as fake geometry. Add the real
-    capsules/spheres to the model (see tools/export_humanoid.py's visual_geoms emission) instead.
+    the recurring bug this replaces: a physics model must not render as fake geometry. Add the real
+    capsules/spheres to the model instead.
     """
     assert "visual_geoms" in jm, (
-        "dnmodel has no 'visual_geoms' block — the renderer needs real per-body geometry carried in the "
-        "model (see tools/export_humanoid.py). Refusing to synthesize placeholder spheres.")
+        "dnmodel has no 'visual_geoms' block: the renderer needs real per-body geometry carried in the "
+        "model (add the body's capsules, spheres, boxes or meshes to it). Refusing to synthesize placeholder spheres.")
     vg = jm["visual_geoms"]
     assert len(vg) == len(jm["bodies"]), (len(vg), len(jm["bodies"]))
     size_len = {"capsule": 2, "sphere": 1, "box": 3}   # type -> expected len(size)
@@ -381,7 +382,7 @@ def render_bodies_from_visual_geoms(jm):
     # A shape is a segment plus a radius; the renderer's capsule is built along local +z and centred, so
     # p0 -> p1 becomes a capsule at the midpoint rotated from +z onto (p1 - p0). p0 == p1 is a sphere,
     # which is what a zero-length capsule is.
-    if os.environ.get("DN_RENDER_SELFCOL", "1") != "0":
+    if _OPT.get("DN_RENDER_SELFCOL", "1") != "0":
         seen = set()
         for pair in jm.get("self_collision", {}).get("pairs", []):
             for side in ("a", "b"):
@@ -406,14 +407,14 @@ def render_bodies_from_visual_geoms(jm):
                 bodies[b_i]["geoms"].append(g)
 
     total = sum(len(b["geoms"]) for b in bodies)
-    assert total > 0, "visual_geoms is present but empty (0 geoms) — nothing to render"
+    assert total > 0, "visual_geoms is present but empty (0 geoms): nothing to render"
     return bodies
 
 
 def default_geom_groups(bodies):
     # every group present, the self-collider's included: this is WRITTEN into the .dnrec header, so it must not
-    # depend on a render preference (a re-eval would stop being byte-identical to the rollouts pinned in
-    # docs/repro/). The self-collider is hidden at RENDER time instead (renderer.make_scene, selfcol_shown).
+    # depend on a render preference (a re-eval would stop being byte-identical to the pinned
+    # rollouts). The self-collider is hidden at RENDER time instead (renderer.make_scene, selfcol_shown).
     groups = sorted({int(g.get("group", 0)) for b in bodies for g in b.get("geoms", [])})
     return groups if groups else [0]
 
@@ -441,13 +442,13 @@ def write_dnrec(path, pose, qvel, mtu_poly, activation, contact, bodies, dt, sce
 
     `caption` (optional list[str]) and `camera` (optional dict with yaw/pitch/dist[,z_lift]) stamp
     header["caption"] / header["camera"] so a producer can declare its own on-screen caption and camera
-    framing instead of relying on the viewer's built-in per-scene tables (tools/viz/hud.SCENE_CAPTIONS,
-    tools/viz/camera.SCENE_CAM) -- those tables are generic fallbacks, used only when a clip omits these
+    framing instead of relying on the viewer's built-in per-scene tables (hud.SCENE_CAPTIONS,
+    camera.SCENE_CAM) -- those tables are generic fallbacks, used only when a clip omits these
     fields. `root_index` (optional int, index into `bodies`) declares which body the viewer's live
     readouts treat as "the" root/base (e.g. forward-speed); omitted -> the viewer defaults to body 0.
     All three default to None (omitted from the header), so existing callers/clips are unaffected.
 
-    SELF-CONTAINED RECORD (v2, dnrec-format.md / issue #1): `model` embeds the FULL .dnmodel dict into
+    SELF-CONTAINED RECORD (v2): `model` embeds the FULL .dnmodel dict into
     header["model"] so the clip replays AND renders standalone (no companion .dnmodel); `provenance` is a
     free-form dict (producer/git_sha/...). The extra STATE channels are the record's full sim state:
     `z` (stiction anchor, (frames, nz)), `tau` (applied generalized force, (frames, nv) -- the control
@@ -589,8 +590,8 @@ def load_dnrec(path):
 def set_provenance(path, extra):
     """Merge `extra` (a JSON-serializable dict) into a v2 `.dnrec` header's ``provenance`` block, in
     place -- folds a record's non-state metadata (training curve / eval log / wall-time / n_env /
-    stiction params) INTO the single self-contained file so no companion `.npz` is needed
-    (dnrec-format.md P4). Rewrites the file: the JSON header length changes and shifts the frame offset,
+    stiction params) INTO the single self-contained file so no companion `.npz` is needed.
+    Rewrites the file: the JSON header length changes and shifts the frame offset,
     so the float32 frame block is read then written back verbatim (byte-for-byte)."""
     path = str(path)
     assert is_record(path), path
@@ -646,7 +647,7 @@ def set_task(path, task):
 
 def load_record(path):
     """Read a recorded rollout as a canonical numpy dict from EITHER a v2 `.dnrec` record OR a legacy
-    `.npz` -- the migration bridge (dnrec-format.md P2). A consumer swaps `np.load(p)` -> `load_record(p)`
+    `.npz` -- the migration bridge. A consumer swaps `np.load(p)` -> `load_record(p)`
     and reads the same keys regardless of format, so producer/consumer migration is order-independent and
     dropping the `.npz` later is transparent. Canonical keys (present when the record carries them):
     `q` (=qpos), `qd` (=qvel), `z`, `lce`, `activation` (the A scalar), `action`, `reward`, `tau`, `dt`,
@@ -675,12 +676,12 @@ def load_record(path):
         nf = d["n_frames"]                                # legibility floor is a RENDER-time skip, not stored
         out["contact_witness"] = c[:, :, 0:3].reshape(nf, -1)
         out["contact_force"] = c[:, :, 3:6].reshape(nf, -1)
-    prov = d["header"].get("provenance", {})              # layer-4 metadata (dnrec-format.md)
+    prov = d["header"].get("provenance", {})              # layer-4 metadata
     if prov:
         out["provenance"] = prov
         # Fold the training telemetry (curve/eval_log/n_env/steps_num/train_wall/reset_height/stick_*)
         # to top-level so a metadata consumer reads the SAME keys whether the record is a `.npz` (keys
-        # are top-level) or a self-contained `.dnrec` (keys live under provenance.training) -- P4.
+        # are top-level) or a self-contained `.dnrec` (keys live under provenance.training).
         for k, v in prov.get("training", {}).items():
             out[k] = np.asarray(v) if isinstance(v, list) else v
     return out

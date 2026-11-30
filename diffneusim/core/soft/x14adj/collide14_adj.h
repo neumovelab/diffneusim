@@ -1,5 +1,5 @@
 #pragma once
-// D16 14x adjoint (engine C, 2026-11-03; tools/d16_x14adj/PLAN.md "rows14", contacts): the reverse of the 14x's plane-ellipsoid
+// D16 14x adjoint: the reverse of the 14x's plane-ellipsoid
 // contact (core/soft/x14/collide14.h plane_ellipsoid, MuJoCo 3.16's mjc_PlaneConvex with mjc_ellipsoidSupport), and the map of a
 // geom's pose cotangent to its body's.
 // The forward (collide14.h's operations in its order): dir = -n (n the plane's normal), ld = R' dir, w = S ld (S = diag(size)),
@@ -14,7 +14,7 @@
 // Jf R' dir = 0 (the support's stationarity), so it is invisible to dist_bar alone and only pos_bar's tangential part sees it.
 // geom_to_body_wrench maps a rigidly attached geom's (xg_bar, rg_bar) to its body's pose cotangent in the same chart about the
 // body's origin xb: xb_bar += xg_bar, rb_bar += rg_bar + (xg - xb) x xg_bar (rows_adj.h's geom -> body rule).
-// The model is read only from the value array V (gen14.py's O_GEOM: per geom size 3, pos 3, R 9 row-major) and the generated
+// The model is read only from the value array V (the generated O_GEOM: per geom size 3, pos 3, R 9 row-major) and the generated
 // tables (X14T: PG1, PG2, GType, GBody). Outputs ACCUMULATE. The generated model header must be included and D16_X14_NS defined
 // first. Test hook (gate builds only): -DX14ADJ_PLANT=2 drops the support point's rotation dependence (the g x dir term).
 #include <cassert>   // JS_DEVICE_ASSERT is assert() outside the device pass

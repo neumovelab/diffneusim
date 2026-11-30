@@ -1,13 +1,13 @@
 #pragma once
 // Portions of this file restate MuJoCo 3.16.0's primal Newton solve as core/soft/newton.h translates it
 // (https://github.com/google-deepmind/mujoco), Copyright 2021 DeepMind Technologies Limited, and portions are derived from
-// NablaEngine (https://github.com/OamIcs/NablaEngine at 70d0c8c, src/nablaengine/g1_engine/step.py: substep_post's exact line
+// NablaEngine (https://github.com/sailab-ai/NablaEngine at 70d0c8c, src/nablaengine/g1_engine/step.py: substep_post's exact line
 // search, hessian()'s per-contact coefficients, rows_jtf's support-mask gather), Copyright 2026 The NablaEngine Authors; both
 // licensed under the Apache License, Version 2.0. Changed by this project: rewritten as templated CUDA device code (float,
 // double) on our hand and rows, with MuJoCo's warm start, island scale and stopping tests, refactor-and-reuse of H, register-
 // resident contact metadata and staged J. See core/soft/NOTICE.md.
-// D16 L3 (engine C, 2026-11-02): kernel N's work on the GPU (k_post: the solve, implicitfast, the position update), one world
-// per 32-thread block. The soft law's Newton solve (tools/d16/L3_PREREG.md, path R), templated on the scalar T: float in
+// D16 L3: kernel N's work on the GPU (k_post: the solve, implicitfast, the position update), one world
+// per 32-thread block. The soft law's Newton solve, templated on the scalar T: float in
 // production, double for the correctness gate (the same code, gated against core/soft/newton.h and step.h).
 //
 // Path R against newton.h (MuJoCo 3.16's mj_solPrimal, Newton):
@@ -44,10 +44,10 @@
 #include "../hand.h"
 #include "chol_rn.cuh"
 
-// The hand's layout at k_post's six sites (2026-11-08, B3c; tools/d16_bodies/PHASE_B.md items 1 and 6). A phase B body's hand holds
+// The hand's layout at k_post's six sites. A phase B body's hand holds
 // M as kernel P's split storage of ::d16::split::WORDS words, the block L2 copies as it is (l2x14.cuh's HL); a layout without the
 // split words is invalid (hand.h: ntri -1), so every reader names them. The bindings assert that this layout is L2's, field by field
-// (hand_layout_same). Without D16_NV_GT64 the expansion is the call as it was, token for token (tools/d16_bodies/token_check.py).
+// (hand_layout_same). Without D16_NV_GT64 the expansion is the call as it was, token for token.
 #if defined(D16_NV_GT64)
 #if !defined(D16_SPLIT_DEVICE)
 #error "D16_NV_GT64: the body's generated split header (core/soft/gpu/generated/split_<tag>.cuh) comes before l3.cuh"
@@ -76,7 +76,7 @@ constexpr int kZoneWords = 6;         // zone words in shared memory, at least (
 constexpr int kTapeNpose = 32;        // the tape's POSE block (k_pre writes it): the G1's 32 bodies
 
 // the launcher's check of a tape's stride (host side: no device assert in the kernel)
-#if defined(D16_NV_GT64)   // B3c: a phase B record's layout needs the limit count and the split words (tape.h)
+#if defined(D16_NV_GT64)   // a phase B record's layout needs the limit count and the split words (tape.h)
 inline bool kpost_tape_ok(const void* tape, long long stride, int nv, int nc, int nrh, int nq, int npose, int nmus, bool lq, int nlim,
                           int mwords) {
   return tape == nullptr || stride >= tape_layout(nq ? nq : nv + 1, nv, nc, nrh, npose ? npose : kTapeNpose, nmus, lq, nlim, mwords).words;
@@ -116,7 +116,7 @@ __device__ long long* g_l3_sub;
 #define L3_SUB_COUNT(k, v) do { } while (0)
 #endif
 
-// The model's compile-time options (engine C, the 14x, 2026-11-02). The defaults are the G1's, so its instantiations do not
+// The model's compile-time options (the 14x). The defaults are the G1's, so its instantiations do not
 // change. kEuler: MuJoCo's Euler with explicit damping (EULERDAMP off, MuscleMimic's training setup; the damping is in
 // qfrc_smooth): qvel' = qvel + h a*, no implicitfast factor, and no L_Q in the tape. kNball: ball joints integrated after
 // the free root (mju_quatIntegrate: wxyz qpos, angular velocity in the child's frame, the root rotation's step), one lane
@@ -133,8 +133,8 @@ struct EulerOpts {
   static constexpr int kNball = 0, kNq = 0, kNpose = 0;
 };
 // the tape's MUS count (an options type may omit kNmus: 0, no MUS block). The record has no L_Q block in the Euler form
-// (tape_layout's lq = !kEuler: the afde993c, the 14x record of 1,792 words)
-#if defined(D16_NV_GT64)   // B3c: the body's limit count (the record's clamp words hold its active-limit mask): required for a phase B body
+// (tape_layout's lq = !kEuler: the 14x record of 1,792 words)
+#if defined(D16_NV_GT64)   // the body's limit count (the record's clamp words hold its active-limit mask): required for a phase B body
 template <class O, class = void> struct OptNlim { static constexpr int value = -1; };
 template <class O> struct OptNlim<O, std::void_t<decltype(O::kNlim)>> { static constexpr int value = O::kNlim; };
 #define D16_L3_TAPE_LAYOUT(nq, nv, nc, nrh, np, nm, lq) tape_layout(nq, nv, nc, nrh, np, nm, lq, kTapeNlim, ::d16::split::WORDS)
@@ -155,16 +155,16 @@ __device__ __forceinline__ bool UNIFORM(bool c) { return __all_sync(kFull, c); }
 #error "D16_B416_KPOST9 is the 416's kpost14 layout lever (a phase B body, D16_NV_GT64); the 14x and G1 keep their layout"
 #endif
 template <class T, int NV, int NR> struct Shared {
-#if defined(D16_NV_GT64)   // B3c: M, H and their factor in the body's split storage (chol_split.cuh); xs: a vector in split order
+#if defined(D16_NV_GT64)   // M, H and their factor in the body's split storage (chol_split.cuh); xs: a vector in split order
   static constexpr int kTri = ::d16::split::WORDS;
 #else
   static constexpr int kTri = NV * (NV + 1) / 2;
 #endif
   T L[kTri];   // (v3e: M, qfrc_smooth and qacc_smooth are read from the world's input in global memory through __ldg)
-#if defined(D16_NV_GT64)   // (after L, which must stay the struct's first member: tape_copy_factor moves it four words at a time, 16-byte aligned. B3d, 11-08:
+#if defined(D16_NV_GT64)   // (after L, which must stay the struct's first member: tape_copy_factor moves it four words at a time, 16-byte aligned;
   T xs[NV];                //  placed before L, it put L at word 77 and the taped forward faulted with a misaligned address on the device)
 #endif
-#if defined(D16_B416_KPOST9)   // (11-09; tools/d16_bodies/kpost9/PREREG_KPOST9.md, deck-only) Mv right after xs, where it is 16-byte aligned: the struct's two
+#if defined(D16_B416_KPOST9)   // (deck-only) Mv right after xs, where it is 16-byte aligned: the struct's two
   alignas(16) T Mv[NV];        // alignment paddings (4 B before Mv, 12 B before col) go, so <float, 77, 128> is 10,240 B and kpost14 runs 9 worlds per SM, not 8
 #endif
   T qacc[NV], Ma[NV], grad[NV], Mgrad[NV], search[NV], qfrc_c[NV], rinv[NV];
@@ -206,7 +206,7 @@ template <class T> struct Args {
   long long tape_stride;   // words between consecutive worlds' records: REQUIRED with a tape (contiguous callers pass the
                            // record's words, the world-major [nw][nsub][words] tape passes nsub x words with tape = base +
                            // substep x words). The LAUNCHER asserts tape_stride >= the record's words (kpost_tape_ok):
-                           // a device assert in this kernel cost ~1.8k SASS instructions and ~9% (A/B, 11-02)
+                           // a device assert in this kernel cost ~1.8k SASS instructions and ~9% (A/B)
 };
 
 template <class T> __device__ __forceinline__ T warp_sum(T v) {
@@ -254,7 +254,7 @@ template <class T, int NV> __device__ void matvec(const T* A, const T* v, T* out
   __syncwarp();
 }
 
-// B3c: k_post's M and H operations on a phase B body's split storage (PHASE_B.md items 1 and 6). The solve's call sites name them
+// k_post's M and H operations on a phase B body's split storage. The solve's call sites name them
 // through the L3_* macros below; without D16_NV_GT64 each macro expands to the dense call as it was, token for token.
 #if defined(D16_NV_GT64)
 // the split word of the dense entry (i, j), either order; -1 where the split holds a structural zero (gen_split.py's gSplitWord)
@@ -543,7 +543,7 @@ template <class T> struct WorldIn {
 // (jv: out = J v - sub; jtf: out = J' f over the rows with f != 0; assemble_factor: H at the zones s.zw into s.L, factored)
 template <class T, int NV, int NR, class Rows, class Opt = ImplicitFastOpts>
 __device__ void solve(const Args<T>& A, Shared<T, NV, NR>& s, const WorldIn<T>& in, const Rows& R, int w, int lane) {
-#if defined(D16_NV_GT64)   // B3c: M's and H's words in the split storage (the dense outputs below copy as many)
+#if defined(D16_NV_GT64)   // M's and H's words in the split storage (the dense outputs below copy as many)
   constexpr int RT = NR / 32, NTRI = ::d16::split::WORDS;
 #else
   constexpr int RT = NR / 32, NTRI = NV * (NV + 1) / 2;
@@ -560,7 +560,7 @@ __device__ void solve(const Args<T>& A, Shared<T, NV, NR>& s, const WorldIn<T>& 
   const T* aref = in.aref;
   const int nefc = in.nefc;
   const unsigned cl0 = in.cl0, cl1 = in.cl1;
-#if defined(D16_NV_GT64)   // B3c: implicitfast's L_Q and the actuator clamp words cover NV <= 64; a phase B body runs Euler
+#if defined(D16_NV_GT64)   // implicitfast's L_Q and the actuator clamp words cover NV <= 64; a phase B body runs Euler
   static_assert(Opt::kEuler, "a phase B body (NV > 64) runs the Euler form: no implicitfast factor in k_post");
 #endif
   const T tol = A.tol;
@@ -570,7 +570,7 @@ __device__ void solve(const Args<T>& A, Shared<T, NV, NR>& s, const WorldIn<T>& 
     R.tape_overflow(A, w, lane);
     // not solved: the substep HOLDS the state (q1 = q, v1 = v, the warm start carried, a_adv 0), a defined output whose VJP is the
     // identity (the G1 adjoint skips the record, shell_adj.h; the 14x's training path fails fast on the record, train14.Window14).
-    // Before 11-11 nothing was written here and the ping-pong output kept stale memory (the G1's substep 1: the slot's state from a
+    // Earlier nothing was written here and the ping-pong output kept stale memory (the G1's substep 1: the slot's state from a
     // window earlier, zeros in the first window; the 14x: the state two substeps back)
     {
       const int nq = A.nq;
@@ -740,13 +740,13 @@ __device__ void solve(const Args<T>& A, Shared<T, NV, NR>& s, const WorldIn<T>& 
   L3_MARK(10);
   // implicitfast (step.h): qH = M + h kd on the unclamped actuated dofs; a_adv = qH^-1 (qfrc_smooth + qfrc_constraint).
   // The Euler form (Opt::kEuler: a_adv = a*; no dense LQ output, no tape L_Q) compiles it out through constant guards at
-  // this scope: an if constexpr block around it moved one instruction in four of the G1 build's functions (P37e bisection,
-  // L3_RESULTS.md), and the G1's SASS must stay identical
+  // this scope: an if constexpr block around it moved one instruction in four of the G1 build's functions,
+  // and the G1's SASS must stay identical
   for (int e = lane; e < (Opt::kEuler ? 0 : NTRI); e += 32) s.L[e] = __ldg(M + e);
   __syncwarp();
   for (int i = lane; i < NV; i += 32) {
     const T kd = Opt::kEuler ? T(0) : A.kd[i];
-#if defined(D16_NV_GT64)   // B3c: a phase B body runs Euler (asserted in solve), where no dof is clamped here; no shift past bit 31
+#if defined(D16_NV_GT64)   // a phase B body runs Euler (asserted in solve), where no dof is clamped here; no shift past bit 31
     const bool clamped = i < 64 && ((i < 32 ? cl0 >> i : cl1 >> (i - 32)) & 1u) != 0u;
 #else
     const bool clamped = ((i < 32 ? cl0 >> i : cl1 >> (i - 32)) & 1u) != 0u;
@@ -787,7 +787,7 @@ __device__ void solve(const Args<T>& A, Shared<T, NV, NR>& s, const WorldIn<T>& 
     A.flags[w] = flags; A.niter[w] = niter; A.nls[w] = nls; A.nfact[w] = nfact;
   }
   if constexpr (Opt::kNball > 0) {   // the root's rotation on lane 0, ball b on lane 1 + b: one inline quat_integrate (a
-    // second copy beside the root's raised the kernel's spills 32 -> 80 B and cost +3.9%, P37e)
+    // second copy beside the root's raised the kernel's spills 32 -> 80 B and cost +3.9%)
     static_assert(Opt::kNball <= 31, "one lane per ball");
     if (lane <= Opt::kNball) {
       int qa = 3, da = 3;
@@ -838,9 +838,9 @@ template <class T, int NV, int NR> struct DenseRows {
 // assembly stages each active contact's J in a shared double buffer with the next contact's loads in flight; J'f loads one
 // contact ahead.
 #if defined(D16_NV_GT64)
-// B3c (2026-11-08; PHASE_B.md items 2, 3 and 5): the phase B body's contact side. KD 20 support slots in five dof words per
-// contact, three dofs per lane in J'f (NV <= 96), dof masks of three words (the 2-word mask's shift past dof 63 was undefined,
-// section 6.4), and up to four limit rows per lane (nlim <= 128; the 416 has 100 limits). Arithmetic and order as the 14x
+// The phase B body's contact side. KD 20 support slots in five dof words per
+// contact, three dofs per lane in J'f (NV <= 96), dof masks of three words (the 2-word mask's shift past dof 63 was undefined),
+// and up to four limit rows per lane (nlim <= 128; the 416 has 100 limits). Arithmetic and order as the 14x
 // path in the #else branch, which stays as it was token for token.
 constexpr int kConW = 5, kLimJ = 4, kPairJ = 7;   // dof words per contact, limit rows per lane, slot pairs per lane
 // a support slot's dof from the contact's five packed dof words (slot s may be a runtime value)
@@ -1248,7 +1248,7 @@ template <class T, int NV, int NR, int NC, int NRH, int KD>
 __device__ __noinline__ int hand_assemble_factor(Shared<T, NV, NR>& s, const T* rec, int ncon, int nlim, ConLane<T> cl,
                                                  int lane) {
   constexpr HandLayout H = D16_L3_HAND_LAYOUT(NV, NC, NRH, KD);
-#if defined(D16_NV_GT64)   // B3c: M's words in the split storage, copied as they are (L2 wrote them in kernel P's layout)
+#if defined(D16_NV_GT64)   // M's words in the split storage, copied as they are (L2 wrote them in kernel P's layout)
   constexpr int NTRI = ::d16::split::WORDS, NPAIR = KD * (KD + 1) / 2, PJ = (NPAIR + 31) / 32, NJ = 3 * KD;
 #else
   constexpr int NTRI = NV * (NV + 1) / 2, NPAIR = KD * (KD + 1) / 2, PJ = (NPAIR + 31) / 32, NJ = 3 * KD;
@@ -1361,10 +1361,10 @@ __device__ __noinline__ int hand_assemble_factor(Shared<T, NV, NR>& s, const T* 
 
 // v3m: a packed factor (NV x NV lower, TRI order) into a tape block of nwords words: the entries by 16-byte vectors, the last
 // ntri % 4 and the block's padding (zero words) by scalars. This is tape.h's tape_pack_range for a packed factor (ld 0),
-// word for word (T1 checks it bitwise against the CPU writer); the block and s.L are 16-byte aligned
+// word for word (checked bitwise against the CPU writer); the block and s.L are 16-byte aligned
 template <class T, int NV>
 __device__ __forceinline__ void tape_copy_factor(T* dst, const T* L, int nwords, int lane) {
-#if defined(D16_NV_GT64)   // B3c: the factor is the split storage's words, copied in their own order
+#if defined(D16_NV_GT64)   // the factor is the split storage's words, copied in their own order
   constexpr int NTRI = ::d16::split::WORDS, NG = NTRI / 4;
 #else
   constexpr int NTRI = NV * (NV + 1) / 2, NG = NTRI / 4;
@@ -1410,7 +1410,7 @@ template <class T, int NV, int NR, int NC, int NRH, int KD, class Opt = Implicit
     if (!A.tape) return;
     // L_H's block ends at L_Q, or without L_Q at the next block present (its padding words are written 0, as the packer's)
     constexpr int kLHEnd = TL.LQ >= 0 ? TL.LQ : (TL.npose > 0 ? TL.pose : (TL.nmus > 0 ? TL.mus : TL.words));
-#if defined(D16_NV_GT64)   // B3c: the block holds the split storage's words
+#if defined(D16_NV_GT64)   // the block holds the split storage's words
     static_assert(TL.LH % 4 == 0 && kLHEnd % 4 == 0 && kLHEnd - TL.LH >= ::d16::split::WORDS, "16-byte factor blocks");
 #else
     static_assert(TL.LH % 4 == 0 && kLHEnd % 4 == 0 && kLHEnd - TL.LH >= NV * (NV + 1) / 2, "16-byte factor blocks");
@@ -1424,7 +1424,7 @@ template <class T, int NV, int NR, int NC, int NRH, int KD, class Opt = Implicit
     constexpr TapeLayout TL = D16_L3_TAPE_LAYOUT(kTapeNq, NV, NC, NRH, kTapeNp, kTapeNm, kTapeLQ);
     if (!A.tape) return;
     constexpr HandLayout H = D16_L3_HAND_LAYOUT(NV, NC, NRH, KD);
-    const T mn = rec[H.min_nu];   // the hand's min_nu (31232470: L2's warm min over non-plane contacts, +inf without one)
+    const T mn = rec[H.min_nu];   // the hand's min_nu (L2's warm min over non-plane contacts, +inf without one)
     TapeIn<T> in;
     in.ncon = ncon; in.nefc = nefc; in.nlim = nlim; in.niter = niter;
     in.flags = tape_flags((flags & kFlagOverflow) != 0, (flags & kFlagCap) != 0, (flags & kFlagWarm) != 0,

@@ -1,12 +1,12 @@
 #pragma once
-// Portions of this file are derived from NablaEngine (https://github.com/OamIcs/NablaEngine at 70d0c8c,
+// Portions of this file are derived from NablaEngine (https://github.com/sailab-ai/NablaEngine at 70d0c8c,
 // src/nablaengine/g1_engine/source.py: chol_solve_bcast's register-row factor with the transposed tail rows, the column
 // broadcast, the pivot lookahead and the rsqrt + Newton reciprocal; chol_resolve / chol_back32's blocked triangular solve),
 // Copyright 2026 The NablaEngine Authors, licensed under the Apache License, Version 2.0. Changed by this project: templated on
 // the scalar (double keeps sqrt and division), a pivot under mindiag clamped to mindiag with a count and its column below zeroed
 // (not MuJoCo's rule, see below), the factor separate from the solve with stored reciprocal pivots, a caller-provided
 // double-buffered column. See core/soft/NOTICE.md.
-// D16 shared Cholesky for one world per 32-thread block (engine C, 2026-11-02; for L3's Newton and implicitfast factors,
+// D16 shared Cholesky for one world per 32-thread block (for L3's Newton and implicitfast factors,
 // kernel P's chol(M) and the adjoint's L_H / L_Q solves). A symmetric positive matrix of order NV, 32 < NV <= 37 (the G1's 35,
 // the 14x's 37), as its
 // packed lower triangle TRI(i, j) = i (i + 1) / 2 + j in shared memory. Templated on the scalar T.
@@ -38,7 +38,7 @@ constexpr unsigned kFull = 0xffffffffu;
 __host__ __device__ constexpr int tri(int i, int j) { return i * (i + 1) / 2 + j; }
 
 __device__ __forceinline__ void load4(const float* p, float* o) {
-#if defined(D16_CPU_STANDIN)   // (tools/d16_bodies/cpu_cuda: a device's vector access faults on a misaligned address, a CPU's does not)
+#if defined(D16_CPU_STANDIN)   // (the CPU stand-in: a device's vector access faults on a misaligned address, a CPU's does not)
   cpu_cuda_align16(p, "chol::load4");
 #endif
   const float4 v = *reinterpret_cast<const float4*>(p);
@@ -79,7 +79,7 @@ __device__ __forceinline__ void pivot_inv(double piv, double& d, double& inv) {
   inv = 1.0 / d;
 }
 
-#if defined(D16_NV_LE32)   // a body with no tail rows (tools/d16_bodies/PORT_DESIGN.md section 6)
+#if defined(D16_NV_LE32)   // a body with no tail rows
 #include "chol_small.cuh"
 #else
 template <int NV> struct Dims {
@@ -95,7 +95,7 @@ template <int NV> struct Dims {
 // RHS (compile time, v3g): the forward solve fused in (NablaEngine's chol_solve_bcast form): lane k scales its y_k by the
 // pivot's reciprocal and y_k is broadcast with the step; on return b (shared NV vector) holds L^-1 b, and solve_bwd finishes
 // x = (L L')^-1 b. A compile-time flag, not a runtime test: v3c-b's `if (b)` made every shuffle of the Newton loop a WARPSYNC
-// call stub (L3_RESULTS.md 16:58).
+// call stub.
 template <class T, int NV, bool RHS = false>
 __device__ __forceinline__ int factor_regs(T (&a)[32], T (&tt)[Dims<NV>::NT], T (&tb)[Dims<NV>::NTB], T* L, T* rinv, T* col0,
                                            T* col1, T mindiag, int lane, T* b = nullptr) {
@@ -242,8 +242,8 @@ template <class T, int NV> __device__ __forceinline__ void set_rinv(const T* L, 
 // broadcast); tmp = L_kk^2 +- x_k^2, clamped to mindiag with a count; r = sqrt(tmp); each row i > k: L_ik = (L_ik +- s x_i) / c,
 // then x_i = c x_i - s L_ik, with c = r / L_kk and s = x_k / L_kk. MuJoCo's operations, with the stored reciprocal pivot in
 // place of the divisions and pivot_inv on the chain. Returns the clamped count (uniform; MuJoCo's caller then refactors).
-// v2 (no divergent regions: predicated stores and selects; an unrolled loop is priced by its instructions on the path,
-// step 5b): every lane owns row A = lane; lanes 0..NT-1 also own a tail row B = 32 + lane through columns 0..NT-1, where their
+// v2 (no divergent regions: predicated stores and selects; an unrolled loop is priced by its instructions on the
+// path): every lane owns row A = lane; lanes 0..NT-1 also own a tail row B = 32 + lane through columns 0..NT-1, where their
 // own rows finish, and then take it as row A, so columns NT..NV-1 update one row per lane. Row k's owner (lane k & 31, its row
 // A) keeps L_kk and 1 / L_kk in registers and broadcasts them with x_k, so no lane reads a shared word another lane writes.
 template <class T, int NV>
@@ -378,7 +378,7 @@ template <class T, int NV> __device__ __noinline__ void solve(const T* L, const 
 // broadcast from lane k, rows r > k lose L_rk y_k (one shuffle and one row load per column); the tail rows then subtract their
 // sums over rows 0..31 by warp reductions (3 row loads and 15 shuffles, against 96 broadcast loads column by column) and solve
 // their own block. solve_fwd then solve_bwd replaces solve's 8-row blocks
-// Tag (binding v10b, 2026-11-02): a caller outside k_post (the adjoint, Tag 1) gets its own instantiation. In the binding's
+// Tag (binding v10b): a caller outside k_post (the adjoint, Tag 1) gets its own instantiation. In the binding's
 // one translation unit a noinline function shared by k_post (<= 128 registers) and the adjoint (168) is compiled once for
 // both, and v10's shared solve_fwd / solve_bwd rescheduled k_post (SASS 1,884 lines different, +3% time, the same source).
 template <class T, int NV, int Tag = 0> __device__ __noinline__ void solve_fwd(const T* L, const T* rinv, T* x, int lane) {
@@ -450,7 +450,7 @@ template <class T, int NV, int Tag = 0> __device__ __noinline__ void solve_bwd(c
   }
   __syncwarp();
 }
-#if defined(D16_NV_GT64)   // a body with finger chains: the split factor over the dense core above (tools/d16_bodies/PHASE_B.md section 4)
+#if defined(D16_NV_GT64)   // a body with finger chains: the split factor over the dense core above
 #include "chol_split.cuh"
 #endif
 #endif  // D16_NV_LE32

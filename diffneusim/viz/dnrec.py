@@ -1,7 +1,6 @@
 """`.dnrec` parser: 12-byte fixed prefix + JSON header + float32 frame stream.
 
-See docs/engine/concepts/renderer.md for the format. Physics is produced by the engine
-(tools/viz/dump_dnrec.cpp); this only reads it back for rendering.
+Physics is produced by the engine; this only reads it back for rendering.
 """
 from __future__ import annotations
 
@@ -37,8 +36,8 @@ class DnRec:
             data = f.read()
         assert data[:4] == MAGIC, f"bad magic {data[:4]!r} (not a .dnrec)"
         version, hlen = struct.unpack_from("<II", data, 4)
-        # v1 = render trace; v2 = self-contained record (embedded model + extra state channels,
-        # dnrec-format.md). The reader is generic (iterates header channels), so v2 renders fine --
+        # v1 = render trace; v2 = self-contained record (embedded model + extra state channels).
+        # The reader is generic (iterates header channels), so v2 renders fine --
         # it just ignores the header["model"]/provenance + the extra z/tau/act/reward channels.
         assert version in (1, 2), f"unsupported .dnrec version {version}"
         self.header = json.loads(data[12:12 + hlen].decode("utf-8"))
@@ -87,7 +86,7 @@ class DnRec:
 
         Bodies that fall far BELOW the ground (e.g. the no-collider box/ellipsoid
         in the multibody scene, which honestly pass through the floor) are excluded
-        from the fit so they do not blow the camera out — the action stays framed
+        from the fit so they do not blow the camera out, and the action stays framed
         around the ground where the collidable bodies settle."""
         pose = self.pose()                       # (B, 7)
         origins = pose[:, :, 0:3]                 # (B, 3)

@@ -1,21 +1,22 @@
-"""ctypes loader of bindings/soft14_capi.cpp (the 14x soft law's CPU f64 reference, core/soft/x14/law14.h) from the law JSON
-tools/d16_14x/export_14x_law.py writes. Builds the library on first use when it is older than its sources."""
+"""ctypes loader of bindings/soft14_capi.cpp (the 14x soft law's CPU f64 reference, core/soft/x14/law14.h) from the law JSON.
+Builds the library on first use when it is older than its sources."""
 import ctypes
 import json
 import os
+from diffneusim.options import OPTIONS as _OPT
 
 import numpy as np
 
-from diffneusim._paths import ROOT as ROOT  # (3a) the repo root
+from diffneusim._paths import ROOT as ROOT  # the package directory
 SRC = [ROOT / "bindings" / "soft14_capi.cpp"] + sorted((ROOT / "core" / "soft" / "x14").glob("*.h")) + sorted((ROOT / "core" / "soft").glob("*.h"))
-EXTRA = os.environ.get("SOFT14_EXTRA", "").split()
+EXTRA = os.environ.get("SOFT14_EXTRA", "").split()   # developer flags only (a build-flag process variable); the body's own flag is below
 LIB = None   # set by build(): the library in the user's build cache (diffneusim._cache), never inside the package
-# the contact set: X14_VARIANT=mm (the default since 2026-11-03: MuscleMimic's floor contacts, FLOOR_CONTACT_TABLE.md, gates in
-# COMPOSED14.md) or e0 (the 10 foot spheres, CONTACT_PARAMS.md decision 1)
-VARIANT = os.environ.get("X14_VARIANT", "mm")
+# the contact set: X14_VARIANT=mm (the default: MuscleMimic's floor contacts) or e0 (the 10 foot spheres)
+VARIANT = _OPT.get("X14_VARIANT", "mm")
 assert VARIANT in ("mm", "e0"), f"X14_VARIANT={VARIANT!r}: mm or e0"
-# (3a) was: sys.path.insert(0, str(ROOT / "tools" / "d16_bodies"))
 from diffneusim.engine import d16_body as BODY  # noqa: E402
+if BODY.PHASE_B and "-DD16_NV_GT64" not in EXTRA:   # a phase B body's CPU library is the D16_NV_GT64 variant, from the body build as on
+    EXTRA = EXTRA + ["-DD16_NV_GT64"]                 # the GPU (d16_body.build_flags); no variable needs exporting
 LAW = BODY.LAW if BODY.TAG else ROOT / "models" / "derived" / ("e0_14x_soft_law_f1c2243ae6be449e" + ("_mmfloor" if VARIANT == "mm" else "") + ".json")
 D = ctypes.POINTER(ctypes.c_double)
 I = ctypes.POINTER(ctypes.c_int)
@@ -117,7 +118,7 @@ class Soft14:
 
 
 def from_old_engine(q, qd):
-    """the old engine's 14x state (core/dyn/articulated.h:70-81: qd[0:3] = root w, qd[3:6] = root v, both in the body frame) to the
+    """the previous DiffNeuSim engine's 14x state (qd[0:3] = root w, qd[3:6] = root v, both in the body frame) to the
     law's MuJoCo convention (qvel[0:3] = root v in the world frame, qvel[3:6] = root w in the body frame). q is the same layout
     (root position, quaternion wxyz, coordinates); ball qd is the child frame's w in both."""
     q = np.asarray(q, np.float64).copy(); qd = np.asarray(qd, np.float64)

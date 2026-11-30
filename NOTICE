@@ -2,10 +2,13 @@ DiffNeuSim
 Copyright 2026 The DiffNeuSim Authors
 
 The DiffNeuSim source code is licensed under the Apache License, Version 2.0
-(see LICENSE). The musculoskeletal body files under diffneusim/models/ are NOT covered
-by that licence alone: they derive from third-party models, and the most
-restrictive of those (MoBL-ARMS, BSD 3-Clause, non-commercial) applies to
-every shipped body. See section 2.
+(see LICENSE). Two groups of shipped files are NOT covered by that licence
+alone:
+- the musculoskeletal body files under diffneusim/models/ derive from
+  third-party models, and the most restrictive of those (MoBL-ARMS, BSD
+  3-Clause, non-commercial) applies to every shipped body (section 2);
+- the Unitree G1 meshes and MJCF are BSD 3-Clause (Unitree Robotics)
+  (section 4).
 
 The full text of every licence named below is in LICENSES/.
 
@@ -22,17 +25,21 @@ MuJoCo 3.16.0
   constraint rows, primal Newton solve with line search, implicitfast step,
   and the plane-ellipsoid collision. Changes: templated C++ (double, dual,
   float), restructuring, the tape record and lane-parallel GPU code. The
-  translated functions are cited per function in the source headers.
+  translated functions are cited per function in the source headers;
+  core/soft/NOTICE.md lists every derived file and its changes.
 
-NablaEngine (at 70d0c8c)
-  https://github.com/OamIcs/NablaEngine
+NablaEngine (at 70d0c8c6c5b6a8d8978d542c4c76f755cca0b820)
+  https://github.com/sailab-ai/NablaEngine (formerly
+  https://github.com/OamIcs/NablaEngine)
   Copyright 2026 The NablaEngine Authors
   Apache License, Version 2.0
   Portions derived: the tape record layout and flag bits, the compact
   contact-frame rows, the register-row Cholesky factor and blocked triangular
   solve, the exact line search, the per-contact Hessian coefficients and the
   support-mask J'f gather, and the explicit-rounding forward-kinematics forms.
-  Changes are stated in each derived file's header (see core/soft/NOTICE.md).
+  Changes are stated in each derived file's header and listed in
+  core/soft/NOTICE.md. NablaEngine's own NOTICE (it credits MuJoCo Warp and
+  MuJoCo Menagerie) is reproduced in section 6.
 
 
 2. Musculoskeletal models
@@ -42,16 +49,15 @@ The shipped bodies are, by muscle count: 290 muscles, M290C-SRC (Millard,
 elastic tendons), M290R-SRC (Millard, rigid tendons) and G290 (Geyer-Herr);
 356 muscles, M356C-SRC, M356R-SRC and G356-SRC (the same three laws); 416
 muscles, M416C-SRC (Millard, elastic tendons) and G416 (Geyer-Herr).
-Each body's muscle case (diffneusim/models/cases/<body>/case.json and case.bin: the
-engine's muscle, path and joint tables) is derived from its body file and
-carries the same terms as the body. diffneusim/models/BODIES.toml names each body's
-file, engine build and case. diffneusim/models/MANIFEST.toml lists every shipped file
-with its sha256. The bodies are
-converted from the MuJoCo MyoFullBody model of MuscleMimic Models, which builds
-on MyoSuite / myo_sim, which in turn were converted from the OpenSim models
-listed below.
+diffneusim/models/BODIES.toml names each body's file, engine build and case.
+diffneusim/models/MANIFEST.toml lists every shipped model file with its
+sha256. The bodies are converted from the MuJoCo MyoFullBody model of
+MuscleMimic Models (musclemimic-models 1.0.5), which builds on MyoSuite /
+myo_sim, which in turn were converted from the OpenSim models listed in
+a) to f) below.
 
-THE SHIPPED BODY FILES AND THEIR CASES ARE FOR NON-COMMERCIAL USE ONLY.
+THE SHIPPED BODY FILES AND EVERY FILE DERIVED FROM THEM ARE FOR
+NON-COMMERCIAL USE ONLY.
 The 356- and 416-muscle bodies contain the MoBL-ARMS arm muscles, arm and
 hand skeleton, muscle paths and inertias. The 290-muscle bodies have no arm
 muscles, but they keep the arm and hand bodies, welded, with the MoBL-ARMS
@@ -59,6 +65,38 @@ mass, centre of mass and inertia. The MoBL-ARMS terms (c) therefore apply to
 every shipped body.
 Commercial use requires a commercial licence from the MoBL-ARMS copyright
 holders.
+
+Files of a body (all carry the body's terms):
+  - the body file BODIES.toml names (diffneusim/models/<file>.dnmodel);
+  - its keyframe, <file>_qk.txt, where one ships;
+  - its muscle case, diffneusim/models/cases/<body>/case.json and case.bin
+    (the engine's muscle, path and joint tables, derived from the body);
+  - its contact laws, diffneusim/models/derived/d16_soft_law_<build>*.json;
+  - for the 416-muscle bodies, the expanded MJCF
+    diffneusim/models/derived/d16_expanded_<build>.xml;
+  - the generated body headers of its build under
+    diffneusim/core/soft/gpu/generated/.
+
+Sources of each body (muscle counts from the Millard bodies' own conversion
+record, the _conversion.sources field of each .dnmodel):
+
+  body                   trunk   legs    arms    hand and wrist   hand
+                         (b)     (a)     (c)     (d)              (e)
+  M290C-SRC, M290R-SRC   210     80      -       -                -
+  M356C-SRC, M356R-SRC   210     80      52      14               -
+  M416C-SRC              210     80      52      58               16
+
+  (a) 80 leg muscles; legs and pelvis. (b) 210 trunk muscles; lumbar spine.
+  (c) 52 arm muscles; arm and hand skeleton, paths and inertias (in the
+  290-muscle bodies only the welded arm and hand bodies' mass, centre of mass
+  and inertia). (d) the hand and wrist model's muscle parameters (in the
+  356-muscle bodies 14 forearm muscles, whose values equal the MoBL-ARMS
+  ones). (e) the parameters of the 16 hand interossei of the 416-muscle
+  bodies, and the hand bone geometry via MyoHand in every body.
+  The Geyer-Herr bodies G290, G356-SRC and G416 carry no conversion record;
+  each has the skeleton and muscle set of the Millard body with the same
+  muscle count, from the same sources (G416 keeps the 2nd-Hand placeholder
+  parameters of the 16 interossei, see the README), so the same terms apply.
 
 a) Rajagopal et al. 2016 full-body gait model
    https://simtk.org/projects/full_body
@@ -68,7 +106,7 @@ a) Rajagopal et al. 2016 full-body gait model
    (https://simtk.org/projects/fbmodpassivecal, MIT, Copyright (c) 2020,
    Stanford University), as distributed in opensim-org/opensim-models
    (RajagopalLaiUhlrich2023.osim).
-   Used in: all three bodies (80 leg muscles, legs, pelvis).
+   Used in: every body (the 80 leg muscles, legs, pelvis).
    Licence texts: LICENSES/MIT-Rajagopal2016-full_body.txt,
    LICENSES/MIT-Lai2017-model-high-flex.txt,
    LICENSES/MIT-Uhlrich2022-fbmodpassivecal.txt
@@ -76,7 +114,7 @@ a) Rajagopal et al. 2016 full-body gait model
 b) Christophy et al. 2012 constrained lumbar spine model (Lumbar_C_210)
    https://simtk.org/projects/lumbarspine
    MIT. Copyright (c) 2010, University of California at Berkeley.
-   Used in: all three bodies (210 trunk muscles, lumbar spine).
+   Used in: every body (the 210 trunk muscles, lumbar spine).
    Licence text: LICENSES/MIT-Christophy2012-lumbarspine.txt
 
 c) MoBL-ARMS upper limb model
@@ -95,10 +133,11 @@ c) MoBL-ARMS upper limb model
      McFarland DC, McCain EM, Poppo MN, Saul KR. Spatial Dependency of
      Glenohumeral Joint Stability During Dynamic Unimanual and Bimanual
      Pushing and Pulling. J Biomech Eng. 2019; 141(5): 051006.
-   Used in: M356C-SRC (52 arm muscles, arm and hand skeleton, paths and
-   inertias via MyoArm); M290C-SRC and M290R-SRC (the welded arm and hand
-   bodies' mass, centre of mass and inertia).
-   Licence text: LICENSES/BSD-3-Clause-NC-MoBL-ARMS.txt
+   Used in: M356C-SRC, M356R-SRC, G356-SRC, M416C-SRC and G416 (the 52 arm
+   muscles, arm and hand skeleton, paths and inertias, via MyoArm);
+   M290C-SRC, M290R-SRC and G290 (the welded arm and hand bodies' mass,
+   centre of mass and inertia).
+   Licence text: LICENSES/LicenseRef-BSD-3-Clause-NC-MoBL-ARMS.txt
 
 d) ARMS Lab hand and wrist model 4.3
    https://simtk.org/projects/arms_hand_model
@@ -110,71 +149,86 @@ d) ARMS Lab hand and wrist model 4.3
      McFarland DC, Binder-Markey BI, Nichols JA, Wohlman SJ, de Bruin M,
      Murray WM. A Musculoskeletal Model of the Hand and Wrist Capable of
      Simulating Functional Tasks. bioRxiv 2021,
-     doi:10.1101/2021.12.28.474357.
-   Used in: M356C-SRC (14 forearm muscle parameters, which are identical to
-   the MoBL-ARMS values).
-   Licence text: LICENSES/BSD-3-Clause-NC-ARMS-hand-wrist-4.3.txt
+     doi:10.1101/2021.12.28.474357 (published as IEEE Trans Biomed Eng.
+     2023; 70(5): 1424-1435, doi:10.1109/TBME.2022.3217722).
+   Used in: M356C-SRC, M356R-SRC and G356-SRC (14 forearm muscle parameters,
+   which are identical to the MoBL-ARMS values); M416C-SRC and G416 (58
+   muscles' parameters).
+   Licence text: LICENSES/LicenseRef-BSD-3-Clause-NC-ARMS-hand-wrist-4.3.txt
 
 e) 2nd-Hand finger model (Lee et al. 2015)
    https://simtk.org/projects/hand_muscle
    MIT. Copyright (c) 2015, Stanford University.
-   Used in: the hand bone geometry via MyoHand (welded in all three bodies);
-   the thorax render mesh (diffneusim/models/fullbody_meshes/thorax.stl, converted from
-   this package's thorax.vtp).
+   Used in: the hand bone geometry via MyoHand (welded in the 290- and
+   356-muscle bodies); the 16 hand interossei of M416C-SRC and G416 (their
+   anatomy; G416 keeps this model's placeholder parameters, M416C-SRC
+   corrects them from d)); the thorax render mesh
+   (diffneusim/models/fullbody_meshes/thorax.stl, converted from this
+   package's thorax.vtp).
    Licence text: LICENSES/MIT-Lee2015-hand_muscle.txt
 
 f) OpenSim Models and Examples (bone geometry)
    https://simtk.org/projects/opensim
    CC BY 3.0. Copyright (C) 2013 Stanford University.
+   Used in: the render meshes diffneusim/models/fullbody_meshes/ that are
+   OpenSim geometry; diffneusim/models/fullbody_meshes/NOTICE gives the
+   licence of every mesh file.
    Licence text: LICENSES/CC-BY-3.0-OpenSim-geometry.txt
 
 g) MyoSuite, myo_sim and MuscleMimic Models
    https://github.com/MyoHub/myosuite, https://github.com/MyoHub/myo_sim,
-   MuscleMimic Models (the MyoFullBody fork of myo_sim)
+   MuscleMimic Models: musclemimic-models 1.0.5
+   (https://github.com/amathislab/musclemimic_models, tag v1.0.5; also on
+   PyPI as musclemimic-models 1.0.5), the MyoFullBody fork of myo_sim.
    Apache License, Version 2.0 (LICENSE).
-   The MuscleMimic Models NOTICE is reproduced verbatim in section 5. It
-   attributes simtk.org/projects/lumbarspine to Bruno et al. 2015 and
-   simtk.org/projects/hand_muscle to McFarland et al. 2019; the SimTK project
-   pages name Christophy et al. 2012 and Lee et al. 2015 (the 2015 "Finger
-   Muscle Attachments for an OpenSim Upper-Extremity Model"). Sections 2a-2f
-   above follow the project pages.
+   The MuscleMimic Models NOTICE is reproduced in section 5, with one
+   punctuation change. It attributes simtk.org/projects/lumbarspine to Bruno
+   et al. 2015 and simtk.org/projects/hand_muscle to McFarland et al. 2019;
+   the SimTK project pages name Christophy et al. 2012 and Lee et al. 2015
+   (the 2015 "Finger Muscle Attachments for an OpenSim Upper-Extremity
+   Model"). Sections 2a-2f above follow the project pages.
 
 Modifications made by this project: conversion of the MuJoCo MJCF models into
 the .dnmodel format; the Millard 2013 muscle-tendon model with each source's
 original OpenSim muscle parameters; rigid-tendon variants; contact, joint and
-muscle-path changes. Each body file records its build provenance.
+muscle-path changes. Each Millard body file records its build provenance.
 
 
-3. Training start states
-------------------------
+3. Training start states and the G1 benchmark code
+---------------------------------------------------
 
-The walking start pose is mapped from SCONE's InitStateGait10.zml
-(https://github.com/tgeijten/scone-core, Apache License, Version 2.0, at a
-commit after the 2021-03-05 relicensing; the file is byte-identical to the
-one at the current main branch).
+The walking start pose (SCONE) and the vendored InstantMimic code are part
+of diffneusim-experiments and are listed in its NOTICE.
 
 
 4. Unitree G1
 -------------
 
-The G1 robot model (diffneusim/models/unitree_g1.dnmodel, diffneusim/models/unitree_g1_selfcol.dnmodel)
-is converted from the Unitree G1 (29 DoF) model as distributed in mjlab
-(https://github.com/mujocolab/mjlab, at commit 8bb2bc9e187797689ec82c78c35019afd2fd0376),
-Apache License, Version 2.0 (diffneusim/models/source/unitree_g1/LICENSE.mjlab; provenance in
+The G1 robot meshes and MJCF (diffneusim/models/source/unitree_g1/assets/*.STL
+and g1.xml) are the Unitree G1 (29 DoF) description of MuJoCo Menagerie
+(https://github.com/google-deepmind/mujoco_menagerie, unitree_g1/), which
+derives from unitreerobotics/unitree_ros, as vendored by mjlab
+(https://github.com/mujocolab/mjlab, at commit
+8bb2bc9e187797689ec82c78c35019afd2fd0376).
+  Copyright (c) 2016-2023 HangZhou YuShu TECHNOLOGY CO.,LTD.
+  ("Unitree Robotics"). BSD 3-Clause License.
+  Licence text: LICENSES/BSD-3-Clause-Unitree-G1.txt, and a copy beside
+  the files (diffneusim/models/source/unitree_g1/LICENSE).
+mjlab's edits to g1.xml, g1_constants.py and mjlab_compiled_reference.json
+(this project's dump of mjlab's compiled model) are Apache License, Version
+2.0 (diffneusim/models/source/unitree_g1/LICENSE.mjlab; provenance in
 diffneusim/models/source/unitree_g1/UPSTREAM.md).
-
-InstantMimic (https://github.com/Scripter36/InstantMimic, at commit
-947430eeb70df65eab0595585f357b198f510cc5), Apache License, Version 2.0,
-Copyright 2026 Ikjun Choi, Geonho Leem: four modules vendored unchanged in
-diffneusim/third_party/instantmimic_947430ee/ (its LICENSE and NOTICE are beside them),
-used for the G1 tracking benchmark's reference and metrics.
-
-The G1 side-kick motion is NOT shipped: its source licence is not confirmed.
-The G1 task fetches it from its public source and checks it by sha256.
+The converted G1 files (diffneusim/models/unitree_g1.dnmodel,
+diffneusim/models/unitree_g1_selfcol.dnmodel and
+diffneusim/models/derived/unitree_g1_soft_law.json) carry both terms.
 
 
-5. MuscleMimic Models NOTICE (reproduced verbatim)
---------------------------------------------------
+5. MuscleMimic Models NOTICE (reproduced, with one punctuation change)
+---------------------------------------------------------------------
+
+Upstream (musclemimic-models 1.0.5) joins "foot, patella" and "both R and L"
+in the leg bones line with a dash; here that line reads "foot and patella,
+both R and L". Everything else is as upstream.
 
 MuscleMimic Models
 Copyright 2026 MuscleMimic Team
@@ -253,7 +307,7 @@ Z axis.
       Left-side (_l): Z-axis mirror of myo_sim right-side meshes
 
     Leg bones           -> myo_sim (see 2 above)
-      (pelvis, femur, tibia, fibula, talus, foot, patella — both R and L)
+      (pelvis, femur, tibia, fibula, talus, foot and patella, both R and L)
 
     Torso/spine bones   -> myo_sim (see 2 above)
       (sacrum, lumbar1-5, thoracic1_s-12_s, thorax)
@@ -272,3 +326,26 @@ Modifications from upstream MyoSuite/myo_sim models:
   - Added explicit collision pairs for self-contact (leg-leg, arm-leg, etc.)
   - Refined muscle attachment sites based on cadaver and MRI validation data
   - Generated left-side mirror variants (_l) from myo_sim right-side meshes
+
+6. NablaEngine NOTICE (at 70d0c8c6c5b6a8d8978d542c4c76f755cca0b820, reproduced verbatim)
+------------------------------------------------------------------------------------------
+
+NablaEngine
+Copyright 2026 The NablaEngine Authors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes code derived from MuJoCo Warp
+(https://github.com/google-deepmind/mujoco_warp), Copyright 2025 The Newton Developers,
+licensed under the Apache License, Version 2.0. Parts of that code follow MuJoCo
+(https://github.com/google-deepmind/mujoco), Copyright 2021 DeepMind Technologies Limited,
+licensed under the Apache License, Version 2.0.
+
+The model fixtures/mjlab/g1_train.mjb is derived from the Unitree G1 description of
+MuJoCo Menagerie (https://github.com/google-deepmind/mujoco_menagerie), Copyright (c)
+2016-2023 HangZhou YuShu TECHNOLOGY CO.,LTD. ("Unitree Robotics"), licensed under the
+BSD 3-Clause License (see fixtures/mjlab/LICENSE). Its modifications follow the G1
+configuration of mjlab (https://github.com/mujocolab/mjlab), Copyright 2025, The mjlab
+Developers, licensed under the Apache License, Version 2.0.
+
+THIRD_PARTY_NOTICES.md lists the files concerned, their sources and the changes made.

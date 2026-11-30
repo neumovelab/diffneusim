@@ -4,20 +4,21 @@ models/derived/unitree_g1_soft_law.json. Builds the library on first use when it
 import ctypes
 import json
 import os
+from diffneusim.options import OPTIONS as _OPT
 import pathlib
 
 import numpy as np
 
-from diffneusim._paths import ROOT as ROOT  # (3a) the repo root
+from diffneusim._paths import ROOT as ROOT  # the package directory
 SRC = [ROOT / "bindings" / "soft_capi.cpp"] + sorted((ROOT / "core" / "soft").glob("*.h"))
 # SOFT_CAPI_EXTRA: extra compiler flags (e.g. -ffp-contract=off for a no-FMA corpus); the flags are part of the build's content tag,
 # so such a build never replaces or is mistaken for the default one
 EXTRA = os.environ.get("SOFT_CAPI_EXTRA", "").split()
 LIB = None   # set by build(): the library in the user's build cache (diffneusim._cache), never inside the package
 LAW_PROD = ROOT / "models" / "derived" / "unitree_g1_soft_law.json"
-# D16_G1_LAW: another law file for the same G1 (E3's floor-only law, tools/d16_e2/floor_only_law.py); soft_engine.py asserts
+# D16_G1_LAW: another law file for the same G1 (a floor-only law, for example); soft_engine.py asserts
 # that it differs from the production law in its pairs only. Unset: the production law, as before.
-LAW = pathlib.Path(os.environ["D16_G1_LAW"]) if os.environ.get("D16_G1_LAW") else LAW_PROD
+LAW = pathlib.Path(_OPT["D16_G1_LAW"]) if _OPT.get("D16_G1_LAW") else LAW_PROD
 
 D = ctypes.POINTER(ctypes.c_double)
 I = ctypes.POINTER(ctypes.c_int)
@@ -39,7 +40,7 @@ def ptr(a, kind):
 
 class Soft:
     def __init__(self, law_path=LAW, solimp0=None):
-        """solimp0: override solimp[0] (d0) of every pair and joint (the 10-31 training setting d0 = 0, which MuJoCo's
+        """solimp0: override solimp[0] (d0) of every pair and joint (the training setting d0 = 0, which MuJoCo's
         getsolparam clamps to mjMINIMP = 1e-4); None keeps the scene's."""
         build()
         self.lib = ctypes.CDLL(str(LIB))
@@ -63,14 +64,14 @@ class Soft:
             ptr(k["pos"], "d"), ptr(k["quat"], "d"), ptr(k["ipos"], "d"), ptr(k["iquat"], "d"), ptr(k["mass"], "d"),
             ptr(k["inertia"], "d"), ptr(k["axis"], "d"), ptr(k["invw"], "d"), ptr(k["arm"], "d"), ptr(k["grav"], "d")))
         # the law and the actuators are pushed here, eagerly: a model without them steps with no actuator term (a silent
-        # zero engine B hit on its first run, 2026-11-02); the C side now also refuses a step on a model missing either
+        # zero engine B hit on its first run); the C side now also refuses a step on a model missing either
         _init_law(self)
         _init_act(self)
         self.anchor = None                            # COMDR: (body, off [n, 3]) once set_anchor_ipos_offset ran
 
     def smooth(self, qpos, qvel, anchor_ipos_offset=None, anchor_body=None):
         """xpos, xquat, M, qfrc_bias at one state; with anchor_ipos_offset [3] (m) the body anchor_body's ipos shifted by it
-        (COMDR, tools/g1_seconds/COMDR_DESIGN.md; line 23's MuJoCo parity of M and qfrc_bias)"""
+        (COMDR; for the MuJoCo parity check of M and qfrc_bias)"""
         qpos = np.ascontiguousarray(qpos, np.float64)
         qvel = np.ascontiguousarray(qvel, np.float64)
         xpos, xquat = np.zeros((self.nb, 3)), np.zeros((self.nb, 4))
@@ -248,7 +249,7 @@ def qpos_raw_to_tangent(self, q, dq):
 
 
 def control_step_jvp_tan(self, qpos, qvel, warm, ctrl, vq, vv, vu, foot_friction=-1.0, nsub=None, iterations=0, tolerance=0.0):
-    """control_step_jvp with the qpos output in the tangent (the agreed VJP convention, 59 11:2x): returns (qpos, qvel, warm,
+    """control_step_jvp with the qpos output in the tangent (the VJP convention): returns (qpos, qvel, warm,
     dq_tan [ndir, nv], dv [ndir, nv], flags). The tangent is taken at the OUTPUT qpos."""
     q1, v1, w1, dq, dv, fl = self.control_step_jvp(qpos, qvel, warm, ctrl, vq, vv, vu, foot_friction, nsub, iterations, tolerance)
     return q1, v1, w1, self.qpos_raw_to_tangent(q1, dq), dv, fl
@@ -287,7 +288,7 @@ def _batch_inputs(self, qpos, qvel, warm, ctrl, foot_friction):
 
 def control_step_batch(self, qpos, qvel, warm, ctrl, foot_friction, nsub=None, iterations=0, tolerance=0.0, nthreads=1,
                        bodies=None):
-    """d5's API (A) +: one control step for n envs in MuJoCo's native layout. qpos [n, nq], qvel [n, nv], warm [n, nv],
+    """One control step for n envs in MuJoCo's native layout. qpos [n, nq], qvel [n, nv], warm [n, nv],
     ctrl [n, nu], foot_friction scalar or [n]; bodies: body indices (Soft.body_ids) whose frames at the output state are
     returned. Returns dict(qpos, qvel, warm, stats [n, nsub, 6] (ncon, nefc, niter, warm_used, decision hash lo / hi),
     xpos [n, nbt, 3], xquat [n, nbt, 4], and the bodies' world velocities at the output state as the trainer defines them

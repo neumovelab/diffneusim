@@ -1,13 +1,13 @@
 #pragma once
 // D16: the explicitly rounded forward kinematics of one body, shared by kernel P (L1) and the adjoint's replay
-// (d5's adj_fk_pullback): both call THESE functions, so the replay reproduces the forward's poses bit for bit. Every
+// (adj_fk_pullback): both call THESE functions, so the replay reproduces the forward's poses bit for bit. Every
 // operation is an IEEE intrinsic that is never contracted (__fmul_rn / __dmul_rn, __fadd_rn / __dadd_rn, __fmaf_rn / __fma_rn),
 // so the bits do not depend on the calling kernel, its register pressure or -fmad; sincos and the IEEE sqrt / division are
 // the architecture's and deterministic on one GPU (NablaEngine source.py's note on its _rn forms, which these follow).
 // Templated on the scalar (float: production; double: the f64 build that gates correctness against core/soft/kin.h).
 // Model-independent.
 //
-// Portions translated from NablaEngine (https://github.com/OamIcs/NablaEngine at 70d0c8c,
+// Portions translated from NablaEngine (https://github.com/sailab-ai/NablaEngine at 70d0c8c,
 // src/nablaengine/g1_engine/source.py): the RMUL / RADD / RSUB / RFMA / RFMS forms and the expressions of qmul_rn and qrot_rn,
 // and the hinge rotation split off the pose chain (its fwd_hinge_rot). Copyright 2026 The NablaEngine Authors, Licensed under
 // the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0).
@@ -98,7 +98,7 @@ __device__ __forceinline__ void fk_child_ha_rn(const T* Xp, const T* Qp, const T
 }
 // a child of a body with pose (Xp, Qp): X = Xp + Qp pb; Q = normalize(Qp qb [axisangle(ax, ang) if hinge]); a hinge sits at
 // the body origin (mj_kinematics with jnt_pos 0); a body without a joint takes hinge = false. The same operations as
-// hinge_quat_rn then fk_child_ha_rn (bit-identical: d5's replay calls this form)
+// hinge_quat_rn then fk_child_ha_rn (bit-identical: the replay calls this form)
 template <class T>
 __device__ __forceinline__ void fk_child_rn(const T* Xp, const T* Qp, const T* pb, const T* qb, bool hinge, T ang, const T* ax,
                                             T* X, T* Q) {

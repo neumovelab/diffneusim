@@ -1,5 +1,5 @@
 #pragma once
-// D16 14x adjoint (engine C, 2026-11-03; tools/d16_x14adj/PLAN.md "passive14"): the passive force of the 14x soft law and its
+// D16 14x adjoint: the passive force of the 14x soft law and its
 // reverse, d/d(q, v) [lam' passive(q, v)], for the reverse of one substep (the IFT's theta = (q, v) term).
 // passive is law14.h's passive() and kp14.cuh's PAS phase, in the same order of operations:
 //   -D v (explicit damping); the two toe springs -k (q - rest); the two hips' ball_rom (intrinsic Z-X'-Y'' angles of the ball's
@@ -9,8 +9,8 @@
 // on (the ball's 3 tangent rotations, its 3 body-frame angular velocity components). Exact to roundoff, no hand derivation.
 // Tangent coordinates (jvp14.h seed_q14): a ball's q tangent is its body-frame rotation, quat <- quat (x) exp(delta / 2), at the
 // ball's dadr; an independent hinge's is additive at its dadr. The springs act on independent hinges (spring dof = the hinge's
-// dadr, checked on the host by the gate, tools/d16_x14adj/passive14_gate.py).
-// The model is read only from the value array V (gen14.py's kValues layout: O_DAMP, O_SPRING (k, rest), O_ROM (lo 3, hi 3,
+// dadr, checked on the host by the gate).
+// The model is read only from the value array V (the generated kValues layout: O_DAMP, O_SPRING (k, rest), O_ROM (lo 3, hi 3,
 // d_lim 3, exp_a, exp_w, beta)) and the generated tables (k* on the host, c* on the device, through X14T). Outputs ACCUMULATE.
 // The generated model header must be included and D16_X14_NS defined first (as for kp14.cuh).
 // Test hook (gate builds only): -DX14ADJ_PLANT=1 drops the ball_rom's velocity (srelu damping) term from the VJP's Dual.

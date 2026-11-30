@@ -1,4 +1,4 @@
-"""Offline `.dnrec` -> mp4. THIN CLI over `tools/viz/renderer.py` (the one renderer).
+"""Offline `.dnrec` -> mp4. THIN CLI over `renderer.py` (the one renderer).
 
 Usage:
   python -m diffneusim.viz.to_mp4 <in.dnrec> <out.mp4> [--w 1280 --h 720 --fps N]

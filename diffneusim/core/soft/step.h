@@ -2,8 +2,8 @@
 // Portions of this file are translated from MuJoCo 3.16.0 (https://github.com/google-deepmind/mujoco), Copyright 2021
 // DeepMind Technologies Limited, licensed under the Apache License, Version 2.0. Changed by this project: transcribed to
 // templated C++ (double, Dual, float), restructured for the G1 soft law and the GPU path. See core/soft/NOTICE.md.
-// D16 C1 (2026-11-02): one substep of the soft law, MuJoCo 3.16.0's mj_step for the G1 scene (implicitfast;
-// LAW_SPEC_MUJOCO316.md "The implicitfast step", "Position servos and forcerange"), f64, and the control step (decimation
+// D16 C1: one substep of the soft law, MuJoCo 3.16.0's mj_step for the G1 scene (implicitfast,
+// position servos and forcerange), f64, and the control step (decimation
 // substeps with ctrl held). Order: mj_kinematics, M, collision, rows (with the reference), qfrc_bias, actuator force
 // (clamped to forcerange before qacc_smooth), qacc_smooth = M^-1 (qfrc_actuator - qfrc_bias), the Newton solve, then
 // implicitfast: (M + h kd on the unclamped actuated dofs) qacc_imp = qfrc_smooth + qfrc_constraint, qvel += h qacc_imp,
@@ -35,7 +35,7 @@ struct SoftModel {
 
 // dec_hash: a fingerprint of the substep's discrete decisions (the contact list's (pair, slot), the solver's active set, the
 // actuator clamps), so a finite-difference stencil can tell whether it crossed a decision boundary (C2's positive control)
-// One substep's tape record (the format agreed with engine B, 2026-11-02 09:4x: NablaEngine's record + min_nu), f64 on the CPU
+// One substep's tape record (NablaEngine's record + min_nu), f64 on the CPU
 // reference: the substep's input state, the solver's a*, a_adv = qH^-1 (qfrc_smooth + qfrc_constraint) (qvel' = qvel + h a_adv),
 // the decisions (contact table in row order, the rows' quadratic zone, the actuator clamps) and the two factors the adjoint
 // needs: L_H (H = M + sum_active D J'J at the final zones) and L_Q (qH = M + h kd on the unclamped actuated dofs), lower

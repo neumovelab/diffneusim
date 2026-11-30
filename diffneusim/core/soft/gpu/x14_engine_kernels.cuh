@@ -1,7 +1,7 @@
-// The 14x engine's kernels and their compile-time layout (2026-11-09; ENGINE_UNIFY_PLAN.md, the design rule of 11-09: GPU code may move
+// The 14x engine's kernels and their compile-time layout (the design rule: GPU code may move
 // if the GPU behaves exactly as before). This is bindings/soft14_engine_ext.cu's torch-free block, moved here VERBATIM so the CPU engine
-// (tools/d16_unify/cpu_engine) compiles the very same kernels: the binding includes it at the same place, inside its anonymous namespace,
-// so the preprocessed tokens of every pass are what they were (tools/d16_unify/token_eq.sh). A FRAGMENT, not a standalone header:
+// (core/cpu_engine) compiles the very same kernels: the binding includes it at the same place, inside its anonymous namespace,
+// so the preprocessed tokens of every pass are what they were. A FRAGMENT, not a standalone header:
 // include it once, inside an anonymous namespace, after the model header (D16_X14_NS), body14.cuh, kp14.cuh, l2x14.cuh, l3.cuh and k_mus.cuh.
 // (The guard below is directive-only: it adds no token.)
 #ifdef D16_X14_ENGINE_KERNELS_CUH
@@ -19,20 +19,20 @@ constexpr int NQ = MD::NQ, NV = MD::NV, NM = D16_BODY_NM, NR = 128, NRH = L2::NR
 constexpr int kStatW = 6;
 constexpr js::soft::HandLayout HL = L2::HL;
 static_assert(HL.nc == NC && HL.nr == NRH && HL.kdof == KD, "the hand k_pre14 writes is the one k_post reads");
-#if defined(D16_NV_GT64)   // B3c: k_post's layout (l3.cuh's six sites) is L2's, the split M block included, field by field
+#if defined(D16_NV_GT64)   // k_post's layout (l3.cuh's six sites) is L2's, the split M block included, field by field
 static_assert(js::soft::hand_layout_same(D16_L3_HAND_LAYOUT(NV, NC, NRH, KD), HL) && HL.ntri == ::d16::split::WORDS,
               "k_post reads the hand at the layout L2 writes (l2x14::HL)");
 #endif
-static_assert(NRH == 255 && NRK == 256, "the 14x row cap (C, 2026-11-04)");
-// the 14x options (bindings/soft_l3_test.cu X14Opts at f5a1368f): Euler, the limit guard, the two balls, the tape's nq / POSE
+static_assert(NRH == 255 && NRK == 256, "the 14x row cap: NRH 255 rows, NRK 256 (NRH rounded up to a warp)");
+// the 14x options: Euler, the limit guard, the two balls, the tape's nq / POSE
 struct X14Opts {
   static constexpr bool kEuler = true, kLimGuard = true;
   static constexpr int kNball = D16_BODY_NBALL, kNq = D16_BODY_NQ, kNpose = D16_BODY_NPOSE;
-  static constexpr int kNmus = D16_BODY_NM;      // the tape's MUS block (the request, 2026-11-03)
+  static constexpr int kNmus = D16_BODY_NM;      // the tape's MUS block
   static constexpr bool kLq = false;     // Euler: the 14x record has no L_Q block (tape.h tape_layout's lq)
   static constexpr bool kLimitMask = true;   // the record's clamp words hold k_pre14's active-limit mask: k_post leaves them
 #if defined(D16_NV_GT64)
-  static constexpr int kNlim = MD::NLIM;   // B3c: the mask's width, and the record's clamp words with it (l3.cuh OptNlim)
+  static constexpr int kNlim = MD::NLIM;   // the mask's width, and the record's clamp words with it (l3.cuh OptNlim)
 #endif
   __host__ __device__ static constexpr int ball_q(int b) { return b == 0 ? D16_BODY_BQ0 : D16_BODY_BQ1; }
   __host__ __device__ static constexpr int ball_d(int b) { return b == 0 ? D16_BODY_BD0 : D16_BODY_BD1; }
@@ -40,11 +40,11 @@ struct X14Opts {
 static_assert(MD::NROM == D16_BODY_NBALL && MD::kRomQadr[0] == D16_BODY_BQ0 && MD::kRomQadr[1] == D16_BODY_BQ1 && MD::kRomDadr[0] == D16_BODY_BD0 &&
                   MD::kRomDadr[1] == D16_BODY_BD1,
               "X14Opts' ball addresses are the generated model's");
-// the 14x instantiation of k_mus (sites 10, staging 6, slots 152); its taped form (k_mus_taped, the 4c1b09de) with a policy
+// the 14x instantiation of k_mus (sites 10, staging 6, slots 152); its taped form (k_mus_taped) with a policy
 #define KMUS14(T) sg::k_mus<T, D16_BODY_NS, D16_BODY_MKD, D16_BODY_NSLOT, NQ, NV, NM>
 #define KMUS14T(T, P) sg::k_mus_taped<T, D16_BODY_NS, D16_BODY_MKD, D16_BODY_NSLOT, NQ, NV, NM, P>
-// the 14x tape (the layout, 2026-11-03; core/soft/tape.h): the substep record and the per-control-step muscle record
-#if defined(D16_NV_GT64)   // B3c: a phase B record names its limit count and the split words (tape.h)
+// the 14x tape (the layout: core/soft/tape.h): the substep record and the per-control-step muscle record
+#if defined(D16_NV_GT64)   // a phase B record names its limit count and the split words (tape.h)
 constexpr js::soft::TapeLayout TL14 = js::soft::tape_layout(NQ, NV, NC, NRH, X14Opts::kNpose, X14Opts::kNmus, X14Opts::kLq, MD::NLIM,
                                                             ::d16::split::WORDS);
 #else
@@ -52,7 +52,7 @@ constexpr js::soft::TapeLayout TL14 = js::soft::tape_layout(NQ, NV, NC, NRH, X14
 #endif
 constexpr js::soft::TapeCtlLayout CL14 = js::soft::tape_ctl_layout(X14Opts::kNmus);
 // three readers build the 14x record's layout: this binding (the writer's side), k_post's HandRows (l3.cuh, at the hand's NRH and
-// X14Opts) and the adjoint (adj14.cuh). They must agree field by field (2026-11-04: they had drifted to separate literals).
+// X14Opts) and the adjoint (adj14.cuh). They must agree field by field (they had once drifted to separate literals).
 constexpr bool tape_same(const js::soft::TapeLayout& a, const js::soft::TapeLayout& b) {
   return a.words == b.words && a.hdr == b.hdr && a.flags == b.flags && a.clamp == b.clamp && a.zone == b.zone && a.con == b.con &&
          a.qpos == b.qpos && a.qvel == b.qvel && a.qacc == b.qacc && a.qadv == b.qadv && a.LH == b.LH && a.LQ == b.LQ &&
@@ -60,7 +60,7 @@ constexpr bool tape_same(const js::soft::TapeLayout& a, const js::soft::TapeLayo
          a.maxcon == b.maxcon && a.maxrows == b.maxrows;
 }
 static_assert(tape_same(TL14, d16::adj14::TL14), "the adjoint reads the record the binding writes");
-#if defined(D16_NV_GT64)   // B3c: a phase B record names its limit count and the split words (tape.h)
+#if defined(D16_NV_GT64)   // a phase B record names its limit count and the split words (tape.h)
 static_assert(tape_same(TL14, js::soft::tape_layout(X14Opts::kNq, NV, NC, NRH, X14Opts::kNpose, X14Opts::kNmus, X14Opts::kLq, X14Opts::kNlim,
                                                     ::d16::split::WORDS)),
               "k_post's HandRows writes the record at (X14Opts, NRH)");
@@ -69,11 +69,11 @@ static_assert(tape_same(TL14, js::soft::tape_layout(X14Opts::kNq, NV, NC, NRH, X
               "k_post's HandRows writes the record at (X14Opts, NRH)");
 #endif
 static_assert(js::soft::tape_layout_ok(TL14, MD::NPR) && TL14.n_zone * 32 >= NRH, "the record's u8 counts and zone words cover NRH");
-static_assert(X14Opts::kLq == !X14Opts::kEuler, "l3.cuh derives the L_Q block from kEuler (C's d8002e2b)");
+static_assert(X14Opts::kLq == !X14Opts::kEuler, "l3.cuh derives the L_Q block from kEuler (an Euler record has none)");
 static_assert(TL14.n_clamp * 32 >= MD::NLIM, "the active-limit mask fits the record's clamp words");
 static_assert(NM == X14Opts::kNmus && TL14.words == D16_BODY_TAPE_WORDS && TL14.pose == D16_BODY_TAPE_POSE && TL14.mus == D16_BODY_TAPE_MUS &&
                   TL14.LQ == -1 && CL14.words == D16_BODY_CTL_WORDS,
-              "the 14x tape layout sent to C and F (2026-11-03)");
+              "the 14x tape layout is the body header's (D16_BODY_TAPE_*, D16_BODY_CTL_WORDS)");
 
 // ---- kernels ----
 // TP (compile time): the taped form writes this world's POSE block (kernel P's frames at the substep's input q, the ones L2
@@ -110,7 +110,7 @@ __device__ __forceinline__ int big_world(const int* order, const int* nbig) {
   const int b = static_cast<int>(blockIdx.x);
   return b < *nbig ? order[b] : -1;
 }
-#if defined(D16_B416_KPOST9)   // (11-09; kpost9/PREREG_KPOST9.md) 9 worlds per SM on sm_89: 9 x roundup_128(S + 1,024) <= 102,400, so S <= 10,240 B (l3.cuh's reordered Shared)
+#if defined(D16_B416_KPOST9)   // 9 worlds per SM on sm_89: 9 x roundup_128(S + 1,024) <= 102,400, so S <= 10,240 B (l3.cuh's reordered Shared)
 static_assert(sizeof(l3::Shared<float, NV, NR>) <= 10240, "D16_B416_KPOST9: kpost14_f32's shared memory must fit 9 worlds per SM");
 #endif
 __global__ void __launch_bounds__(32, 15) kpost14_f32(l3::Args<float> a, const int* order, const int* nbig) {
@@ -194,7 +194,7 @@ __global__ void tail14(int nw, const T* hand, const int* niter, const int* kflag
 }
 
 
-// ---- one control step (11-09; ENGINE_UNIFY_PLAN.md step (c)): the substep sequence the binding's step_t runs on the device and the CPU
+// ---- one control step: the substep sequence the binding's step_t runs on the device and the CPU
 // engine runs on the host, through a launcher L with the binding's launches (the binding: <<<>>> on its stream; the CPU engine: the fiber
 // shim's blocks). Per substep k: k_mus, k_pre14, then k_post's arguments, the row order and k_post (its big path, then its fast path),
 // tail14, the launcher's per-substep records; the ping-pong ends in buffer 0 for any nsub (substep k writes buffer (nsub - 1 - k) & 1). ----
@@ -234,7 +234,7 @@ template <class T, class L> void x14_control_step(L& launch, const X14Bufs<T>& B
   }
 }
 
-// ---- the engine's activation alone (11-09; feat/d16-taskwalk step 2): k_mus's first stage, muscle_activation (soft/muscle.h) with the
+// ---- the engine's activation alone: k_mus's first stage, muscle_activation (soft/muscle.h) with the
 // same tables, the same model view and the same (world, muscle) indexing as k_mus (im = w * NM + m), one thread per (world, muscle); and its
 // VJP, muscle_activation_vjp, as muscle_adj uses it. A reward that reads the substeps' activations reads the engine's own through these. ----
 template <class T>

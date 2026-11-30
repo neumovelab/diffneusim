@@ -4,7 +4,7 @@ WHY. The engine's per-body sweeps (FK, ABA/CRBA/RNE, contact chains, the couplin
 EVERY body, and a welded body costs the same spatial transform + 6x6 inertia congruence per sweep as a
 moving one. The full-body lane carries 156 bodies of which 128 are welded (27 moving + the world), and a
 probe that appended leaf bodies measured ~28.7 ms of GPU time per body per training epoch, linear over
-NB 156..356 (docs/logs/perf-log.md, 2026-09-23). MuJoCo removes such bodies at compile time
+NB 156..356. MuJoCo removes such bodies at compile time
 (`fusestatic`); this is the same compile step, done as a pure .dnmodel -> .dnmodel transform so the C++
 engine is unchanged.
 
@@ -14,7 +14,7 @@ its frame (muscle origin/insertion/via-points, moving-via polynomial coefficient
 spheres, self-collision capsules) is re-expressed in the target's frame, and its moving children are
 re-parented with the composed tree transform. DOF layout (qadr/vadr) is untouched, so q, qd and every
 per-dof array mean exactly what they meant before. Results differ from the unfused model only by f64/f32
-roundoff (gated by python/tests/test_fuse_fixed.py and tools/fuse_fixed_gpu_parity.py).
+roundoff.
 
 CONVENTIONS (core/kin/kinematic_tree.h, core/math/spatial.h): pose_i = pose_parent . T(pos_i, quat_i) .
 T_joint(q); a joint axis is stated in the body's own frame; quaternions are [w,x,y,z]; inertia is mcI --
@@ -32,7 +32,7 @@ import math
 import numpy as np
 
 # The .dnmodel compute field that asks for the fusion (a computational option of the same physical
-# model, like `precision` / `dynamics_backend`: see tools/model_variant.py).
+# model, like `precision` / `dynamics_backend`).
 FIELD = "fuse_fixed_bodies"
 
 _BODY_KEYS = {"parent", "joint", "joints", "axis", "quat", "pos", "qadr", "vadr", "mass", "com", "inertia",
@@ -42,7 +42,7 @@ _TOP_COPY = {"precision", "contact_mode", "dynamics_backend", "fiber_precision",
              "muscle_model", "passive", "armature", "millard", "millard_sets", "hyfydy", "gravity", "dt",
              "fiber_solve_tol", "fiber_warm_start", "muscle_imex", "coord_springs", "integrator", "name"}
 _TOP_DROP = {"visual_geoms", "render_couplings", FIELD,
-             "muscles_stub"}   # export metadata written by tools/export_myoleg.py, read by nothing
+             "muscles_stub"}   # export metadata written by the exporter, read by nothing
 # A muscle carries its source's own scalar spellings (Song gainprm, OpenSim property names, ...; see
 # read_muscle_scalars in core/io/dnmodel.h), too many and too open-ended to list. So a muscle key is COPIED
 # when it references no body at all (checked recursively, _mentions_body), TRANSFORMED when it is one of

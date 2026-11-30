@@ -1,0 +1,2 @@
+thorax.stl is converted from OpenSim's thorax.vtp as distributed in the 2nd-Hand finger model package (Lee et al. 2015, https://simtk.org/projects/hand_muscle), MIT, Copyright (c) 2015, Stanford University; licence text: LICENSES/MIT-Lee2015-hand_muscle.txt. It is not taken from the MoBL-ARMS distribution.
+The other 69 STL files are byte-identical copies of the MuscleMimic MyoFullBody meshes (Apache License, Version 2.0; see NOTICE section 2g).

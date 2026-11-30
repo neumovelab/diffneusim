@@ -1,0 +1,673 @@
+<mujoco model="d16_expanded_62f77a4bb16b1e67_mmfloor">
+  <compiler angle="radian" inertiafromgeom="false" autolimits="false" balanceinertia="false" boundmass="0" boundinertia="0"/>
+  <option timestep="0.002" iterations="4" ls_iterations="8" tolerance="1e-08" ls_tolerance="0.01" impratio="1.0" cone="pyramidal" solver="Newton" integrator="Euler" jacobian="dense" gravity="0.0 0.0 -9.81">
+    <flag eulerdamp="disable"/>
+  </option>
+  <worldbody>
+    <geom name="floor" type="plane" size="0 0 0.125" contype="0" conaffinity="0"/>
+    <body name="b1" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+      <inertial pos="-0.04159077356751775 5.42093565349775e-06 -0.017769827072152657" mass="18.447000000000003" fullinertia="0.14235655014365475 0.08685839443540957 0.15517624320756765 -1.6590773567497022e-06 -0.009357544424567682 -0.00010177698270723068"/>
+      <freejoint name="j1"/>
+      <geom name="mm55" type="ellipsoid" pos="-0.08 -0.07000000000000002 -0.03000000000000002" quat="0.6329813066769583 0.7741670784769465 0.0 0.0" size="0.11 0.13 0.11" contype="0" conaffinity="0" mass="0"/>
+      <geom name="mm56" type="ellipsoid" pos="-0.08 0.07000000000000002 -0.029999999999999992" quat="0.7741670784769465 0.6329813066769583 0.0 0.0" size="0.11 0.13 0.11" contype="0" conaffinity="0" mass="0"/>
+      <body name="b2" pos="-0.098 -1.576516694967722e-17 0.07100000000000001" quat="0.7071067811865476 0.7071067811865476 0.0 0.0">
+        <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+        <joint name="j2" type="hinge" pos="0 0 0" axis="0.0 0.0 1.0" limited="true" range="-0.15271631 0.05672320125" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+        <body name="b3" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+          <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+          <joint name="j3" type="hinge" pos="0 0 0" axis="1.0 0.0 0.0" limited="true" range="-0.059166661236 0.059166661236" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+          <body name="b4" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+            <inertial pos="0.053744 0.020000000000000004 0.0" mass="1.824" fullinertia="0.012189999999999993 0.017649999999999992 0.00546 1.2123635428906708e-18 0.0 0.0"/>
+            <joint name="j4" type="hinge" pos="0 0 0" axis="0.0 1.0 0.0" limited="true" range="-0.02382112628379 0.02382112628379" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+            <body name="b5" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+              <inertial pos="0.09 0.09 0.0" mass="0.001" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+              <joint name="j5" type="hinge" pos="0 0 0" axis="0.0 1.0 0.0" limited="false"/>
+              <body name="b6" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                <inertial pos="0.09 0.09 0.0" mass="0.001" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                <joint name="j6" type="hinge" pos="0 0 0" axis="1.0 0.0 0.0" limited="false"/>
+                <body name="b7" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                  <inertial pos="0.09 0.09 0.0" mass="0.01" fullinertia="0.001 0.001 0.001 0.0 0.0 0.0"/>
+                  <joint name="j7" type="hinge" pos="0 0 0" axis="0.0 0.0 1.0" limited="true" range="-0.6326816900000001 0.23499605791326492" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                </body>
+              </body>
+            </body>
+            <body name="b8" pos="0.009 0.0321 0.0" quat="1.0 0.0 0.0 0.0">
+              <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+              <joint name="j8" type="hinge" pos="0 0 0" axis="0.0 0.0 1.0" limited="true" range="-0.2260201388 0.08395033785" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+              <body name="b9" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                <joint name="j9" type="hinge" pos="0 0 0" axis="1.0 0.0 0.0" limited="true" range="-0.07901374817414962 0.07901374817414962" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                <body name="b10" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                  <inertial pos="0.0170296 0.018 0.0" mass="1.799" fullinertia="0.011229999999999997 0.016429999999999993 0.0052 1.1546319456101624e-18 0.0 0.0"/>
+                  <joint name="j10" type="hinge" pos="0 0 0" axis="0.0 1.0 0.0" limited="true" range="-0.02967059665802365 0.02967059665802365" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                  <body name="b11" pos="0.0006 0.0332 0.0" quat="1.0 0.0 0.0 0.0">
+                    <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                    <joint name="j11" type="hinge" pos="0 0 0" axis="0.0 0.0 1.0" limited="true" range="-0.24923301791999997 0.09257226444" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                    <body name="b12" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                      <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                      <joint name="j12" type="hinge" pos="0 0 0" axis="1.0 0.0 0.0" limited="true" range="-0.10704626300528916 0.10704626300528916" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                      <body name="b13" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                        <inertial pos="0.0136848 0.018 0.0" mass="1.67" fullinertia="0.010659999999999996 0.016079999999999994 0.00551 1.2034817586936696e-18 0.0 0.0"/>
+                        <joint name="j13" type="hinge" pos="0 0 0" axis="0.0 1.0 0.0" limited="true" range="-0.029670597443421813 0.029670597443421813" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                        <body name="b14" pos="-0.0067 0.0351 0.0" quat="1.0 0.0 0.0 0.0">
+                          <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                          <joint name="j14" type="hinge" pos="0 0 0" axis="0.0 0.0 1.0" limited="true" range="-0.28221974088 0.10482447591" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                          <body name="b15" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                            <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                            <joint name="j15" type="hinge" pos="0 0 0" axis="1.0 0.0 0.0" limited="true" range="-0.10913914227484421 0.10913914227484421" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                            <body name="b16" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                              <inertial pos="0.0245272 0.018 0.0" mass="1.689" fullinertia="0.010909999999999996 0.016819999999999995 0.00591 1.3122836151069351e-18 0.0 0.0"/>
+                              <joint name="j16" type="hinge" pos="0 0 0" axis="0.0 1.0 0.0" limited="true" range="-0.02443460951546829 0.02443460951546829" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                              <body name="b17" pos="-0.0114 0.0288 0.0" quat="1.0 0.0 0.0 0.0">
+                                <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                <joint name="j17" type="hinge" pos="0 0 0" axis="0.0 0.0 1.0" limited="true" range="-0.3115412724 0.11571533055000001" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                <body name="b18" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                                  <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                  <joint name="j18" type="hinge" pos="0 0 0" axis="1.0 0.0 0.0" limited="true" range="-0.08203047428 0.08203047428" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                  <body name="b19" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                                    <inertial pos="0.008866375387571021 0.1782634515454907 2.012530320640392e-06" mass="22.678468479041918" fullinertia="0.4984899013040149 0.2342568207622099 0.42911980218260637 0.017880039092570126 -2.861167691846914e-05 -0.00010917150780175941"/>
+                                    <joint name="j19" type="hinge" pos="0 0 0" axis="0.0 1.0 0.0" limited="true" range="-0.02268928027317109 0.02268928027317109" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                    <geom name="sh0" type="capsule" fromto="0.0024999999999999988 0.16600000000000004 -0.065 0.0024999999999999988 0.16600000000000004 0.065" size="0.11" contype="0" conaffinity="0" mass="0"/>
+                                    <geom name="sh2" type="capsule" fromto="-0.0175 0.251 -0.145 -0.0175 0.251 0.145" size="0.075" contype="0" conaffinity="0" mass="0"/>
+                                    <geom name="mm0" type="capsule" fromto="0.0385 -0.109 -0.077 0.0385 -0.109 0.077" size="0.08" contype="0" conaffinity="0" mass="0"/>
+                                    <geom name="mm1" type="capsule" fromto="-0.014553226768197548 0.3902026506837332 -3.1218127769268024e-05 -0.03044677323180245 0.31179734931626685 3.1218127769268024e-05" size="0.05" contype="0" conaffinity="0" mass="0"/>
+                                    <geom name="mm2" type="ellipsoid" pos="0.022500000000000003 0.446 0.0" quat="0.9393727128473789 0.0 0.0 0.34289780745545134" size="0.07 0.12 0.065" contype="0" conaffinity="0" mass="0"/>
+                                    <geom name="mm3" type="ellipsoid" pos="-0.0025 0.47600000000000003 0.0" quat="1.0 0.0 0.0 0.0" size="0.1 0.1 0.075" contype="0" conaffinity="0" mass="0"/>
+                                    <geom name="mm4" type="ellipsoid" pos="0.017499999999999998 0.06600000000000003 0.0" quat="0.9978882436713011 0.0 0.0 0.0649542388347826" size="0.12 0.2 0.15" contype="0" conaffinity="0" mass="0"/>
+                                    <body name="b20" pos="0.030835 0.2879300000000001 0.025465" quat="1.0 0.0 0.0 0.0">
+                                      <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                      <joint name="j20" type="hinge" pos="0 0 0" axis="0.015299995322784492 0.9892986975709397 -0.14509995564287778" limited="true" range="-0.7603639999999999 -0.0" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                      <body name="b21" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                                        <inertial pos="-0.011096 0.006372300000000001 0.05416800000000001" mass="0.156" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 -9.388908478887775e-37"/>
+                                        <joint name="j21" type="hinge" pos="0 0 0" axis="-0.9944725436674832 0.0 -0.10499695182016477" limited="true" range="0.0 0.318" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                        <body name="b22" pos="-0.01433 0.02007 0.135535" quat="1.0 0.0 0.0 0.0">
+                                          <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                          <joint name="j22" type="hinge" pos="0 0 0" axis="-0.9944725436674832 0.0 -0.10499695182016477" limited="true" range="-0.318 -0.0" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                          <body name="b23" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                                            <inertial pos="-0.014 0.02 0.14" mass="0.001" fullinertia="1.0 1.0 1.0 0.0 0.0 0.0"/>
+                                            <joint name="j23" type="hinge" pos="0 0 0" axis="0.015299995322784492 0.9892986975709397 -0.14509995564287778" limited="true" range="0.0 0.75" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                            <body name="b24" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                                              <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                              <joint name="j24" type="hinge" pos="0 0 0" axis="0.1570949324439309 0.9472685926428592 -0.27929087989559126" limited="true" range="-0.152 -0.0" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                              <body name="b25" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                                                <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                <joint name="j25" type="hinge" pos="0 0 0" axis="-0.7540840395664136 0.29759401561460963 0.5854870307202126" limited="true" range="0.0 1.228" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                <body name="b26" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                                                  <inertial pos="-0.054694000000000007 -0.035032 -0.043734" mass="0.70396" fullinertia="0.0013916359344333987 0.0012648649487000476 0.0013791891168665517 0.0003189206435405295 0.0003634431214203225 0.00028125903647034894"/>
+                                                  <joint name="j26" type="hinge" pos="0 0 0" axis="0.6376998533290507 0.11859997272200941 0.7610998249470604" limited="true" range="0.0 0.552" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                  <body name="b27" pos="-0.00955 -0.034 0.009" quat="1.0 0.0 0.0 0.0">
+                                                    <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                    <joint name="j27" type="hinge" pos="0 0 0" axis="0.6376998533290507 0.11859997272200941 0.7610998249470604" limited="true" range="-0.552 -0.0" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                    <body name="b28" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                                                      <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                      <joint name="j28" type="hinge" pos="0 0 0" axis="-0.7540840395664136 0.29759401561460963 0.5854870307202126" limited="true" range="-1.228 -0.0" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                      <body name="b29" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                                                        <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="1.0 1.0 1.0 0.0 0.0 0.0"/>
+                                                        <joint name="j29" type="hinge" pos="0 0 0" axis="0.1570949324439309 0.9472685926428592 -0.27929087989559126" limited="true" range="0.0 0.152" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                        <body name="b30" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                                                          <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="1.0 1.0 1.0 0.0 0.0 0.0"/>
+                                                          <joint name="j30" type="hinge" pos="0 0 0" axis="0.004800000888189846 0.9990891848709804 0.042400007845676976" limited="true" range="-1.658 2.269" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                          <body name="b31" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                                                            <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                            <joint name="j31" type="hinge" pos="0 0 0" axis="-0.998261355119062 0.0023000008181966866 0.05889802095223846" limited="true" range="0.0 3.142" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                            <body name="b32" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                                                              <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="1.0 1.0 1.0 0.0 0.0 0.0"/>
+                                                              <joint name="j32" type="hinge" pos="0 0 0" axis="0.0047999509910909765 0.9990892062913349 0.042399508754624914" limited="true" range="-2.242 1.658" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                              <body name="b33" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                                                                <inertial pos="0.018064 -0.140141 -0.012746" mass="1.99757" fullinertia="0.012277606190768042 0.0025513269931836703 0.012578916816048275 -0.00034741639046204065 -0.00023250581470518126 0.0012292973340973002"/>
+                                                                <joint name="j33" type="hinge" pos="0 0 0" axis="0.0047999509910909765 0.9990892062913349 0.042399508754624914" limited="true" range="-1.571 2.094" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                <geom name="sh4" type="capsule" fromto="0.0 0.01 -0.00011 0.0 -0.27 0.00011" size="0.042" contype="0" conaffinity="0" mass="0"/>
+                                                                <body name="b34" pos="0.0061 -0.290401 -0.0123" quat="1.0 0.0 0.0 0.0">
+                                                                  <inertial pos="0.00971783 -0.0959509 0.024286" mass="1.1053" fullinertia="0.005413909203216369 0.0013035733876584164 0.004954357409125214 0.0003057747603671302 -7.318736514939481e-05 0.0010514957291814784"/>
+                                                                  <joint name="j34" type="hinge" pos="0 0 0" axis="0.04940041083982836 0.0366003080311287 0.9981082190127896" limited="true" range="0.0 2.269" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                  <geom name="sh9" type="capsule" fromto="0.005 -0.2 0.04 -0.02 0.0 0.005" size="0.015" contype="0" conaffinity="0" mass="0"/>
+                                                                  <body name="b35" pos="0.0004 -0.011503 0.019999" quat="1.0 0.0 0.0 0.0">
+                                                                    <inertial pos="0.0336341 -0.181559 0.0156" mass="0.23359" fullinertia="0.001 0.001 0.001 -3.2607691332011684e-20 -1.3202802878863172e-20 6.134627548540876e-20"/>
+                                                                    <joint name="j35" type="hinge" pos="0 0 0" axis="-0.01716099384176988 0.9926656437815011 -0.11966795705710145" limited="true" range="-1.5708 1.5708" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                    <geom name="sh1" type="capsule" fromto="0.015 -0.23584 0.028 0.0 0.0 0.0" size="0.03" contype="0" conaffinity="0" mass="0"/>
+                                                                    <geom name="sh10" type="capsule" fromto="0.025 -0.24 0.025 0.015 0.0 -0.005" size="0.02" contype="0" conaffinity="0" mass="0"/>
+                                                                    <geom name="sh11" type="capsule" fromto="0.015 -0.24 0.025 -0.01 0.0 -0.01" size="0.02" contype="0" conaffinity="0" mass="0"/>
+                                                                    <body name="b36" pos="0.018 -0.242 0.025" quat="1.0 0.0 0.0 0.0">
+                                                                      <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                                      <joint name="j36" type="hinge" pos="0 0 0" axis="0.0 0.0 1.0" limited="true" range="-0.174533 0.436332" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                      <body name="b37" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                                                                        <inertial pos="0.0002141103469886855 -0.020070748832120986 0.0012518436965821035" mass="0.3655962215613097" fullinertia="0.0013251521486962738 0.0012439485327879567 0.0013532969717454733 1.954663824458129e-06 -2.364024490266341e-06 1.2660646215218173e-05"/>
+                                                                        <joint name="j37" type="hinge" pos="0 0 0" axis="1.0 0.0 0.0" limited="true" range="-0.785398 0.785398" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                        <geom name="mm9" type="capsule" fromto="0.01449273229073922 -0.025302592460768616 0.0031999192050952696 0.02286126770926078 -0.08004540753923138 0.01151808079490473" size="0.01" contype="0" conaffinity="0" mass="0"/>
+                                                                        <geom name="mm15" type="capsule" fromto="0.004189004666643333 -0.026612134741085605 0.005497897156378051 0.004748995333356667 -0.0819738652589144 0.01391010284362195" size="0.01" contype="0" conaffinity="0" mass="0"/>
+                                                                        <geom name="mm20" type="capsule" fromto="-0.0049762179568015085 -0.02766175978598222 0.005301063684253813 -0.009131782043198488 -0.07948424021401777 0.006378936315746186" size="0.0095" contype="0" conaffinity="0" mass="0"/>
+                                                                        <geom name="mm25" type="capsule" fromto="-0.013792780577127323 -0.023949661726260424 -0.0021961247929128073 -0.020015219422872675 -0.07152433827373957 -0.0035858752070871934" size="0.0095" contype="0" conaffinity="0" mass="0"/>
+                                                                        <body name="b38" pos="0.026485 -0.025023000000000004 -0.010480999999999999" quat="1.0 0.0 0.0 0.0">
+                                                                          <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                                          <joint name="j38" type="hinge" pos="0 0 0" axis="-0.04239899057782176 -0.66528585215587 0.7453838343559777" limited="true" range="-0.78 0.7" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                          <body name="b39" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                                                                            <inertial pos="0.0078 -0.0147 -0.006" mass="0.016" fullinertia="0.00010000000000000056 0.0001000000000000009 0.00010000000000000057 2.4648444858235296e-19 -5.193932464666635e-21 8.197179619493632e-21"/>
+                                                                            <joint name="j39" type="hinge" pos="0 0 0" axis="0.49555701495937987 0.7317360220889156 0.467959014126279" limited="true" range="-0.5 0.78" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                            <geom name="mm5" type="capsule" fromto="0.016500000000000004 -0.0292 -0.0127 -0.0020000000000000026 0.004 0.002999999999999999" size="0.0095" contype="0" conaffinity="0" mass="0"/>
+                                                                            <body name="b40" pos="0.0165 -0.0292 -0.0127" quat="1.0 0.0 0.0 0.0">
+                                                                              <inertial pos="0.0096 -0.0163 -0.0063" mass="0.0079" fullinertia="0.00010000000000000048 0.00010000000000000059 0.00010000000000000057 -2.8645938648747076e-19 2.854707474997083e-20 -1.2745590498557581e-21"/>
+                                                                              <joint name="j40" type="hinge" pos="0 0 0" axis="-0.08429499542560574 -0.20348798895741932 0.9754419470661809" limited="true" range="-0.785398 0.698132" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                              <geom name="mm6" type="capsule" fromto="0.013999999999999999 -0.0259 -0.010100000000000001 1.734723475976807e-18 -1.734723475976807e-18 8.673617379884035e-19" size="0.0085" contype="0" conaffinity="0" mass="0"/>
+                                                                              <body name="b41" pos="0.014 -0.0259 -0.0101" quat="1.0 0.0 0.0 0.0">
+                                                                                <inertial pos="0.005600000000000001 -0.0104 -0.0044" mass="0.003" fullinertia="0.00010000000000000009 0.00010000000000000026 0.00010000000000000024 -5.136759697878217e-21 -9.880335862929568e-20 5.129658361979758e-21"/>
+                                                                                <joint name="j41" type="hinge" pos="0 0 0" axis="-0.050102005752161505 -0.4796230550650465 0.876043100577638" limited="true" range="-1.309 0.436332" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                                <geom name="mm7" type="capsule" fromto="0.01 -0.018 -0.007000000000000001 0.0 0.0 4.336808689942018e-19" size="0.0065" contype="0" conaffinity="0" mass="0"/>
+                                                                                <geom name="mm8" type="ellipsoid" pos="0.015 -0.018 -0.007" quat="0.46690265357346256 0.5310650403176852 0.46645438829028024 0.5314058135579393" size="0.007 0.0055 0.002" contype="0" conaffinity="0" mass="0"/>
+                                                                              </body>
+                                                                            </body>
+                                                                          </body>
+                                                                        </body>
+                                                                        <body name="b42" pos="0.022178 -0.080917 0.010979" quat="1.0 0.0 0.0 0.0">
+                                                                          <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                                          <joint name="j42" type="hinge" pos="0 0 0" axis="0.9950125359914347 0.09974995348316616 0.0" limited="true" range="0.0 1.5708" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                          <body name="b43" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                                                                            <inertial pos="0.0 0.0 0.0" mass="0.01" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                                            <joint name="j43" type="hinge" pos="0 0 0" axis="-0.05499898007863053 0.08589896888623946 0.994784639675639" limited="true" range="-0.261799 0.261799" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                            <geom name="mm10" type="capsule" fromto="0.0010112373505280145 -0.001368682115413019 0.0012370069367670122 0.006988762649471986 -0.04063131788458699 0.006002993063232988" size="0.009" contype="0" conaffinity="0" mass="0"/>
+                                                                            <body name="b44" pos="0.00751 -0.041273 0.007326" quat="1.0 0.0 0.0 0.0">
+                                                                              <inertial pos="0.0 0.0 0.0" mass="0.003" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                                              <joint name="j44" type="hinge" pos="0 0 0" axis="0.975170276468341 0.09983342830355166 -0.19767705604297942" limited="true" range="0.0 1.5708" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                              <geom name="mm11" type="capsule" fromto="-0.00037451737573083836 -0.00014717409747305905 -0.000840541303424145 0.0029745173757308382 -0.023852825902526943 0.000840541303424145" size="0.008" contype="0" conaffinity="0" mass="0"/>
+                                                                              <body name="b45" pos="0.003333 -0.024888 0.00122" quat="1.0 0.0 0.0 0.0">
+                                                                                <inertial pos="0.0 0.0 0.0" mass="0.002" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                                                <joint name="j45" type="hinge" pos="0 0 0" axis="0.9950041652843545 0.09983341658375151 0.0" limited="true" range="0.0 1.5708" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                                <geom name="mm12" type="ellipsoid" pos="0.003 -0.018 0.0055" quat="0.9905931585613115 0.10315456721797346 0.042118542961083694 0.07943776062070601" size="0.005 0.008 0.002" contype="0" conaffinity="0" mass="0"/>
+                                                                                <geom name="mm13" type="capsule" fromto="-0.00011634491715389211 -9.811606498203937e-05 -0.00056036086894943 0.002116344917153892 -0.01590188393501796 0.00056036086894943" size="0.007" contype="0" conaffinity="0" mass="0"/>
+                                                                                <geom name="mm14" type="ellipsoid" pos="0.003 -0.018 0.0055" quat="0.9905931585613115 0.10315456721797346 0.042118542961083694 0.07943776062070601" size="0.005 0.008 0.002" contype="0" conaffinity="0" mass="0"/>
+                                                                              </body>
+                                                                            </body>
+                                                                          </body>
+                                                                        </body>
+                                                                        <body name="b46" pos="0.004709 -0.080583 0.011482000000000001" quat="1.0 0.0 0.0 0.0">
+                                                                          <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                                          <joint name="j46" type="hinge" pos="0 0 0" axis="0.9800666589123603 0.0 0.19866893085825738" limited="true" range="0.0 1.5708" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                          <body name="b47" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                                                                            <inertial pos="0.0 0.0 0.0" mass="0.01" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                                            <joint name="j47" type="hinge" pos="0 0 0" axis="-0.19866893085825738 0.0 0.9800666589123603" limited="true" range="-0.261799 0.261799" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                            <geom name="mm16" type="capsule" fromto="1.0334091171474531e-05 -7.732574630034406e-05 0.0024453569686011247 0.0019896659088285253 -0.04392267425369965 0.005554643031398875" size="0.009" contype="0" conaffinity="0" mass="0"/>
+                                                                            <body name="b48" pos="0.00165 -0.044211 0.00623" quat="1.0 0.0 0.0 0.0">
+                                                                              <inertial pos="0.0 0.0 0.0" mass="0.002" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                                              <joint name="j48" type="hinge" pos="0 0 0" axis="1.0 0.0 0.0" limited="true" range="0.0 1.5708" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                              <geom name="mm17" type="capsule" fromto="0.0003605039092877757 -2.821429474826262e-05 -0.00029060371677268717 0.002039496090712224 -0.027971785705251738 0.00029060371677268717" size="0.008" contype="0" conaffinity="0" mass="0"/>
+                                                                              <body name="b49" pos="0.001365 -0.029047 0.001954" quat="1.0 0.0 0.0 0.0">
+                                                                                <inertial pos="0.0 0.0 0.0" mass="0.002" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                                                <joint name="j49" type="hinge" pos="0 0 0" axis="1.0 0.0 0.0" limited="true" range="0.0 1.5708" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                                <geom name="mm18" type="capsule" fromto="0.0009001666458345733 -0.0010134048294268942 -0.0017666957559854311 0.0016998333541654266 -0.016986595170573104 -0.002233304244014569" size="0.007" contype="0" conaffinity="0" mass="0"/>
+                                                                                <geom name="mm19" type="ellipsoid" pos="0.002 -0.019 0.003" quat="0.9950041652780258 0.09983341664682815 0.0 0.0" size="0.0055 0.008 0.002" contype="0" conaffinity="0" mass="0"/>
+                                                                              </body>
+                                                                            </body>
+                                                                          </body>
+                                                                        </body>
+                                                                        <body name="b50" pos="-0.009883999999999999 -0.079262 0.005666999999999999" quat="1.0 0.0 0.0 0.0">
+                                                                          <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                                          <joint name="j50" type="hinge" pos="0 0 0" axis="0.9004469005163807 0.0 0.4349659519438768" limited="true" range="0.0 1.5708" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                          <body name="b51" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                                                                            <inertial pos="0.0 0.0 0.0" mass="0.01" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                                            <joint name="j51" type="hinge" pos="0 0 0" axis="-0.4349659519438768 0.0 0.9004469005163807" limited="true" range="-0.261799 0.261799" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                            <geom name="mm21" type="capsule" fromto="0.0004384644914451083 -0.0020575749755264404 0.0007857119631673989 -0.002438464491445108 -0.037942425024473564 0.0008142880368326011" size="0.0085" contype="0" conaffinity="0" mass="0"/>
+                                                                            <body name="b52" pos="-0.003528 -0.040255 0.001345" quat="1.0 0.0 0.0 0.0">
+                                                                              <inertial pos="0.0 0.0 0.0" mass="0.003" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                                              <joint name="j52" type="hinge" pos="0 0 0" axis="0.9210611176908945 0.0 0.389418049758868" limited="true" range="0.0 1.5708" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                              <geom name="mm22" type="capsule" fromto="0.0007991469396917269 -0.0020324051173970445 -0.0009082589236562191 -0.0007991469396917269 -0.021967594882602956 -0.001091741076343781" size="0.0075" contype="0" conaffinity="0" mass="0"/>
+                                                                              <body name="b53" pos="-0.002317 -0.024789 0.000563" quat="1.0 0.0 0.0 0.0">
+                                                                                <inertial pos="0.0 0.0 0.0" mass="0.002" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                                                <joint name="j53" type="hinge" pos="0 0 0" axis="0.8253359582957751 0.0 0.5646419714686419" limited="true" range="0.0 1.5708" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                                <geom name="mm23" type="capsule" fromto="0.0007986673331746253 -0.002043360811773906 -0.0017675708294887117 -0.0007986673331746253 -0.017956639188226094 -0.0022324291705112884" size="0.0068" contype="0" conaffinity="0" mass="0"/>
+                                                                                <geom name="mm24" type="ellipsoid" pos="-0.004 -0.019 0.003" quat="0.9640718953917107 0.09672983749092608 -0.24616796996452533 -0.024699182544331687" size="0.005 0.008 0.002" contype="0" conaffinity="0" mass="0"/>
+                                                                              </body>
+                                                                            </body>
+                                                                          </body>
+                                                                        </body>
+                                                                        <body name="b54" pos="-0.019501 -0.071168 -0.0033870000000000003" quat="1.0 0.0 0.0 0.0">
+                                                                          <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                                          <joint name="j54" type="hinge" pos="0 0 0" axis="0.8253359582957751 0.0 0.5646419714686419" limited="true" range="0.0 1.5708" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                          <body name="b55" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                                                                            <inertial pos="0.0 0.0 0.0" mass="0.005" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                                            <joint name="j55" type="hinge" pos="0 0 0" axis="-0.5646419714686419 0.0 0.8253359582957751" limited="true" range="-0.261799 0.261799" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                            <geom name="mm26" type="capsule" fromto="-0.0014026653336507496 -0.0021747659735457184 -0.0002649236409792658 -0.004597334666349251 -0.03382523402645428 -0.0037350763590207345" size="0.008" contype="0" conaffinity="0" mass="0"/>
+                                                                            <body name="b56" pos="-0.005279 -0.035563 -0.002879" quat="1.0 0.0 0.0 0.0">
+                                                                              <inertial pos="0.0 0.0 0.0" mass="0.002" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                                              <joint name="j56" type="hinge" pos="0 0 0" axis="0.8253359582957751 0.0 0.5646419714686419" limited="true" range="0.0 1.5708" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                              <geom name="mm27" type="capsule" fromto="7.740986560027426e-05 -0.0021179479200132724 -0.0015261731006433093 -0.0020774098656002743 -0.019882052079986726 -0.003473826899356691" size="0.007" contype="0" conaffinity="0" mass="0"/>
+                                                                              <body name="b57" pos="-0.002871 -0.020677 -0.002243" quat="1.0 0.0 0.0 0.0">
+                                                                                <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                                                <joint name="j57" type="hinge" pos="0 0 0" axis="0.8677282535537036 -0.14943804366640048 0.47404213851702925" limited="true" range="0.0 1.5708" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                                <geom name="mm28" type="capsule" fromto="0.0004988339165277972 -0.00205680601127847 -0.0014489207025376 -0.0008988339165277972 -0.01594319398872153 -0.0025510792974624" size="0.006" contype="0" conaffinity="0" mass="0"/>
+                                                                                <geom name="mm29" type="ellipsoid" pos="-0.005 -0.018 0.0" quat="0.9164595255079895 0.09195266597143172 -0.38747287263277136 -0.03887696361761665" size="0.0045 0.006 0.002" contype="0" conaffinity="0" mass="0"/>
+                                                                              </body>
+                                                                            </body>
+                                                                          </body>
+                                                                        </body>
+                                                                      </body>
+                                                                    </body>
+                                                                  </body>
+                                                                </body>
+                                                              </body>
+                                                            </body>
+                                                          </body>
+                                                        </body>
+                                                      </body>
+                                                    </body>
+                                                  </body>
+                                                </body>
+                                              </body>
+                                            </body>
+                                          </body>
+                                        </body>
+                                      </body>
+                                    </body>
+                                    <body name="b58" pos="0.030835 0.2879300000000001 -0.025465" quat="1.0 0.0 0.0 0.0">
+                                      <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                      <joint name="j58" type="hinge" pos="0 0 0" axis="-0.015299995322784492 -0.9892986975709397 -0.14509995564287778" limited="true" range="-0.7603639999999999 -0.0" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                      <body name="b59" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                                        <inertial pos="-0.011096 0.006372300000000001 -0.05416800000000001" mass="0.156" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 9.388908478887775e-37"/>
+                                        <joint name="j59" type="hinge" pos="0 0 0" axis="0.9944725436674832 -0.0 -0.10499695182016477" limited="true" range="0.0 0.318" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                        <body name="b60" pos="-0.01433 0.02007 -0.135535" quat="1.0 0.0 0.0 0.0">
+                                          <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                          <joint name="j60" type="hinge" pos="0 0 0" axis="0.9944725436674832 -0.0 -0.10499695182016477" limited="true" range="-0.318 -0.0" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                          <body name="b61" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                                            <inertial pos="-0.014 0.02 -0.14" mass="0.001" fullinertia="1.0 1.0 1.0 0.0 0.0 0.0"/>
+                                            <joint name="j61" type="hinge" pos="0 0 0" axis="-0.015299995322784492 -0.9892986975709397 -0.14509995564287778" limited="true" range="0.0 0.75" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                            <body name="b62" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                                              <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                              <joint name="j62" type="hinge" pos="0 0 0" axis="-0.1570949324439309 -0.9472685926428592 -0.27929087989559126" limited="true" range="-0.152 -0.0" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                              <body name="b63" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                                                <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                <joint name="j63" type="hinge" pos="0 0 0" axis="0.7540840395664136 -0.29759401561460963 0.5854870307202126" limited="true" range="0.0 1.228" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                <body name="b64" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                                                  <inertial pos="-0.054694000000000007 -0.035032 0.043734" mass="0.70396" fullinertia="0.0013916359344333987 0.0012648649487000476 0.0013791891168665517 0.0003189206435405295 -0.0003634431214203225 -0.00028125903647034894"/>
+                                                  <joint name="j64" type="hinge" pos="0 0 0" axis="-0.6376998533290507 -0.11859997272200941 0.7610998249470604" limited="true" range="0.0 0.552" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                  <body name="b65" pos="-0.00955 -0.034 -0.009" quat="1.0 0.0 0.0 0.0">
+                                                    <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                    <joint name="j65" type="hinge" pos="0 0 0" axis="-0.6376998533290507 -0.11859997272200941 0.7610998249470604" limited="true" range="-0.552 -0.0" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                    <body name="b66" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                                                      <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                      <joint name="j66" type="hinge" pos="0 0 0" axis="0.7540840395664136 -0.29759401561460963 0.5854870307202126" limited="true" range="-1.228 -0.0" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                      <body name="b67" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                                                        <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="1.0 1.0 1.0 0.0 0.0 0.0"/>
+                                                        <joint name="j67" type="hinge" pos="0 0 0" axis="-0.1570949324439309 -0.9472685926428592 -0.27929087989559126" limited="true" range="0.0 0.152" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                        <body name="b68" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                                                          <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="1.0 1.0 1.0 0.0 0.0 0.0"/>
+                                                          <joint name="j68" type="hinge" pos="0 0 0" axis="-0.004800000888189846 -0.9990891848709804 0.042400007845676976" limited="true" range="-1.658 2.269" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                          <body name="b69" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                                                            <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                            <joint name="j69" type="hinge" pos="0 0 0" axis="0.998261355119062 -0.0023000008181966866 0.05889802095223846" limited="true" range="0.0 3.142" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                            <body name="b70" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                                                              <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="1.0 1.0 1.0 0.0 0.0 0.0"/>
+                                                              <joint name="j70" type="hinge" pos="0 0 0" axis="-0.0047999509910909765 -0.9990892062913349 0.042399508754624914" limited="true" range="-2.242 1.658" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                              <body name="b71" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                                                                <inertial pos="0.018064 -0.140141 0.012746" mass="1.99757" fullinertia="0.012277606190768042 0.0025513269931836703 0.012578916816048275 -0.00034741639046204065 0.00023250581470518126 -0.0012292973340973002"/>
+                                                                <joint name="j71" type="hinge" pos="0 0 0" axis="-0.0047999509910909765 -0.9990892062913349 0.042399508754624914" limited="true" range="-1.571 2.094" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                <geom name="sh5" type="capsule" fromto="0.0 -0.27 -0.00012 0.0 0.01 0.00012" size="0.042" contype="0" conaffinity="0" mass="0"/>
+                                                                <body name="b72" pos="0.0061 -0.290401 0.0123" quat="1.0 0.0 0.0 0.0">
+                                                                  <inertial pos="0.00971783 -0.0959509 -0.024286" mass="1.1053" fullinertia="0.005413909203216369 0.0013035733876584164 0.004954357409125214 0.0003057747603671302 7.318736514939481e-05 -0.0010514957291814784"/>
+                                                                  <joint name="j72" type="hinge" pos="0 0 0" axis="-0.04940041083982836 -0.0366003080311287 0.9981082190127896" limited="true" range="0.0 2.269" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                  <geom name="sh6" type="capsule" fromto="-0.02 1e-05 -0.005 0.005 -0.20001 -0.04" size="0.015" contype="0" conaffinity="0" mass="0"/>
+                                                                  <body name="b73" pos="0.0004 -0.011503 -0.019999" quat="1.0 0.0 0.0 0.0">
+                                                                    <inertial pos="0.0336341 -0.181559 -0.0156" mass="0.23359" fullinertia="0.001 0.001 0.001 -3.2607691332011684e-20 1.3202802878863172e-20 -6.134627548540876e-20"/>
+                                                                    <joint name="j73" type="hinge" pos="0 0 0" axis="0.01716099384176988 -0.9926656437815011 -0.11966795705710145" limited="true" range="-1.5708 1.5708" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                    <geom name="sh3" type="capsule" fromto="0.0 4e-05 0.0 0.015 -0.23584 -0.028" size="0.03" contype="0" conaffinity="0" mass="0"/>
+                                                                    <geom name="sh7" type="capsule" fromto="0.015 -4e-05 0.005 0.025 -0.23996 -0.025" size="0.02" contype="0" conaffinity="0" mass="0"/>
+                                                                    <geom name="sh8" type="capsule" fromto="-0.01 -1e-05 0.01 0.015 -0.23999 -0.025" size="0.02" contype="0" conaffinity="0" mass="0"/>
+                                                                    <body name="b74" pos="0.018 -0.242 -0.025" quat="1.0 0.0 0.0 0.0">
+                                                                      <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                                      <joint name="j74" type="hinge" pos="0 0 0" axis="-0.0 -0.0 1.0" limited="true" range="-0.174533 0.436332" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                      <body name="b75" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                                                                        <inertial pos="0.0002141103469886855 -0.020070748832120986 -0.0012518436965821035" mass="0.3655962215613097" fullinertia="0.0013251521486962738 0.0012439485327879567 0.0013532969717454733 1.954663824458129e-06 2.364024490266341e-06 -1.2660646215218173e-05"/>
+                                                                        <joint name="j75" type="hinge" pos="0 0 0" axis="-1.0 -0.0 -0.0" limited="true" range="-0.785398 0.785398" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                        <geom name="mm35" type="capsule" fromto="0.022861386893214968 -0.0800452232007407 -0.011519173893375718 0.01449261310678503 -0.025302776799259293 -0.0031988261066242816" size="0.01" contype="0" conaffinity="0" mass="0"/>
+                                                                        <geom name="mm40" type="capsule" fromto="0.004748993000174995 -0.08197344065418488 -0.013912896424242661 0.004189006999825004 -0.026612559345815127 -0.0054951035757573406" size="0.01" contype="0" conaffinity="0" mass="0"/>
+                                                                        <geom name="mm45" type="capsule" fromto="-0.009131778215214284 -0.07948431150632282 -0.0063755125681849425 -0.004976221784785713 -0.02766168849367718 -0.005304487431815057" size="0.0095" contype="0" conaffinity="0" mass="0"/>
+                                                                        <geom name="mm50" type="capsule" fromto="-0.020015412487052568 -0.07152431820836185 0.0035856976245462334 -0.01379258751294743 -0.02394968179163814 0.0021963023754537673" size="0.0095" contype="0" conaffinity="0" mass="0"/>
+                                                                        <body name="b76" pos="0.026485 -0.025023000000000004 0.010480999999999999" quat="1.0 0.0 0.0 0.0">
+                                                                          <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                                          <joint name="j76" type="hinge" pos="0 0 0" axis="0.04239899057782176 0.66528585215587 0.7453838343559777" limited="true" range="-0.78 0.7" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                          <body name="b77" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                                                                            <inertial pos="0.0078 -0.0147 0.006" mass="0.016" fullinertia="0.00010000000000000056 0.0001000000000000009 0.00010000000000000057 2.4648444858235296e-19 5.193932464666635e-21 -8.197179619493632e-21"/>
+                                                                            <joint name="j77" type="hinge" pos="0 0 0" axis="-0.49555701495937987 -0.7317360220889156 0.467959014126279" limited="true" range="-0.5 0.78" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                            <geom name="mm30" type="capsule" fromto="-0.0019986160947472473 0.004000343079152764 -0.002998905018307142 0.01649861609474725 -0.029200343079152764 0.012698905018307142" size="0.0095" contype="0" conaffinity="0" mass="0"/>
+                                                                            <body name="b78" pos="0.0165 -0.0292 0.0127" quat="1.0 0.0 0.0 0.0">
+                                                                              <inertial pos="0.0096 -0.0163 0.0063" mass="0.0079" fullinertia="0.00010000000000000048 0.00010000000000000059 0.00010000000000000057 -2.8645938648747076e-19 -2.854707474997083e-20 1.2745590498557581e-21"/>
+                                                                              <joint name="j78" type="hinge" pos="0 0 0" axis="0.08429499542560574 0.20348798895741932 0.9754419470661809" limited="true" range="-0.785398 0.698132" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                              <geom name="mm31" type="capsule" fromto="7.095241313526818e-07 -2.325541564254449e-06 2.1035120770359836e-06 0.013999290475868648 -0.025897674458435743 0.010097896487922964" size="0.0085" contype="0" conaffinity="0" mass="0"/>
+                                                                              <body name="b79" pos="0.014 -0.0259 0.0101" quat="1.0 0.0 0.0 0.0">
+                                                                                <inertial pos="0.005600000000000001 -0.0104 0.0044" mass="0.003" fullinertia="0.00010000000000000009 0.00010000000000000026 0.00010000000000000024 -5.136759697878217e-21 9.880335862929568e-20 -5.129658361979758e-21"/>
+                                                                                <joint name="j79" type="hinge" pos="0 0 0" axis="0.050102005752161505 0.4796230550650465 0.876043100577638" limited="true" range="-1.309 0.436332" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                                <geom name="mm32" type="ellipsoid" pos="0.015 -0.018 0.007" quat="0.5629163286008608 0.4279313245753411 0.5629161760926898 0.42793149818038123" size="0.007 0.0055 0.002" contype="0" conaffinity="0" mass="0"/>
+                                                                                <geom name="mm33" type="capsule" fromto="1.746618867367461e-06 -3.850880493245709e-06 9.052374086672074e-07 0.009998253381132633 -0.017996149119506755 0.006999094762591333" size="0.0065" contype="0" conaffinity="0" mass="0"/>
+                                                                                <geom name="mm34" type="ellipsoid" pos="0.015 -0.018 0.007" quat="0.4668834189298099 -0.5310811389882674 -0.4664834331350532 0.5313811283343349" size="0.007 0.0055 0.002" contype="0" conaffinity="0" mass="0"/>
+                                                                              </body>
+                                                                            </body>
+                                                                          </body>
+                                                                        </body>
+                                                                        <body name="b80" pos="0.022178 -0.080917 -0.010979" quat="1.0 0.0 0.0 0.0">
+                                                                          <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                                          <joint name="j80" type="hinge" pos="0 0 0" axis="-0.9950125359914347 -0.09974995348316616 -0.0" limited="true" range="0.0 1.5708" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                          <body name="b81" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                                                                            <inertial pos="0.0 0.0 0.0" mass="0.01" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                                            <joint name="j81" type="hinge" pos="0 0 0" axis="0.05499898007863053 -0.08589896888623946 0.994784639675639" limited="true" range="-0.261799 0.261799" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                            <geom name="mm36" type="capsule" fromto="0.006989921866950386 -0.04063130366486853 -0.006001655652534943 0.001010078133049614 -0.0013686963351314772 -0.0012383443474650578" size="0.009" contype="0" conaffinity="0" mass="0"/>
+                                                                            <body name="b82" pos="0.00751 -0.041273 -0.007326" quat="1.0 0.0 0.0 0.0">
+                                                                              <inertial pos="0.0 0.0 0.0" mass="0.003" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                                              <joint name="j82" type="hinge" pos="0 0 0" axis="-0.975170276468341 -0.09983342830355166 -0.19767705604297942" limited="true" range="0.0 1.5708" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                              <geom name="mm37" type="capsule" fromto="0.0029746710293321764 -0.023852898548722183 -0.0008392097099146932 -0.0003746710293321765 -0.00014710145127781564 0.0008392097099146932" size="0.008" contype="0" conaffinity="0" mass="0"/>
+                                                                              <body name="b83" pos="0.003333 -0.024888 -0.00122" quat="1.0 0.0 0.0 0.0">
+                                                                                <inertial pos="0.0 0.0 0.0" mass="0.002" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                                                <joint name="j83" type="hinge" pos="0 0 0" axis="-0.9950041652843545 -0.09983341658375151 -0.0" limited="true" range="0.0 1.5708" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                                <geom name="mm38" type="capsule" fromto="0.0021164473528881176 -0.01590193236581479 -0.0005594731399431288 -0.00011644735288811759 -9.806763418520985e-05 0.0005594731399431288" size="0.007" contype="0" conaffinity="0" mass="0"/>
+                                                                                <geom name="mm39" type="ellipsoid" pos="0.003 -0.018 -0.0055" quat="0.99058840622114 -0.10319879216840465 -0.04211950703617445 0.07943907025056264" size="0.005 0.008 0.002" contype="0" conaffinity="0" mass="0"/>
+                                                                              </body>
+                                                                            </body>
+                                                                          </body>
+                                                                        </body>
+                                                                        <body name="b84" pos="0.004709 -0.080583 -0.011482000000000001" quat="1.0 0.0 0.0 0.0">
+                                                                          <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                                          <joint name="j84" type="hinge" pos="0 0 0" axis="-0.9800666589123603 -0.0 0.19866893085825738" limited="true" range="0.0 1.5708" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                          <body name="b85" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                                                                            <inertial pos="0.0 0.0 0.0" mass="0.01" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                                            <joint name="j85" type="hinge" pos="0 0 0" axis="0.19866893085825738 -0.0 0.9800666589123603" limited="true" range="-0.261799 0.261799" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                            <geom name="mm41" type="capsule" fromto="0.001989699724270145 -0.04392269868348089 -0.005554276966658397 1.030027572985516e-05 -7.730131651910443e-05 -0.0024457230333416033" size="0.009" contype="0" conaffinity="0" mass="0"/>
+                                                                            <body name="b86" pos="0.00165 -0.044211 -0.00623" quat="1.0 0.0 0.0 0.0">
+                                                                              <inertial pos="0.0 0.0 0.0" mass="0.002" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                                              <joint name="j86" type="hinge" pos="0 0 0" axis="-1.0 -0.0 -0.0" limited="true" range="0.0 1.5708" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                              <geom name="mm42" type="capsule" fromto="0.002039111243595703 -0.027971832703721514 -0.00028945331245180885 0.0003608887564042968 -2.816729627848867e-05 0.00028945331245180885" size="0.008" contype="0" conaffinity="0" mass="0"/>
+                                                                              <body name="b87" pos="0.001365 -0.029047 -0.001954" quat="1.0 0.0 0.0 0.0">
+                                                                                <inertial pos="0.0 0.0 0.0" mass="0.002" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                                                <joint name="j87" type="hinge" pos="0 0 0" axis="-1.0 -0.0 -0.0" limited="true" range="0.0 1.5708" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                                <geom name="mm43" type="capsule" fromto="0.0016998622832935912 -0.01698660773289249 0.002232824129550867 0.0009001377167064087 -0.0010133922671075098 0.001767175870449133" size="0.007" contype="0" conaffinity="0" mass="0"/>
+                                                                                <geom name="mm44" type="ellipsoid" pos="0.002 -0.019 -0.003" quat="0.9950044631522796 -0.09983044779546942 0.0 0.0" size="0.0055 0.008 0.002" contype="0" conaffinity="0" mass="0"/>
+                                                                              </body>
+                                                                            </body>
+                                                                          </body>
+                                                                        </body>
+                                                                        <body name="b88" pos="-0.009883999999999999 -0.079262 -0.005666999999999999" quat="1.0 0.0 0.0 0.0">
+                                                                          <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                                          <joint name="j88" type="hinge" pos="0 0 0" axis="-0.9004469005163807 -0.0 0.4349659519438768" limited="true" range="0.0 1.5708" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                          <body name="b89" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                                                                            <inertial pos="0.0 0.0 0.0" mass="0.01" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                                            <joint name="j89" type="hinge" pos="0 0 0" axis="0.4349659519438768 -0.0 0.9004469005163807" limited="true" range="-0.261799 0.261799" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                            <geom name="mm46" type="capsule" fromto="-0.0024386124196297577 -0.037942414360581767 -0.0008126972152939615 0.0004386124196297575 -0.0020575856394182343 -0.0007873027847060386" size="0.0085" contype="0" conaffinity="0" mass="0"/>
+                                                                            <body name="b90" pos="-0.003528 -0.040255 -0.001345" quat="1.0 0.0 0.0 0.0">
+                                                                              <inertial pos="0.0 0.0 0.0" mass="0.003" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                                              <joint name="j90" type="hinge" pos="0 0 0" axis="-0.9210611176908945 -0.0 0.389418049758868" limited="true" range="0.0 1.5708" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                              <geom name="mm47" type="capsule" fromto="-0.0007992291113513671 -0.021967588670498042 0.0010917001817205355 0.0007992291113513671 -0.0020324113295019566 0.0009082998182794646" size="0.0075" contype="0" conaffinity="0" mass="0"/>
+                                                                              <body name="b91" pos="-0.002317 -0.024789 -0.000563" quat="1.0 0.0 0.0 0.0">
+                                                                                <inertial pos="0.0 0.0 0.0" mass="0.002" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                                                <joint name="j91" type="hinge" pos="0 0 0" axis="-0.8253359582957751 -0.0 0.5646419714686419" limited="true" range="0.0 1.5708" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                                <geom name="mm48" type="capsule" fromto="-0.0007986224704733224 -0.017956618416109713 0.0022332927990291597 0.0007986224704733224 -0.002043381583890287 0.0017667072009708402" size="0.0068" contype="0" conaffinity="0" mass="0"/>
+                                                                                <geom name="mm49" type="ellipsoid" pos="-0.004 -0.019 -0.003" quat="0.9640662424136509 -0.09672661303668961 0.24619137940280145 -0.02469913513911127" size="0.005 0.008 0.002" contype="0" conaffinity="0" mass="0"/>
+                                                                              </body>
+                                                                            </body>
+                                                                          </body>
+                                                                        </body>
+                                                                        <body name="b92" pos="-0.019501 -0.071168 0.0033870000000000003" quat="1.0 0.0 0.0 0.0">
+                                                                          <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                                          <joint name="j92" type="hinge" pos="0 0 0" axis="-0.8253359582957751 -0.0 0.5646419714686419" limited="true" range="0.0 1.5708" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                          <body name="b93" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0">
+                                                                            <inertial pos="0.0 0.0 0.0" mass="0.005" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                                            <joint name="j93" type="hinge" pos="0 0 0" axis="0.5646419714686419 -0.0 0.8253359582957751" limited="true" range="-0.261799 0.261799" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                            <geom name="mm51" type="capsule" fromto="-0.004597475588489969 -0.03382517497439165 0.0037354851696476104 -0.0014025244115100312 -0.0021748250256083436 0.0002645148303523897" size="0.008" contype="0" conaffinity="0" mass="0"/>
+                                                                            <body name="b94" pos="-0.005279 -0.035563 0.002879" quat="1.0 0.0 0.0 0.0">
+                                                                              <inertial pos="0.0 0.0 0.0" mass="0.002" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                                              <joint name="j94" type="hinge" pos="0 0 0" axis="-0.8253359582957751 -0.0 0.5646419714686419" limited="true" range="0.0 1.5708" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                              <geom name="mm52" type="capsule" fromto="-0.002077316733769375 -0.019882123318993833 0.0034732800220524792 7.731673376937492e-05 -0.0021178766810061676 0.0015267199779475209" size="0.007" contype="0" conaffinity="0" mass="0"/>
+                                                                              <body name="b95" pos="-0.002871 -0.020677 0.002243" quat="1.0 0.0 0.0 0.0">
+                                                                                <inertial pos="0.0 0.0 0.0" mass="0.001" fullinertia="0.0001 0.0001 0.0001 0.0 0.0 0.0"/>
+                                                                                <joint name="j95" type="hinge" pos="0 0 0" axis="-0.8677282535537036 0.14943804366640048 0.47404213851702925" limited="true" range="0.0 1.5708" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                                                                                <geom name="mm53" type="capsule" fromto="-0.0008987969808048473 -0.015943212845615368 0.002550888518758342 0.0004987969808048473 -0.0020567871543846292 0.001449111481241658" size="0.006" contype="0" conaffinity="0" mass="0"/>
+                                                                                <geom name="mm54" type="ellipsoid" pos="-0.005 -0.018 0.0" quat="0.9164564890992957 -0.09194563466740889 0.387481603410777 -0.03887815416931873" size="0.0045 0.006 0.002" contype="0" conaffinity="0" mass="0"/>
+                                                                              </body>
+                                                                            </body>
+                                                                          </body>
+                                                                        </body>
+                                                                      </body>
+                                                                    </body>
+                                                                  </body>
+                                                                </body>
+                                                              </body>
+                                                            </body>
+                                                          </body>
+                                                        </body>
+                                                      </body>
+                                                    </body>
+                                                  </body>
+                                                </body>
+                                              </body>
+                                            </body>
+                                          </body>
+                                        </body>
+                                      </body>
+                                    </body>
+                                  </body>
+                                </body>
+                              </body>
+                            </body>
+                          </body>
+                        </body>
+                      </body>
+                    </body>
+                  </body>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="b96" pos="-0.056276 -0.07726 -0.07849000000000003" quat="0.7071067811865476 0.7071067811865476 0.0 0.0">
+        <inertial pos="0.00013296180687690648 -0.19577494635943174 -0.0004958637981958995" mass="8.433852860291282" fullinertia="0.17167842979489686 0.025271723917144603 0.17172125890916592 0.00024218261636106694 -1.358390570562747e-06 -0.00036430478112462855"/>
+        <joint name="j96" type="ball" pos="0 0 0"/>
+        <geom name="sh12" type="capsule" fromto="0.0 -0.39 0.005 0.0 -0.2 0.015" size="0.067" contype="0" conaffinity="0" mass="0"/>
+        <geom name="sh19" type="capsule" fromto="0.0 -0.2 0.015 0.0 0.0 0.02" size="0.08" contype="0" conaffinity="0" mass="0"/>
+        <body name="b97" pos="0.0023337383989144762 -0.4031170095895913 -0.001357984206751836" quat="1.0 0.0 0.0 0.0">
+          <inertial pos="-0.006115771680235427 -0.17488402322521449 0.0014769829781007126" mass="3.8019999999999996" fullinertia="0.0773342997572812 0.007194760131149569 0.0774151706060458 -0.0024558081128194147 2.074199695757446e-05 0.0005931308081367863"/>
+          <joint name="j97" type="hinge" pos="0 0 0" axis="-3.9837287899015113e-10 -0.07071307852017696 -0.997496697000145" limited="true" range="0.0 2.0944" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+          <geom name="sh13" type="capsule" fromto="-0.010767951354646768 -0.13994287496641128 0.0025085792312272226 0.0 0.0 0.0" size="0.056" contype="0" conaffinity="0" mass="0"/>
+          <geom name="sh14" type="capsule" fromto="-0.012237981014871101 -0.34995213489592913 0.0029555206751257414 -0.010767951354646768 -0.13994287496641128 0.0025085792312272226" size="0.048" contype="0" conaffinity="0" mass="0"/>
+          <body name="b98" pos="-0.013362673986092142 -0.3998941023247366 -0.0024790864919493416" quat="0.9975666948000463 0.005119189982354021 0.06941652991575119 -0.003978529136688053">
+            <inertial pos="0.00593728976626784 0.0003435122113522195 -0.0016839925045132184" mass="0.021206492002114875" fullinertia="0.00010000000000000056 0.00010000000000000052 0.00010000000000000053 -2.6760045686828354e-19 9.956960534098254e-21 3.36643147056381e-22"/>
+            <joint name="j98" type="hinge" pos="0 0 0" axis="-0.10501403567558429 -0.17402205911913202 0.9791263326308125" limited="true" range="-0.698132 0.523599" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+            <body name="b99" pos="-0.04877 -0.04195 0.00792" quat="1.0 0.0 0.0 0.0">
+              <inertial pos="0.0821377 0.0108024 -0.000944392" mass="1.14" fullinertia="0.0009711863683959677 0.0031178393336051247 0.002960201297998908 0.00020025098776138442 0.00014789168289129254 -1.3683762741450865e-05"/>
+              <joint name="j99" type="hinge" pos="0 0 0" axis="0.787180020856335 0.6047470160227725 -0.1209490032045439" limited="true" range="-0.349066 0.349066" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+              <geom name="sh20" type="capsule" fromto="0.01 0.0 -0.01 0.175 0.0 -0.03" size="0.02" contype="0" conaffinity="0" mass="0"/>
+              <geom name="sh22" type="capsule" fromto="0.01 0.0 0.01 0.14 0.0 0.03" size="0.02" contype="0" conaffinity="0" mass="0"/>
+              <geom name="mm57" type="ellipsoid" pos="0.08 0.02 0.0" quat="0.9950041652780258 0.0 0.0 -0.09983341664682815" size="0.085 0.035 0.04" contype="0" conaffinity="0" mass="0"/>
+              <body name="b100" pos="0.1788 -0.002 0.00108" quat="1.0 0.0 0.0 0.0">
+                <inertial pos="0.01906400692175906 -0.0014153018165602251 0.009639885443533842" mass="0.04228431517912365" fullinertia="0.00010000000000000057 0.00010000000000000066 0.00010000000000000061 -3.047745527943344e-19 -2.2397536585751113e-20 -8.79347472266425e-22"/>
+                <joint name="j100" type="hinge" pos="0 0 0" axis="0.5809541852628335 0.0 -0.8139362595594309" limited="true" range="-1.050688 0.523599" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                <geom name="sh25" type="capsule" fromto="0.00695 0.0 0.04054 0.07305 0.0 -0.02054" size="0.0175" contype="0" conaffinity="0" mass="0"/>
+                <geom name="sh27" type="capsule" fromto="-0.01324 0.0 0.03256 0.03324 0.0 -0.03256" size="0.02" contype="0" conaffinity="0" mass="0"/>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="b101" pos="-0.056276 0.07726000000000002 -0.07849" quat="0.7071067811865476 0.7071067811865476 0.0 0.0">
+        <inertial pos="0.00013296180687690648 -0.19577494635943174 0.0004958637981958995" mass="8.433852860291282" fullinertia="0.17167842979489686 0.025271723917144603 0.17172125890916592 0.00024218261636106694 1.358390570562747e-06 0.00036430478112462855"/>
+        <joint name="j101" type="ball" pos="0 0 0"/>
+        <geom name="sh15" type="capsule" fromto="0.0 -0.39 -0.005 0.0 -0.2 -0.015" size="0.067" contype="0" conaffinity="0" mass="0"/>
+        <geom name="sh16" type="capsule" fromto="0.0 -0.2 -0.015 0.0 0.0 -0.02" size="0.08" contype="0" conaffinity="0" mass="0"/>
+        <body name="b102" pos="0.0023337383989144762 -0.4031170095895913 0.001357984206751836" quat="1.0 0.0 0.0 0.0">
+          <inertial pos="-0.006115771680235427 -0.17488402322521449 -0.0014769829781007134" mass="3.8019999999999996" fullinertia="0.0773342997572812 0.007194760131149569 0.0774151706060458 -0.0024558081128194147 -2.0741996957574445e-05 -0.0005931308081367866"/>
+          <joint name="j102" type="hinge" pos="0 0 0" axis="3.9837287899015113e-10 0.07071307852017696 -0.997496697000145" limited="true" range="0.0 2.0944" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+          <geom name="sh17" type="capsule" fromto="-0.010767951354646768 -0.13994287496641128 -0.002508579231227223 0.0 0.0 0.0" size="0.056" contype="0" conaffinity="0" mass="0"/>
+          <geom name="sh18" type="capsule" fromto="-0.012237981014871101 -0.34995213489592913 -0.002955520675125743 -0.010767951354646768 -0.13994287496641128 -0.002508579231227223" size="0.048" contype="0" conaffinity="0" mass="0"/>
+          <body name="b103" pos="-0.013362673986092144 -0.3998941023247366 0.00247908649194934" quat="0.9975666948000463 -0.005119189982354019 -0.0694165299157512 -0.003978529136688054">
+            <inertial pos="0.00593728976626784 0.0003435122113522195 0.0016839925045132184" mass="0.021206492002114875" fullinertia="0.00010000000000000056 0.00010000000000000052 0.00010000000000000053 -2.6760045686828354e-19 -9.956960534098254e-21 -3.36643147056381e-22"/>
+            <joint name="j103" type="hinge" pos="0 0 0" axis="0.10501403567558429 0.17402205911913202 0.9791263326308125" limited="true" range="-0.698132 0.523599" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+            <body name="b104" pos="-0.04877 -0.04195 -0.00792" quat="1.0 0.0 0.0 0.0">
+              <inertial pos="0.0821377 0.0108024 0.000944392" mass="1.14" fullinertia="0.0009711863683959677 0.0031178393336051247 0.002960201297998908 0.00020025098776138442 -0.00014789168289129254 1.3683762741450865e-05"/>
+              <joint name="j104" type="hinge" pos="0 0 0" axis="-0.787180020856335 -0.6047470160227725 -0.1209490032045439" limited="true" range="-0.349066 0.349066" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+              <geom name="sh21" type="capsule" fromto="0.01 0.0 0.01 0.175 0.0 0.03" size="0.02" contype="0" conaffinity="0" mass="0"/>
+              <geom name="sh26" type="capsule" fromto="0.01 0.0 -0.01 0.14 0.0 -0.03" size="0.02" contype="0" conaffinity="0" mass="0"/>
+              <geom name="mm58" type="ellipsoid" pos="0.08 0.02 0.0" quat="0.9950041652780258 0.0 0.0 -0.09983341664682815" size="0.085 0.035 0.04" contype="0" conaffinity="0" mass="0"/>
+              <body name="b105" pos="0.1788 -0.002 -0.00108" quat="1.0 0.0 0.0 0.0">
+                <inertial pos="0.01906400692175906 -0.0014153018165602251 -0.009639885443533842" mass="0.04228431517912365" fullinertia="0.00010000000000000057 0.00010000000000000066 0.00010000000000000061 -3.047745527943344e-19 2.2397536585751113e-20 8.79347472266425e-22"/>
+                <joint name="j105" type="hinge" pos="0 0 0" axis="-0.5809541852628335 -0.0 -0.8139362595594309" limited="true" range="-1.050688 0.523599" solreflimit="0.02 1.0" solimplimit="0.9 0.95 0.001 0.5 2.0" margin="0.0"/>
+                <geom name="sh23" type="capsule" fromto="0.07305 0.0 0.02054 0.00695 0.0 -0.04054" size="0.0175" contype="0" conaffinity="0" mass="0"/>
+                <geom name="sh24" type="capsule" fromto="0.03324 0.0 0.03256 -0.01324 0.0 -0.03256" size="0.02" contype="0" conaffinity="0" mass="0"/>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+  <contact>
+    <pair geom1="floor" geom2="mm0" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm1" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm2" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm3" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm4" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="sh0" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="sh2" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="sh4" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="sh9" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="sh1" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="sh10" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="sh11" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm5" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm6" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm7" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm8" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm9" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm10" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm11" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm12" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm13" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm14" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm15" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm16" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm17" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm18" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm19" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm20" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm21" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm22" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm23" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm24" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm25" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm26" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm27" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm28" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm29" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="sh5" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="sh6" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="sh3" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="sh7" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="sh8" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm30" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm31" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm32" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm33" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm34" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm35" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm36" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm37" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm38" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm39" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm40" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm41" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm42" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm43" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm44" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm45" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm46" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm47" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm48" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm49" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm50" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm51" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm52" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm53" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm54" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm55" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm56" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="sh19" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="sh12" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="sh13" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="sh14" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="sh20" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="sh22" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm57" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="sh25" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="sh27" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="sh16" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="sh15" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="sh17" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="sh18" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="sh21" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="sh26" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="mm58" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="sh23" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="floor" geom2="sh24" condim="3" friction="1.0 1.0 0.1 0.1 0.1" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0.001" gap="0"/>
+    <pair geom1="sh0" geom2="sh1" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh2" geom2="sh1" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh0" geom2="sh3" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh2" geom2="sh3" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh4" geom2="sh5" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh4" geom2="sh6" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh4" geom2="sh3" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh4" geom2="sh7" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh4" geom2="sh8" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh9" geom2="sh5" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh9" geom2="sh6" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh9" geom2="sh3" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh9" geom2="sh7" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh9" geom2="sh8" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh1" geom2="sh5" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh10" geom2="sh5" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh11" geom2="sh5" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh1" geom2="sh6" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh10" geom2="sh6" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh11" geom2="sh6" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh1" geom2="sh3" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh1" geom2="sh7" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh1" geom2="sh8" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh10" geom2="sh3" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh10" geom2="sh7" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh10" geom2="sh8" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh11" geom2="sh3" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh11" geom2="sh7" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh11" geom2="sh8" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh1" geom2="sh12" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh1" geom2="sh13" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh1" geom2="sh14" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh1" geom2="sh15" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh1" geom2="sh16" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh1" geom2="sh17" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh1" geom2="sh18" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh3" geom2="sh12" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh3" geom2="sh19" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh3" geom2="sh13" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh3" geom2="sh14" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh3" geom2="sh15" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh3" geom2="sh17" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh3" geom2="sh18" condim="3" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh19" geom2="sh16" condim="1" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh12" geom2="sh15" condim="1" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh19" geom2="sh17" condim="1" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh12" geom2="sh17" condim="1" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh19" geom2="sh18" condim="1" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh12" geom2="sh18" condim="1" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh13" geom2="sh16" condim="1" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh13" geom2="sh15" condim="1" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh14" geom2="sh16" condim="1" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh14" geom2="sh15" condim="1" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh13" geom2="sh17" condim="1" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh14" geom2="sh18" condim="1" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh20" geom2="sh21" condim="1" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh22" geom2="sh23" condim="1" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh22" geom2="sh24" condim="1" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh20" geom2="sh23" condim="1" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh20" geom2="sh24" condim="1" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh25" geom2="sh26" condim="1" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh27" geom2="sh26" condim="1" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh25" geom2="sh21" condim="1" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh27" geom2="sh21" condim="1" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh25" geom2="sh23" condim="1" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh25" geom2="sh24" condim="1" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh27" geom2="sh23" condim="1" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+    <pair geom1="sh27" geom2="sh24" condim="1" friction="1.0 1.0 0.005 0.0001 0.0001" solref="0.02 1.0" solimp="0.9 0.95 0.001 0.5 2.0" margin="0" gap="0"/>
+  </contact>
+</mujoco>

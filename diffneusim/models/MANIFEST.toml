@@ -1,0 +1,979 @@
+# Every model file the release ships: body, role, path, sha256 (release step 3b.6). Generated, do not edit.
+
+[[file]]
+body = "all"
+role = "body table (model, engine build tag, case)"
+path = "BODIES.toml"
+sha256 = "35015c7112f9e7ab3c4e355ced29627f5a9ba77222e38d65353843de68a3f6cf"
+
+[[file]]
+body = "G290"
+role = "muscle case (the engine's tables; cut from the paper's case, arrays byte-identical)"
+path = "cases/G290/case.bin"
+sha256 = "cb7dee26fd3ce58f3d0932d17f54249ca63011bafc1e6412bbf4b56f72d4ec3b"
+
+[[file]]
+body = "G290"
+role = "muscle case (the engine's tables; cut from the paper's case, arrays byte-identical)"
+path = "cases/G290/case.json"
+sha256 = "5346cbdf5b3c470e0bb3e1ff374ce99d2387e66c2937536851410982f7808da6"
+
+[[file]]
+body = "G356-SRC"
+role = "muscle case (the engine's tables; cut from the paper's case, arrays byte-identical)"
+path = "cases/G356-SRC/case.bin"
+sha256 = "bb94b8aa018930061724fe231585305f457df448a064aa48091bb687e02e2a8e"
+
+[[file]]
+body = "G356-SRC"
+role = "muscle case (the engine's tables; cut from the paper's case, arrays byte-identical)"
+path = "cases/G356-SRC/case.json"
+sha256 = "5f128ea7f32a7698183746ff7cd9baa1a858f89538c562720b9bd0d95a1e8865"
+
+[[file]]
+body = "G416"
+role = "muscle case (the engine's tables; cut from the paper's case, arrays byte-identical)"
+path = "cases/G416/case.bin"
+sha256 = "d8d0a4ef2679e2dbe5918601369f9adf93febbccaf5016efc60e90ef70d693c2"
+
+[[file]]
+body = "G416"
+role = "muscle case (the engine's tables; cut from the paper's case, arrays byte-identical)"
+path = "cases/G416/case.json"
+sha256 = "d77a155c815fe81bdf6eb77e1ed666769fc4349fb4749fe5915a768c06e66ad5"
+
+[[file]]
+body = "M290C-SRC"
+role = "muscle case (the engine's tables; cut from the paper's case, arrays byte-identical)"
+path = "cases/M290C-SRC/case.bin"
+sha256 = "340c194295d75ad40dec003f1a7e23831d02546900b5e5f9a8c792b9ede16828"
+
+[[file]]
+body = "M290C-SRC"
+role = "muscle case (the engine's tables; cut from the paper's case, arrays byte-identical)"
+path = "cases/M290C-SRC/case.json"
+sha256 = "9b746162d945a90235f5c2558529de4dac14d20e0009a9518591cc9b0090d025"
+
+[[file]]
+body = "M290R-SRC"
+role = "muscle case (the engine's tables; cut from the paper's case, arrays byte-identical)"
+path = "cases/M290R-SRC/case.bin"
+sha256 = "0fe5aa3dba01759edef92e8423ed60e7182f0bd658956bc9ed35c936c1b57a34"
+
+[[file]]
+body = "M290R-SRC"
+role = "muscle case (the engine's tables; cut from the paper's case, arrays byte-identical)"
+path = "cases/M290R-SRC/case.json"
+sha256 = "9b746162d945a90235f5c2558529de4dac14d20e0009a9518591cc9b0090d025"
+
+[[file]]
+body = "M356C-SRC"
+role = "muscle case (the engine's tables; cut from the paper's case, arrays byte-identical)"
+path = "cases/M356C-SRC/case.bin"
+sha256 = "9f80a2f794a0fcf999da57e16072aeaf260da927c44b067f725d8775005c7b87"
+
+[[file]]
+body = "M356C-SRC"
+role = "muscle case (the engine's tables; cut from the paper's case, arrays byte-identical)"
+path = "cases/M356C-SRC/case.json"
+sha256 = "2db8c03b5af3a9119e54c5d69de87c9f0fefe0d86ac21dba44ad37e904c056b3"
+
+[[file]]
+body = "M356R-SRC"
+role = "muscle case (the engine's tables; cut from the paper's case, arrays byte-identical)"
+path = "cases/M356R-SRC/case.bin"
+sha256 = "72e94340f3a154e886ca33714059d9a17acdad7353d7996432e918026643a803"
+
+[[file]]
+body = "M356R-SRC"
+role = "muscle case (the engine's tables; cut from the paper's case, arrays byte-identical)"
+path = "cases/M356R-SRC/case.json"
+sha256 = "2db8c03b5af3a9119e54c5d69de87c9f0fefe0d86ac21dba44ad37e904c056b3"
+
+[[file]]
+body = "M416C-SRC"
+role = "muscle case (the engine's tables; cut from the paper's case, arrays byte-identical)"
+path = "cases/M416C-SRC/case.bin"
+sha256 = "7dee426da2b31e42e4d784ba29bc9c9eb862f003ed15c0be1b9e6ea34455504f"
+
+[[file]]
+body = "M416C-SRC"
+role = "muscle case (the engine's tables; cut from the paper's case, arrays byte-identical)"
+path = "cases/M416C-SRC/case.json"
+sha256 = "effe459a7263a4577e3ec5de5e21dbcb5572f52a544b3cfc694f6bf9d901d233"
+
+[[file]]
+body = "G416"
+role = "expanded model (phase-B tape layout)"
+path = "derived/d16_expanded_62f77a4bb16b1e67_mmfloor.xml"
+sha256 = "5336a4d1034064bc9252b26a598fdefde034736048452db20aa9c8cd69f2f453"
+
+[[file]]
+body = "M416C-SRC"
+role = "expanded model (phase-B tape layout)"
+path = "derived/d16_expanded_a1e8b196b2cd7b3c_mmfloor.xml"
+sha256 = "f763afb6f8cfb2d7ef5ac27bd1e6ed9c2a369f40e54fe5f511777fef29cf7d1d"
+
+[[file]]
+body = "G290"
+role = "law (mmfloor)"
+path = "derived/d16_soft_law_019e20820f8633b9_mmfloor.json"
+sha256 = "a7df612d05dc9965f62b7eb4fa18fd57276645e426ce481e68f6667f27b6ef10"
+
+[[file]]
+body = "G416"
+role = "law (mmfloor)"
+path = "derived/d16_soft_law_62f77a4bb16b1e67_mmfloor.json"
+sha256 = "c9d0de6434edddbf4a4261fc0e677edb8d1da613bd458677ce913df10a2c6e2d"
+
+[[file]]
+body = "M290R-SRC"
+role = "law (mmfloor_rampsb3l_n6t12)"
+path = "derived/d16_soft_law_77dbb7213f26e821_mmfloor_rampsb3l_n6t12.json"
+sha256 = "6c49b1ff01a32a35f030956b3c2d7998b72ffe8fdbea375e9f8d899c86b7ec75"
+
+[[file]]
+body = "M290C-SRC"
+role = "law (mmfloor_rampsb3l_n6t12)"
+path = "derived/d16_soft_law_8989b60e44860c5b_mmfloor_rampsb3l_n6t12.json"
+sha256 = "81a2091fd9ea8c7b265f0648f0cbbe22c68947ac3834a70f6fb9865290f14977"
+
+[[file]]
+body = "M290C-SRC"
+role = "law (mmfloor_rhlsd05_n6t12)"
+path = "derived/d16_soft_law_8989b60e44860c5b_mmfloor_rhlsd05_n6t12.json"
+sha256 = "1f7fd7b8cae1ba5372f47f147e91c8da6b4bd3711037214aaa6855a6d47bb1a4"
+
+[[file]]
+body = "M290C-SRC"
+role = "law (mmfloor_rhlsdef_n6t12)"
+path = "derived/d16_soft_law_8989b60e44860c5b_mmfloor_rhlsdef_n6t12.json"
+sha256 = "230eef0fc93a2a4ce7bee7c29991835a1c1a029676bd5017b15dba46d48fcf54"
+
+[[file]]
+body = "M290C-SRC"
+role = "law (mmfloor_rhlsmjd_n6t12)"
+path = "derived/d16_soft_law_8989b60e44860c5b_mmfloor_rhlsmjd_n6t12.json"
+sha256 = "48ef51dc5e55898aa7e1995be44a6ca9ea37bec857aca81cb22bb15627449b05"
+
+[[file]]
+body = "M416C-SRC"
+role = "law (mmfloor_rampsb3l_n6t12)"
+path = "derived/d16_soft_law_a1e8b196b2cd7b3c_mmfloor_rampsb3l_n6t12.json"
+sha256 = "dc2bd70ff4a0d00b61424651829690efaa831e74e67648a21998f76663b516de"
+
+[[file]]
+body = "G356-SRC"
+role = "law (mmfloor)"
+path = "derived/d16_soft_law_a944653edd642082_mmfloor.json"
+sha256 = "a77a404cd86d0e37ead18c225cabeddc0904d908fc7f76686efa6d124595e29b"
+
+[[file]]
+body = "M356C-SRC"
+role = "law (mmfloor_rampsb3l_n6t12)"
+path = "derived/d16_soft_law_a944653edd642082_mmfloor_rampsb3l_n6t12.json"
+sha256 = "fd0a28e25c4d1ccacb8e1626aaec8f452864d2c139e7f189c1bdd34c02a87362"
+
+[[file]]
+body = "UNITREE-G1"
+role = "law"
+path = "derived/unitree_g1_soft_law.json"
+sha256 = "5db44fd45286a9077fcf5830253325488cb7ca844bc5ad10108bfbf4b22989b3"
+
+[[file]]
+body = "M290C-SRC"
+role = "body"
+path = "fullbody_contact_spinecoupled_armless_ball_lspine_millard_stickspin_wrapvia_mtp60k25_trunkfix_toepair_n1_src.dnmodel"
+sha256 = "3d6116a2e20204cdf22db94b1c9d669620698a61145b721ab6d9b41bec4d6099"
+
+[[file]]
+body = "M290C-SRC"
+role = "keyframe"
+path = "fullbody_contact_spinecoupled_armless_ball_lspine_millard_stickspin_wrapvia_mtp60k25_trunkfix_toepair_n1_src_qk.txt"
+sha256 = "ff45913ac0cbd1e3eb94d625b76ad6932cea6b2f5cdd53668026b97e0f7fe021"
+
+[[file]]
+body = "M290R-SRC"
+role = "body"
+path = "fullbody_contact_spinecoupled_armless_ball_lspine_millard_stickspin_wrapvia_mtp60k25_trunkfix_toepair_n1_src_rigid.dnmodel"
+sha256 = "2de81fc6d066c29954072048f3ae437d220abca43b5a9e2d13d3cc1667174ed7"
+
+[[file]]
+body = "M290R-SRC"
+role = "keyframe"
+path = "fullbody_contact_spinecoupled_armless_ball_lspine_millard_stickspin_wrapvia_mtp60k25_trunkfix_toepair_n1_src_rigid_qk.txt"
+sha256 = "ff45913ac0cbd1e3eb94d625b76ad6932cea6b2f5cdd53668026b97e0f7fe021"
+
+[[file]]
+body = "runtime"
+role = "read by a paper pipeline at run time (trace)"
+path = "fullbody_contact_spinecoupled_armless_ball_lspine_osimeq_stickspin_wrapvia_mtp60k25_trunkfix_calf2_pe_toepair_flsrc_axfixlegs01.dnmodel"
+sha256 = "0c6355cfe032c1bb1b1f454fa2c91b74c693f4a8d5e84204ed6124e61b17f2d1"
+
+[[file]]
+body = "G290"
+role = "body"
+path = "fullbody_contact_spinecoupled_armless_ball_lspine_osimeq_stickspin_wrapvia_mtp60k25_trunkfix_calf2_pe_toepair_flsrc_n1.dnmodel"
+sha256 = "0c6355cfe032c1bb1b1f454fa2c91b74c693f4a8d5e84204ed6124e61b17f2d1"
+
+[[file]]
+body = "G290"
+role = "keyframe"
+path = "fullbody_contact_spinecoupled_armless_ball_lspine_osimeq_stickspin_wrapvia_mtp60k25_trunkfix_calf2_pe_toepair_flsrc_n1_qk.txt"
+sha256 = "ff45913ac0cbd1e3eb94d625b76ad6932cea6b2f5cdd53668026b97e0f7fe021"
+
+[[file]]
+body = "M416C-SRC"
+role = "body"
+path = "fullbody_contact_spinecoupled_ball_lspine_girdle_millard_stickspin_wrapvia_mtp60k25_trunkfix_toepair_n1_src.dnmodel"
+sha256 = "b25d46cde3a697f35f8f32b9fbdfc1cb25b60b7e3c8aa2d2ae7d6412d6ab0a4c"
+
+[[file]]
+body = "M416C-SRC"
+role = "keyframe"
+path = "fullbody_contact_spinecoupled_ball_lspine_girdle_millard_stickspin_wrapvia_mtp60k25_trunkfix_toepair_n1_src_qk.txt"
+sha256 = "2296f6330cab3b3b9f978e844e62ab45248d6d4d88ec62feff5ae08227bc7cac"
+
+[[file]]
+body = "G416"
+role = "body"
+path = "fullbody_contact_spinecoupled_ball_lspine_girdle_osimeq_stickspin_wrapvia_mtp60k25_trunkfix_calf2_pe_toepair_flsrc_n1.dnmodel"
+sha256 = "7a739d269370c61a5834ad0b96b1c9a2a0dd8c88576b84f645e7a1389f740806"
+
+[[file]]
+body = "G416"
+role = "keyframe"
+path = "fullbody_contact_spinecoupled_ball_lspine_girdle_osimeq_stickspin_wrapvia_mtp60k25_trunkfix_calf2_pe_toepair_flsrc_n1_qk.txt"
+sha256 = "2296f6330cab3b3b9f978e844e62ab45248d6d4d88ec62feff5ae08227bc7cac"
+
+[[file]]
+body = "M356C-SRC"
+role = "body"
+path = "fullbody_contact_spinecoupled_fusedhand_ball_lspine_girdle_millard_stickspin_wrapvia_mtp60k25_trunkfix_toepair_n1_src.dnmodel"
+sha256 = "bd676ebdd473873e88ddecb002764d4522978ef2a335b1b474db80dcb24dd3c7"
+
+[[file]]
+body = "M356C-SRC"
+role = "keyframe"
+path = "fullbody_contact_spinecoupled_fusedhand_ball_lspine_girdle_millard_stickspin_wrapvia_mtp60k25_trunkfix_toepair_n1_src_qk.txt"
+sha256 = "b85b81a6f78ed31f4d9423c959be8ce768f9cf44aba680c27c5a7a39483a677a"
+
+[[file]]
+body = "M356R-SRC"
+role = "body"
+path = "fullbody_contact_spinecoupled_fusedhand_ball_lspine_girdle_millard_stickspin_wrapvia_mtp60k25_trunkfix_toepair_n1_src_rigid.dnmodel"
+sha256 = "679102321d9f03729c6c603dce0d646c25228d72e4f1339bfbbe4eafaa38fecc"
+
+[[file]]
+body = "M356R-SRC"
+role = "keyframe"
+path = "fullbody_contact_spinecoupled_fusedhand_ball_lspine_girdle_millard_stickspin_wrapvia_mtp60k25_trunkfix_toepair_n1_src_rigid_qk.txt"
+sha256 = "b85b81a6f78ed31f4d9423c959be8ce768f9cf44aba680c27c5a7a39483a677a"
+
+[[file]]
+body = "G356-SRC"
+role = "body"
+path = "fullbody_contact_spinecoupled_fusedhand_ball_lspine_girdle_osimeq_stickspin_wrapvia_mtp60k25_trunkfix_calf2_pe_toepair_flsrc_n1.dnmodel"
+sha256 = "9b0f4ce79db4563ad8cf900ce9992363341e4fd6430c2535238bc3429e4d504d"
+
+[[file]]
+body = "G356-SRC"
+role = "keyframe"
+path = "fullbody_contact_spinecoupled_fusedhand_ball_lspine_girdle_osimeq_stickspin_wrapvia_mtp60k25_trunkfix_calf2_pe_toepair_flsrc_n1_qk.txt"
+sha256 = "b85b81a6f78ed31f4d9423c959be8ce768f9cf44aba680c27c5a7a39483a677a"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/1mc.stl"
+sha256 = "b75e58243a2005af787bc731c5d1aa6b7da4669f36e9bcd7409a430c1cc311b6"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/2distph.stl"
+sha256 = "39fca9372434520835703ffd34b5cc37a3f15f86ec9841b5fd841acac51adb88"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/2mc.stl"
+sha256 = "ac3286bfb7281a7d2dc3ff2ac32fcb8f0424764aa97ad526992a10b739334fe2"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/2midph.stl"
+sha256 = "074318c92e652ba05d26cbe0ad8e781891e2970e6b7415bc63585536e8beda72"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/2proxph.stl"
+sha256 = "041bf5a60e9376c0c47a3981c312698caa8d28f6d8ca08f59c3222da4244fb9d"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/3distph.stl"
+sha256 = "d5ecddeac9b4572091a32d386a117ba475a0c784e42d06016ba963432396b612"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/3mc.stl"
+sha256 = "eaa77802c8afe5a3187293880d0f95b5b2f0367adcb3639c8038993d39ff8f5c"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/3midph.stl"
+sha256 = "5e0ef3d76f2f99f950e9aefac28131009fa7fad7129f1421f50b5e7086655c88"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/3proxph.stl"
+sha256 = "48094bce62d115aee9f2527b22061ff1f5656936e647879d83672b2c62c20728"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/4distph.stl"
+sha256 = "02f01c191dfc86ab5f04d5b092238f6d6c134cbc39977a79542e6fe8b37c3691"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/4mc.stl"
+sha256 = "ad2fe21562879512367cf2b7ab7016b07d9eda780c72add59cd125d2a232cf42"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/4midph.stl"
+sha256 = "98ecb5ad76749abd6c32862770f6502aa2cc41a4d919ca73735b052bcb39c79c"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/4proxph.stl"
+sha256 = "eea82e95eb50e93471d32be3c15dc123b88a44bba06647c3003217eafa9cc44d"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/5distph.stl"
+sha256 = "a2ca70efdb0a5e59913922676e597ec24b963ace4d41c5fd0d5a3bc7cafdb3f4"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/5mc.stl"
+sha256 = "46c75922ddc94f982a539f0345c32456d4ba75d1367df0c6aecc82467c775d3d"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/5midph.stl"
+sha256 = "d383a1f058224f71fc5333c2849673cd2a106652dcd84f13518a4f88e5866324"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/5proxph.stl"
+sha256 = "b04672ea67df7403705ff58aa89cef984fe9c679177608a934034413b1e339cb"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/NOTICE"
+sha256 = "ee77bae245b6f2a82c49db79fbddd176c5fe4219af38d98ef12dd6054bb558c8"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/capitate.stl"
+sha256 = "51c4ff14860a267fcf22d63f27cdedf17cdbb0cf4240fdf8c641ae4bcfaa1a8c"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/clavicle.stl"
+sha256 = "b46bb92ce8ea72cf228bb4b05023f993793d01c1c8ca8c3f0b349b3c28636b4e"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/hamate.stl"
+sha256 = "d880faf00df1cc473626cc9141d68d6a7eca26f1f46eedde423649263c54e134"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/hat_cervical.stl"
+sha256 = "1dfabded9875d6526892e937f7d47d204c40a75f03dc9948cd5f83bf41f5e7a6"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/hat_jaw.stl"
+sha256 = "0f3bf4a2f419a755d26bbd0e46b81e19b497a6aab87da5f270f1db370ce0fb3b"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/hat_skull.stl"
+sha256 = "c5eacbd85c96bc84ff48e595a8b59d1ddfab6026939e008e460348a5a672554c"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/humerus.stl"
+sha256 = "b779c4d2df0970709d10a72aaed79f460a037803fc5170379039a8f52603d888"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/l_bofoot.stl"
+sha256 = "e3cc26950da6a22ac921e937740408bba43193f1c422810716435a4dd39a0ad1"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/l_femur.stl"
+sha256 = "d72e3bc4c1d0bbf76e189d50cd0594e3275169d1b2bf48370cb07d3d2a1a848d"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/l_fibula.stl"
+sha256 = "1b31ecc2af2935d3602f977af1787c55551a2179d38a44bb015005698a1e1bae"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/l_foot.stl"
+sha256 = "4cb976c3d03dc47cbee8786999a572f580044976e149c1bdeffe27666a0e42f7"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/l_patella.stl"
+sha256 = "1cd80b37a1ba01dd6c135273e7e85a14733c9940905aaa72ce001fc164659440"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/l_pelvis.stl"
+sha256 = "6998661b30f05288f018ca3e4934ae45560b1fd62f638f339fcf4881aa16c1a4"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/l_talus.stl"
+sha256 = "45cff977c3cf0e2da78832366630f662f20526a5c5ad4f753c268a58b10b3a6a"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/l_tibia.stl"
+sha256 = "0b4392cf63f523dba4fa0d9fdd62cf2bf0b464eaeaad320103d33534fc9e5b60"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/lumbar1.stl"
+sha256 = "91c604e11ea1637908f005ad783c7da3dfdcc71d22dce59a3a5f7dee88c6c934"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/lumbar2.stl"
+sha256 = "bceb18d5b62691c28928db4279d63ee38a43c1e8e3aa512c832b4f0811a009fb"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/lumbar3.stl"
+sha256 = "cb7c9731a4ee455b2ed9f3379cd3e5a7065079aa7e3004b111d3f809fa2deaed"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/lumbar4.stl"
+sha256 = "7809048e49c9e6a2b64c61edc6a5fa7b8b43c8033103e483b238014b9300fe83"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/lumbar5.stl"
+sha256 = "6be51294721e971922ada46d05d63c823c6e2bae8f34ead9cd3a7b3f9937e405"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/lunate.stl"
+sha256 = "225cbfc34bc7e24690f5596301bc020748aec5e8d3b87fa352ab1cd8848bb137"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/pisiform.stl"
+sha256 = "a8cfa7c74c1f551d83cd9229105cc705b40a17ba6ebf7aea5956c02c0ba7617f"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/r_bofoot.stl"
+sha256 = "39dae011e441c0018cba4a00664d4076f0bb8f86f73522567275ececf6f78db5"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/r_femur.stl"
+sha256 = "7d6e76a58e964551824169d89ae4b6142617f947bfdbc4ee0a4328040acf9f63"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/r_fibula.stl"
+sha256 = "2cb0f77671c5421abdec1643aab77b41af2c2b5a8eff49845b098b2393443354"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/r_foot.stl"
+sha256 = "e95cf6418432ea49488790364588246202b7ce54d6827bef49ac3406733d9f4f"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/r_patella.stl"
+sha256 = "6a08e1e74354c65940bfd00ba343823e65eece2ebf10d9bf66c0429e83588128"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/r_pelvis.stl"
+sha256 = "6eb7bbe904ce85566fc6afcde0935eda11ae12da341965616c7c798c9b2d7ee4"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/r_talus.stl"
+sha256 = "96202bdab4836e8fede82d3897b4b1bbc6f1afd6fc77e87b8bb444212df2ae90"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/r_tibia.stl"
+sha256 = "7c016de88550dab6bb33d3060ba7aa42b061ca78c5224b7d92a4c766f25ca15f"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/radius.stl"
+sha256 = "1cfc0056df1774187d219aaf9dec532826bee42698c16910567149463049b5dd"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/sacrum.stl"
+sha256 = "927ddbb64e811b2b03ad64eddb570cd40c0493f5b8cd5213d8d15a4502bfde10"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/scaphoid.stl"
+sha256 = "0a016dd1497f6719c65d721c091d411465c059c60b2b22c0e6ddf12cde4ddd2c"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/scapula.stl"
+sha256 = "ed4a9d41bd26e5f82939ded18786c521ef9bf185707247945ac90c273a3621c0"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/thoracic10_s.stl"
+sha256 = "0691176e6c566bfd5594170f9748856a19872a48efa8a3b3b0e3c2344e209315"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/thoracic11_s.stl"
+sha256 = "5c55c414cdb03eadb6a0805318f698b6afbcec55ad57b2bc87219c91d9dd95d7"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/thoracic12_s.stl"
+sha256 = "bb17b3983b74f7b49ab3a46418080ca774b67fd82baf266d388216d9889b2d89"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/thoracic1_s.stl"
+sha256 = "5ca7c8a26b4d98f5c7caefd1a6fb963322b8f425e21b60dd181e57c33cf03db2"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/thoracic2_s.stl"
+sha256 = "e4cb39e17803689f168a2e335dfe8f6d0b0d1e2f73f09090243aecf1edb4142d"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/thoracic3_s.stl"
+sha256 = "eb4e53ec5d4882e1150dfe56cc526b4cde02902928af2776f7cae03eb9aad8c6"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/thoracic4_s.stl"
+sha256 = "1bb845d525adfec04a48f0eb87afe4d3342bb7537f46e56b0aad2002e0b81398"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/thoracic5_s.stl"
+sha256 = "eaec4d5813d1856c8adbbf92e256fb2414d24fb6c95aaf8a8d2203e9599f9720"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/thoracic6_s.stl"
+sha256 = "5a0d7e4b222db5e60a2311cd6a2ebbb297d9f1fa4b7261f6322b1e493a345ab9"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/thoracic7_s.stl"
+sha256 = "83dcde7d23e654d3cdd5819386a7cc618ee69108457bbf9df9bdc5afeff8bdd4"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/thoracic8_s.stl"
+sha256 = "1d70ae9098156de03ec99fae3ce79e5b5519893e98774f16fa944ab33a0d0e5a"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/thoracic9_s.stl"
+sha256 = "545976b6e139ae38e5384d21e73a0e918c44e74aec6cfd9f26c59c979477f415"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/thorax.stl"
+sha256 = "47dd7e1a8f323f65f7093c2f1b1ae6e52062ece787192e6f625df2b46066621f"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/thumbdist.stl"
+sha256 = "95b059723be971e770609000d682a4d41989332d22978fc05cbffd2754c5f93b"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/thumbprox.stl"
+sha256 = "d55ea0de846c5acf5c89198cb4f4b74e7739f4316120ece0d6fe1c8e7cbb646c"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/trapezium.stl"
+sha256 = "f130696c1dfec4d05214c6f779573043fc42206d7628ea269ccf8b536712b103"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/trapezoid.stl"
+sha256 = "3a68fabd59a87208030c5b3c5c66e1400f46274163265378668fcc3ee58f1b45"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/triquetrum.stl"
+sha256 = "8828f38da02f8a9fa86793a4989441e4d077ae45af8935f500c2ffa8558d7c58"
+
+[[file]]
+body = "viewer"
+role = "render mesh"
+path = "fullbody_meshes/ulna.stl"
+sha256 = "710264159b68764dfd28fa51ae490d9b6c7ff7c0d2418f910c9db02969b1223e"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/myo_fullbody/UPSTREAM.md"
+sha256 = "5c38daf8cfd8fd8c0ac31be0b164cf06a20934ddff8eaa72952696d1316a874e"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/myoleg/UPSTREAM.md"
+sha256 = "205cd0673cbfd3fc0e418af8bea2af8b9131dcec98a0813ab8f897269bc639bb"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/unitree_g1/LICENSE.mjlab"
+sha256 = "8ca04d9dbbccd20f0f1842fb33e13949f9e57064b150dad36af8e7a751ca3321"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/unitree_g1/UPSTREAM.md"
+sha256 = "509d292ac515d9296d880ea54b5b8b1ff45cf95669867dbb3848c9577bec7a24"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/unitree_g1/assets/head_link.STL"
+sha256 = "005fb67fbd3eff94aa8bf4a6e83238174e9f91b6721f7111594322f223724411"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/unitree_g1/assets/left_ankle_pitch_link.STL"
+sha256 = "d49e3abc6f5b12e532062cd575b87b5ef40cd2a3fc18f54a1ca5bba4f773d51d"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/unitree_g1/assets/left_ankle_roll_link.STL"
+sha256 = "c4092af943141d4d9f74232f3cfa345afc6565f46a077793b8ae0e68b39dc33f"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/unitree_g1/assets/left_elbow_link.STL"
+sha256 = "fa752198accd104d5c4c3a01382e45165b944fbbc5acce085059223324e5bed3"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/unitree_g1/assets/left_hip_pitch_link.STL"
+sha256 = "4725168105ee768ee31638ef22b53f6be2d7641bfd7cfefe803488d884776fa4"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/unitree_g1/assets/left_hip_roll_link.STL"
+sha256 = "91f25922ee8a7c3152790051bebad17b4d9cd243569c38fe340285ff93a97acf"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/unitree_g1/assets/left_hip_yaw_link.STL"
+sha256 = "a16d88aa6ddac8083aa7ad55ed317bea44b1fa003d314fba88965b7ed0f3b55b"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/unitree_g1/assets/left_knee_link.STL"
+sha256 = "8d92b9e3d3a636761150bb8025e32514c4602b91c7028d523ee42b3e632de477"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/unitree_g1/assets/left_rubber_hand.STL"
+sha256 = "cff2221a690fa69303f61fce68f2d155c1517b52efb6ca9262dd56e0bc6e70fe"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/unitree_g1/assets/left_shoulder_pitch_link.STL"
+sha256 = "f0d1cfd02fcf0d42f95e678eeca33da3afbcc366ffba5c052847773ec4f31d52"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/unitree_g1/assets/left_shoulder_roll_link.STL"
+sha256 = "fb9df21687773522598dc384f1a2945c7519f11cbc8bd372a49170316d6eee88"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/unitree_g1/assets/left_shoulder_yaw_link.STL"
+sha256 = "1aa97e9748e924336567992181f78c7cd0652fd52a4afcca3df6b2ef6f9e712e"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/unitree_g1/assets/left_wrist_pitch_link.STL"
+sha256 = "b251d8e05047f695d0f536cd78c11973cfa4e78d08cfe82759336cc3471de3a9"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/unitree_g1/assets/left_wrist_roll_link.STL"
+sha256 = "edc387c9a0ba8c2237e9b296d32531426fabeb6f53e58df45c76106bca74148c"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/unitree_g1/assets/left_wrist_yaw_link.STL"
+sha256 = "83f8fb3a726bf9613d65dd14f0f447cb918c3c95b3938042a0c9c09749267d3b"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/unitree_g1/assets/logo_link.STL"
+sha256 = "8571a0a19bc4916fa55f91449f51d5fdefd751000054865a842449429d5f155b"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/unitree_g1/assets/pelvis.STL"
+sha256 = "5ba6bbc888e630550140d3c26763f10206da8c8bd30ed886b8ede41c61f57a31"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/unitree_g1/assets/pelvis_contour_link.STL"
+sha256 = "5cc5c2c7a312329e3feeb2b03d3fc09fc29705bd01864f6767e51be959662420"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/unitree_g1/assets/right_ankle_pitch_link.STL"
+sha256 = "15be426539ec1be70246d4d82a168806db64a41301af8b35c197a33348c787a9"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/unitree_g1/assets/right_ankle_roll_link.STL"
+sha256 = "4b66222ea56653e627711b56d0a8949b4920da5df091da0ceb343f54e884e3a5"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/unitree_g1/assets/right_elbow_link.STL"
+sha256 = "1be925d7aa268bb8fddf5362b9173066890c7d32092c05638608126e59d1e2ab"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/unitree_g1/assets/right_hip_pitch_link.STL"
+sha256 = "e4f3c99d7f4a7d34eadbef9461fc66e3486cb5442db1ec50c86317d459f1a9c6"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/unitree_g1/assets/right_hip_roll_link.STL"
+sha256 = "4c254ef66a356f492947f360dd931965477b631e3fcc841f91ccc46d945d54f6"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/unitree_g1/assets/right_hip_yaw_link.STL"
+sha256 = "e479c2936ca2057e9eb2f7dff6c189b7419d7b8484dea0b298cbb36a2a6aa668"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/unitree_g1/assets/right_knee_link.STL"
+sha256 = "63c4008449c9bbe701a6e2b557b7a252e90cf3a5abcf54cee46862b9a69f8ec8"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/unitree_g1/assets/right_rubber_hand.STL"
+sha256 = "99533b778bca6246144fa511bb9d4e555e075c641f2a0251e04372869cd99d67"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/unitree_g1/assets/right_shoulder_pitch_link.STL"
+sha256 = "24cdb387e0128dfe602770a81c56cdce3a0181d34d039a11d1aaf8819b7b8c02"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/unitree_g1/assets/right_shoulder_roll_link.STL"
+sha256 = "962b97c48f9ce9e8399f45dd9522e0865d19aa9fd299406b2d475a8fc4a53e81"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/unitree_g1/assets/right_shoulder_yaw_link.STL"
+sha256 = "a0b76489271da0c72461a344c9ffb0f0c6e64f019ea5014c1624886c442a2fe5"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/unitree_g1/assets/right_wrist_pitch_link.STL"
+sha256 = "d22f8f3b3127f15a63e5be1ee273cd5075786c3142f1c3d9f76cbf43d2a26477"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/unitree_g1/assets/right_wrist_roll_link.STL"
+sha256 = "a7ee9212ff5b94d6cb7f52bb1bbf3f352194d5b598acff74f4c77d340c5b344f"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/unitree_g1/assets/right_wrist_yaw_link.STL"
+sha256 = "bc9dece2d12509707e0057ba2e48df8f3d56db0c79410212963a25e8a50f61a6"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/unitree_g1/assets/torso_link_rev_1_0.STL"
+sha256 = "11ddb46f2098efbbd8816b1d65893632d8e78be936376c7cdcd6771899ccc723"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/unitree_g1/assets/waist_roll_link_rev_1_0.STL"
+sha256 = "b67c347a05abc3e8ddae600d98a082bee273bb39f8e651647708b0a7140a8a97"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/unitree_g1/assets/waist_yaw_link_rev_1_0.STL"
+sha256 = "ec6db442b11f25eed898b5add07940c85d804f300de24dcbd264ccd8be7d554c"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/unitree_g1/dump_mjlab_reference.py"
+sha256 = "ceba0be68bd0fcfc453aaa8f76338857ef760d0ab73aaa3786de0d7495bc2a67"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/unitree_g1/g1.xml"
+sha256 = "febdcbeffbbf84051556ae41a5ac1b43fb479a5d76bdb3f54824dbc2721c20aa"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/unitree_g1/g1_constants.py"
+sha256 = "30805e420c1dd03518ee582465fbce9cf097f4dc2eb0c1c2fce55c0332040c07"
+
+[[file]]
+body = "source"
+role = "model source / licence"
+path = "source/unitree_g1/mjlab_compiled_reference.json"
+sha256 = "148c95db9eb84f5d44b9f87d1045848dc7d038c5e93fb47f7917def0dd94a1c2"
+
+[[file]]
+body = "UNITREE-G1"
+role = "body"
+path = "unitree_g1.dnmodel"
+sha256 = "18678239e7ebac3cf2b5f51c99aae26c0c00e967901624382abcfa3b3b50a1e5"
+
+[[file]]
+body = "UNITREE-G1"
+role = "body (with self contacts)"
+path = "unitree_g1_selfcol.dnmodel"
+sha256 = "10fe5c3861f4e278c2765bd3f41aa875f383e949797195edce66c0e470dd4df2"

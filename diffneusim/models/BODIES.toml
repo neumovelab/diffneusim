@@ -1,0 +1,48 @@
+# The shipped bodies. For each: its body file, the engine build of it (tag: core/soft/gpu/generated/body_<tag>.cuh, the D16_BODY a run
+# sets) and its muscle case (case.json + case.bin: the engine's muscle tables). The tags are the ones the paper's runs and gates used (the
+# task files' D16_BODY); floors lists a body's other contact-floor builds (the contact study). The Millard 356 bodies compile the G356 build
+# (the same skeleton, paths and contact law) and differ in their case. models/MANIFEST.toml lists every file with its sha256.
+
+[M290C-SRC]
+model = "fullbody_contact_spinecoupled_armless_ball_lspine_millard_stickspin_wrapvia_mtp60k25_trunkfix_toepair_n1_src.dnmodel"
+tag = "8989b60e4486_mmfloor_rampsb3l_n6t12"
+floors = ["8989b60e4486_mmfloor_rhlsdef_n6t12", "8989b60e4486_mmfloor_rhlsmjd_n6t12", "8989b60e4486_mmfloor_rhlsd05_n6t12"]
+case = "cases/M290C-SRC"
+
+[M290R-SRC]
+model = "fullbody_contact_spinecoupled_armless_ball_lspine_millard_stickspin_wrapvia_mtp60k25_trunkfix_toepair_n1_src_rigid.dnmodel"
+tag = "77dbb7213f26_mmfloor_rampsb3l_n6t12"
+case = "cases/M290R-SRC"
+
+[G290]
+model = "fullbody_contact_spinecoupled_armless_ball_lspine_osimeq_stickspin_wrapvia_mtp60k25_trunkfix_calf2_pe_toepair_flsrc_n1.dnmodel"
+tag = "019e20820f86_mmfloor"
+case = "cases/G290"
+
+[M356C-SRC]
+model = "fullbody_contact_spinecoupled_fusedhand_ball_lspine_girdle_millard_stickspin_wrapvia_mtp60k25_trunkfix_toepair_n1_src.dnmodel"
+tag = "a944653edd64_mmfloor_rampsb3l_n6t12"
+case = "cases/M356C-SRC"
+
+[M356R-SRC]
+model = "fullbody_contact_spinecoupled_fusedhand_ball_lspine_girdle_millard_stickspin_wrapvia_mtp60k25_trunkfix_toepair_n1_src_rigid.dnmodel"
+tag = "a944653edd64_mmfloor_rampsb3l_n6t12"
+case = "cases/M356R-SRC"
+
+[G356-SRC]
+model = "fullbody_contact_spinecoupled_fusedhand_ball_lspine_girdle_osimeq_stickspin_wrapvia_mtp60k25_trunkfix_calf2_pe_toepair_flsrc_n1.dnmodel"
+tag = "a944653edd64_mmfloor"
+case = "cases/G356-SRC"
+
+[M416C-SRC]
+model = "fullbody_contact_spinecoupled_ball_lspine_girdle_millard_stickspin_wrapvia_mtp60k25_trunkfix_toepair_n1_src.dnmodel"
+tag = "a1e8b196b2cd_mmfloor_rampsb3l_n6t12"
+case = "cases/M416C-SRC"
+
+[G416]
+model = "fullbody_contact_spinecoupled_ball_lspine_girdle_osimeq_stickspin_wrapvia_mtp60k25_trunkfix_calf2_pe_toepair_flsrc_n1.dnmodel"
+tag = "62f77a4bb16b_mmfloor"
+case = "cases/G416"
+
+[UNITREE-G1]
+model = "unitree_g1.dnmodel"

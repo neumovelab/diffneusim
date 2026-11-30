@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "diffneusim"
+version = "1.0.0"
+description = "A differentiable musculoskeletal simulator on the GPU, and the training pipelines of the DiffNeuSim paper"
+readme = "README.md"
+requires-python = ">=3.10"
+# The code (and the Unitree G1 model, InstantMimic, MyoSuite / myo_sim) is Apache-2.0. The shipped musculoskeletal bodies and their cases
+# derive from MIT, CC-BY-3.0 and non-commercial BSD-3-Clause models (MoBL-ARMS, ARMS hand-wrist): the bodies are for non-commercial
+# use only. NOTICE lists every component; LICENSES/ holds every text.
+license = "Apache-2.0 AND MIT AND CC-BY-3.0 AND LicenseRef-BSD-3-Clause-NC-MoBL-ARMS AND LicenseRef-BSD-3-Clause-NC-ARMS-hand-wrist-4.3"
+license-files = ["LICENSE", "NOTICE", "LICENSES/*"]
+dependencies = [
+    "numpy",
+    "torch>=2.11",                       # with CUDA 12.8; the extensions build on first use
+    "ninja",                             # torch's extension builder
+    "tomli; python_version < '3.11'",    # task files and the body table (Python 3.11+ has tomllib)
+]
+
+[project.optional-dependencies]
+viz = ["moderngl", "imageio", "imageio-ffmpeg", "Pillow"]
+
+[project.urls]
+Repository = "https://github.com/neumovelab/diffneusim"
+
+[tool.setuptools.packages.find]
+include = ["diffneusim*"]
+
+# The engine's CUDA sources (core/, bindings/), the bodies and their cases (models/), the reference data (data/) and the vendored code
+# (third_party/) ship inside the package (diffneusim/_paths.py: ROOT = the package directory), so a wheel and a clone read the same files.
+[tool.setuptools.package-data]
+diffneusim = ["core/**/*", "bindings/**/*", "models/**/*", "data/**/*", "third_party/**/*", "env/mimic_sites_x14.json"]
+
+[tool.setuptools.exclude-package-data]
+diffneusim = ["**/__pycache__/*", "**/*.pyc", "**/*.so"]

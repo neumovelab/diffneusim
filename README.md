@@ -21,7 +21,8 @@ The paper: [arXiv:2611.41579](https://arxiv.org/abs/2611.41579) (Son and Song, 2
 
 ## Install
 
-Requirements: Linux or WSL2, an NVIDIA GPU, the CUDA 12.8 toolkit (the extensions compile with its `nvcc`), a C++ compiler,
+Requirements: Linux or WSL2, an NVIDIA GPU (the paper's runs used a 24 GB RTX 4090; diffneusim-experiments's README gives what each
+of its trainings needs), the CUDA 12.8 toolkit (the extensions compile with its `nvcc`), a C++ compiler,
 Python 3.10 to 3.12 as a final release, and PyTorch 2.11.0 built for CUDA 12.8. The engine's extensions compile on first use as C++17
 (their caches follow `TORCH_EXTENSIONS_DIR`, `TORCHINDUCTOR_CACHE_DIR` and `TRITON_CACHE_DIR`).
 
@@ -31,6 +32,14 @@ Python 3.10 to 3.12 as a final release, and PyTorch 2.11.0 built for CUDA 12.8. 
   only `torch>=2.11`, because its CPU-only paths (the CPU engine, the records, diffneusim-experiments's G1 transfer check) run on newer torch.
 - **Python.** Ubuntu 22.04's `python3.11` package is a release candidate (3.11.0rc1), and torch's compiler crashes on it in
   training. Use a final release (tested: 3.11.18 and 3.12.16), for example from `uv python install 3.12`.
+- **The CUDA toolkit.** The extensions are built by torch's extension builder, which takes the toolkit from `CUDA_HOME`, else from the
+  first `nvcc` on `PATH`, else from `/usr/local/cuda`. When the 12.8 toolkit is installed beside others (for example only as
+  `/usr/local/cuda-12.8`, or with an older `/usr/bin/nvcc` on `PATH`), name it before the first build:
+  `export CUDA_HOME=/usr/local/cuda-12.8; export PATH=$CUDA_HOME/bin:$PATH`.
+- **WSL2.** Keep the clone and the virtual environment on the Linux filesystem (for example under `~`), not on a Windows drive under
+  `/mnt/`: files there are slow to read from Linux, and the first extension build and every import read many of them. A clone made
+  on the Windows side needs `git config --global core.longpaths true` first: some body file names exceed Windows' 260-character
+  path limit.
 
 The engine's CUDA sources and the bodies ship inside `diffneusim`, so every install route runs the same files:
 
@@ -170,7 +179,7 @@ the fused and paper paths, and what bitwise reproduction depends on.
 
 Besides the public API (`diffneusim.Model`, `Data`, `step`, `Tape`, `diff`, ...), the paper package builds its environments on the
 engine's lower-level modules. These are a supported interface, versioned with this package (diffneusim-experiments pins the exact engine
-release, `diffneusim==1.1.0`); a change to any of them is a change of the engine's version:
+release, `diffneusim==1.1.1`); a change to any of them is a change of the engine's version:
 
 | module | what the paper package uses |
 |---|---|

@@ -1,5 +1,13 @@
 # Changes
 
+## 1.1.1: install notes
+
+No change to the engine's code, its numbers or its bodies; the README's install notes, from a new user's install of 1.1.0:
+
+- **The CUDA toolkit.** How the extension build finds the 12.8 toolkit, and the `CUDA_HOME` / `PATH` lines for a machine with several.
+- **WSL2.** Keep the clone and the environment on the Linux filesystem; a clone on the Windows side needs `core.longpaths`.
+- **GPU memory.** The paper's runs used a 24 GB RTX 4090; diffneusim-experiments's README gives each training's needs.
+
 ## 1.1.0: the engine split
 
 - **The engine alone.** `diffneusim` is the engine: the models and muscle cases, the control step and its gradients, the fibre

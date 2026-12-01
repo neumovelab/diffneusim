@@ -6,6 +6,8 @@ paper's training pipelines (reference-free walking and sprinting, warm-chained s
 G1 tracking benchmark with its MuJoCo transfer check) are in the companion repository
 [diffneusim-experiments](https://github.com/neumovelab/diffneusim-experiments), which depends on this package, never the reverse.
 
+The paper: [arXiv:2611.41579](https://arxiv.org/abs/2611.41579) (Son and Song, 2026); how to cite it is under Citation.
+
 ## Contents
 
 | folder | what it holds |
@@ -206,7 +208,24 @@ in `diffneusim/models/fullbody_meshes/NOTICE`); the licence texts are in `LICENS
 
 ## Citation
 
-The paper that introduces DiffNeuSim is in preparation; its citation will be added here on publication.
+If you use DiffNeuSim, please cite the paper that introduces it:
+
+H. Son and S. Song. DiffNeuSim: A Differentiable Neuromechanical Simulator for Full-Body Musculoskeletal Motion.
+arXiv:2611.41579, 2026. https://arxiv.org/abs/2611.41579
+
+```bibtex
+@article{son2026diffneusim,
+  title         = {DiffNeuSim: A Differentiable Neuromechanical Simulator
+                   for Full-Body Musculoskeletal Motion},
+  author        = {Son, Hyoungseo and Song, Seungmoon},
+  journal       = {arXiv preprint arXiv:2611.41579},
+  eprint        = {2611.41579},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.RO},
+  url           = {https://arxiv.org/abs/2611.41579},
+  year          = {2026}
+}
+```
 
 If you use the bodies, cite the models they derive from. Their licences require these (MoBL-ARMS: Saul et al. 2015 and McFarland
 et al. 2019; the ARMS hand and wrist model: McFarland et al., bioRxiv 2021, published 2023):

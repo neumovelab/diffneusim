@@ -3,6 +3,9 @@
 // (core/cpu_engine) compiles the very same kernels: the binding includes it at the same place, inside its anonymous namespace,
 // so the preprocessed tokens of every pass are what they were. A FRAGMENT, not a standalone header:
 // include it once, inside an anonymous namespace, after the model header (D16_X14_NS), body14.cuh, kp14.cuh, l2x14.cuh, l3.cuh and k_mus.cuh.
+// k_order14 below follows NablaEngine's most-rows-first k_post order, as engine_launch.cuh's k_order does
+// (https://github.com/sailab-ai/NablaEngine at 70d0c8c6c5b6a8d8978d542c4c76f755cca0b820, src/nablaengine/g1_engine/host.py:
+// DK_SPLIT_ORDER); see NOTICE.
 // (The guard below is directive-only: it adds no token.)
 #ifdef D16_X14_ENGINE_KERNELS_CUH
 #error "x14_engine_kernels.cuh is a fragment: include it once"

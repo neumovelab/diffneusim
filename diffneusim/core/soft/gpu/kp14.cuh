@@ -432,7 +432,7 @@ __device__ void p14_world(Shared14<T>& s, const T* __restrict__ V, const T* __re
 #else
   // SOLVE: the dense broadcast factor from row registers with the forward solve fused (chol_rn factor_regs, RHS), then the
   // backward solve (solve_bwd, k_pre's own Tag). newton.h's mindiag rule (MuJoCo's threshold; the column below a clamped pivot
-  // zeroed, which MuJoCo does not do: chol_rn.cuh's header); the clamped count is not read here. The result is newton.h's chol up
+  // zeroed as mju_cholFactor does: chol_rn.cuh's header); the clamped count is not read here. The result is newton.h's chol up
   // to roundoff.
   {
     namespace CH = js::soft::gpu::chol;

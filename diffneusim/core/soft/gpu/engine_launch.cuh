@@ -6,6 +6,8 @@
 //   k_order       the row-count order on the device (most rows first, stable): a deterministic counting
 //                 sort of nefc, one block; the worlds over NR rows come first (the big kernel takes them), the rest go to the
 //                 fast kernel in descending row count. Identity dispatch (order null) keeps v0's one fast launch.
+//                 k_order follows NablaEngine's most-rows-first k_post order (https://github.com/sailab-ai/NablaEngine at
+//                 70d0c8c6c5b6a8d8978d542c4c76f755cca0b820, src/nablaengine/g1_engine/host.py: DK_SPLIT_ORDER); see NOTICE.
 //   k_substep_tail  per world after k_post: the flag word (k_post's overflow / cap and k_pre's hand overflow, OR-ed) and the
 //                 stats row (ncon, nefc, niter, warm used, 0, 0: the decision hash is not computed on the device)
 //   k_frames      the tracked bodies' frames and world velocities at (q_{t+1}, v_{t+1}): the fk_rn (bitwise with the adjoint's

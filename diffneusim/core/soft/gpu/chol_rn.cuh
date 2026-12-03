@@ -1,10 +1,11 @@
 #pragma once
-// Portions of this file are derived from NablaEngine (https://github.com/sailab-ai/NablaEngine at 70d0c8c,
-// src/nablaengine/g1_engine/source.py: chol_solve_bcast's register-row factor with the transposed tail rows, the column
-// broadcast, the pivot lookahead and the rsqrt + Newton reciprocal; chol_resolve / chol_back32's blocked triangular solve),
-// Copyright 2026 The NablaEngine Authors, licensed under the Apache License, Version 2.0. Changed by this project: templated on
-// the scalar (double keeps sqrt and division), a pivot under mindiag clamped to mindiag with a count and its column below zeroed
-// (not MuJoCo's rule, see below), the factor separate from the solve with stored reciprocal pivots, a caller-provided
+// Portions of this file are derived from NablaEngine (https://github.com/sailab-ai/NablaEngine at
+// 70d0c8c6c5b6a8d8978d542c4c76f755cca0b820, src/nablaengine/g1_engine/source.py: chol_solve_bcast's register-row factor with
+// the transposed tail rows, the column broadcast, the pivot lookahead and the rsqrt + Newton reciprocal; chol_resolve /
+// chol_back32's blocked triangular solve), Copyright 2026 The NablaEngine Authors, licensed under the Apache License, Version
+// 2.0. Changed by this project: templated on the scalar (double keeps sqrt and division), a pivot under mindiag clamped to
+// mindiag with a count and its column below zeroed (as MuJoCo's mju_cholFactor does, see below; NablaEngine floors the pivot
+// at 1e-30 and keeps the column), the factor separate from the solve with stored reciprocal pivots, a caller-provided
 // double-buffered column. See core/soft/NOTICE.md.
 // D16 shared Cholesky for one world per 32-thread block (for L3's Newton and implicitfast factors,
 // kernel P's chol(M) and the adjoint's L_H / L_Q solves). A symmetric positive matrix of order NV, 32 < NV <= 37 (the G1's 35,
@@ -21,10 +22,10 @@
 //   solve        x = (L L')^-1 x, blocked by 8 rows (one shuffle round per block, the diagonal block solved redundantly on
 //                every lane), multiplying by the stored reciprocal pivots
 //
-// A pivot under mindiag (the engine's kernels pass 1e-15, mjMINVAL) becomes mindiag and is counted, as in mju_cholFactor, and its
-// column below is then zeroed, which is NOT MuJoCo's rule: mju_cholFactor keeps that column, scaled by 1 / sqrt(mindiag), and so do
-// its sparse and numeric factors (MuJoCo 3.10.0, engine_util_solve.c:33-62, :143-183, :294-366). newton.h's chol_factor, the host
-// reference, zeroes it as this does. This factor and MuJoCo's differ only at a clamped pivot, which is why the count is returned.
+// A pivot under mindiag (the engine's kernels pass 1e-15, mjMINVAL) becomes mindiag and is counted, and its column below is then
+// zeroed, as in MuJoCo 3.16.0's mju_cholFactor and mju_cholFactorNumeric (engine_util_solve.c:56-60, :498-499);
+// mju_cholFactorSparse keeps the off-diagonal entries of a clamped pivot, scaled by 1 / sqrt(mindiag) (:164-174). newton.h's
+// chol_factor, the host reference, zeroes the column as this does. The number of clamped pivots is returned.
 // update below keeps the column, as mju_cholUpdate does. Right-looking:
 // at step k, lane r holds row r shifted so that a[m] is entry (r, k + m) (every register index a compile-time constant); the
 // column below the pivot goes through shared memory once (col, 16-byte aligned) and is read back four entries per load

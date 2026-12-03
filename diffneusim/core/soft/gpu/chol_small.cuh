@@ -1,3 +1,9 @@
+// Portions of this file are derived from NablaEngine (https://github.com/sailab-ai/NablaEngine at
+// 70d0c8c6c5b6a8d8978d542c4c76f755cca0b820, src/nablaengine/g1_engine/source.py: chol_solve_bcast's register-row factor, column
+// broadcast and pivot lookahead, its fused forward solve and its column-by-column backward solve), through chol_rn.cuh, whose
+// factor and solves these are without the tail rows. Copyright 2026 The NablaEngine Authors, licensed under the Apache License,
+// Version 2.0. Changed by this project: the changes chol_rn.cuh's notice states, and the restriction to NV <= 32 (no tail rows,
+// lanes >= NV own no row). See core/soft/NOTICE.md.
 // chol_rn.cuh's factor and solves for NV <= 32. Included by chol_rn.cuh inside
 // its namespace, in a build with -DD16_NV_LE32 only, in place of the 32 < NV <= 37 versions, so a build without it (the G1, the 14x)
 // has the same tokens as before. The same algorithm with no tail rows: rows 0..NV-1 on lanes 0..NV-1, and the lanes >= NV own no row.

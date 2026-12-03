@@ -7,7 +7,7 @@
 // Templated on the scalar (float: production; double: the f64 build that gates correctness against core/soft/kin.h).
 // Model-independent.
 //
-// Portions translated from NablaEngine (https://github.com/sailab-ai/NablaEngine at 70d0c8c,
+// Portions translated from NablaEngine (https://github.com/sailab-ai/NablaEngine at 70d0c8c6c5b6a8d8978d542c4c76f755cca0b820,
 // src/nablaengine/g1_engine/source.py): the RMUL / RADD / RSUB / RFMA / RFMS forms and the expressions of qmul_rn and qrot_rn,
 // and the hinge rotation split off the pose chain (its fwd_hinge_rot). Copyright 2026 The NablaEngine Authors, Licensed under
 // the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0).

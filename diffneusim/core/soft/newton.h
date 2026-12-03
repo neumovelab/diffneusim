@@ -37,9 +37,8 @@ inline void mul_sym(const double* M, const double* v, double* res, int n) {
 }
 
 // mju_cholFactor (engine_util_solve.c:33-70) on the lower triangle of L (n x n row-major), mindiag mjMINVAL; returns rank.
-// One difference: at a pivot under mindiag the pivot becomes mindiag as in MuJoCo, but its column below is zeroed, where
-// mju_cholFactor keeps it scaled by 1 / sqrt(mindiag) (MuJoCo 3.10.0, engine_util_solve.c:33-62). The device factor
-// (gpu/chol_rn.cuh) does the same as this. Equal to MuJoCo's while the returned rank is n.
+// At a pivot under mindiag the pivot becomes mindiag and its column below is zeroed, as in MuJoCo 3.16.0
+// (engine_util_solve.c:56-60). The device factor (gpu/chol_rn.cuh) does the same as this.
 inline int chol_factor(double* L, int n, double mindiag) {
   int rank = n;
   for (int j = 0; j < n; ++j) {

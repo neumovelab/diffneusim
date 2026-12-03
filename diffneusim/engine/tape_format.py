@@ -1,3 +1,9 @@
+# Portions of this file (tri_unpack, and decode's header, bit-mask and contact-table unpacking) are translated from NablaEngine
+# (https://github.com/sailab-ai/NablaEngine at 70d0c8c6c5b6a8d8978d542c4c76f755cca0b820, src/nablaengine/g1_engine/tape.py:
+# tri_unpack, decode), Copyright 2026 The NablaEngine Authors, licensed under the Apache License, Version 2.0. Changed by this
+# project: the layout read from core/soft/tape.h through the C ABI; float64 records besides float32, with a check that every
+# integer word has a zero high half; this project's flag bits, from one table; the contact table taken as the low and high
+# halves of its words; L_H and L_Q returned unpacked; the POSE and MUS blocks; the padding words returned. See NOTICE.
 """D16 L4: the tape record (core/soft/tape.h) from Python. The layout comes from the C header through the C ABI
 (soft_tape_layout), so there is one source of truth; decode() splits records into fields the way B's reader does.
 Records are float32 words (production) or float64 words (the f64 build): integer fields are stored bitwise, a u32 in a

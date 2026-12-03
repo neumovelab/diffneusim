@@ -1,0 +1,24 @@
+cff-version: 1.2.0
+message: "If you use DiffNeuSim in your research, please cite the following paper."
+title: "DiffNeuSim"
+type: software
+authors:
+  - family-names: "Son"
+    given-names: "Hyoungseo"
+  - family-names: "Song"
+    given-names: "Seungmoon"
+repository-code: "https://github.com/neumovelab/diffneusim"
+preferred-citation:
+  type: article
+  title: "DiffNeuSim: A Differentiable Neuromechanical Simulator for Full-Body Musculoskeletal Motion"
+  authors:
+    - family-names: "Son"
+      given-names: "Hyoungseo"
+    - family-names: "Song"
+      given-names: "Seungmoon"
+  journal: "arXiv preprint arXiv:2611.41579"
+  year: 2026
+  url: "https://arxiv.org/abs/2611.41579"
+  identifiers:
+    - type: other
+      value: "arXiv:2611.41579"

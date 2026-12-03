@@ -11,8 +11,8 @@
 //
 // The factor eliminates the chains first, then factors the core's Schur complement with chol_rn's dense factor at NC (the 14x's NV 37 kernel, unchanged). This is the Cholesky
 // factor of the matrix in the order [chains; core], exact because no chain is coupled to another or off its core ancestors (gen_split.py asserts it). chol_rn's rule on every
-// pivot, in both phases: under mindiag it becomes mindiag and is counted, and its column below is zeroed. That is NOT MuJoCo's rule (mju_cholFactor keeps the column, scaled
-// by 1 / sqrt(mindiag): chol_rn.cuh's header); the split follows chol_rn so that the 416 takes whatever is decided for both, and returns the count. Deterministic: fixed
+// pivot, in both phases: under mindiag it becomes mindiag and is counted, and its column below is zeroed, as MuJoCo 3.16.0's mju_cholFactor does
+// (chol_rn.cuh's header); the split follows chol_rn so that the 416 takes whatever is decided for both, and returns the count. Deterministic: fixed
 // lanes, each shared word one writer, the Schur updates in the generated order. Every __syncwarp is reached by all 32 lanes.
 #if !defined(D16_SPLIT_DEVICE)
 #error "D16_NV_GT64 needs the body's generated split header (core/soft/gpu/generated/split_<tag>.cuh) included before chol_rn.cuh"

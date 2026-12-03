@@ -1,4 +1,12 @@
 #pragma once
+// Portions of this file are translated from NablaEngine (https://github.com/sailab-ai/NablaEngine at
+// 70d0c8c6c5b6a8d8978d542c4c76f755cca0b820, src/nablaengine/g1_engine/source.py: qmul, qrot, qrot_inv, cross, dot3,
+// dof_motion, body_inertia, apply_inertia and body_force), Copyright 2026 The NablaEngine Authors, licensed under the Apache
+// License, Version 2.0. Changed by this project: templated on the scalar (float, double); the model values read from the
+// generated model header and the value array, the root body from the model instead of body 1; body_inertia and body_force
+// merged into one per-body phase (JFN) that forms the inertia frame once, moves the moment to the root origin O and writes
+// the results transposed for the subtree sums; apply_inertia written inline in the mass-matrix row (m_row_sparse), reading
+// the inertia from shared memory. See core/soft/NOTICE.md.
 // D16 L1: kernel P without collision. The soft law's smooth dynamics of one world per 32-thread
 // block, in MuJoCo's coordinates, lane-parallel.
 // Templated on the scalar T: float (production) and double (the f64 build that gates correctness against core/soft/kin.h).
@@ -25,7 +33,8 @@
 // The global wrapper kernel_p (L1's gate) calls p_world, then writes its extra fields after the hand's words.
 // Determinism: fixed lane ownership, every sum in a fixed order by one lane, no atomics, no counters.
 // Techniques: one world per warp, the level passes and the explicit roundings follow NablaEngine (its paper and source at
-// 70d0c8c, as read; fk_rn.cuh carries the translated parts and their notice); the coordinates and conventions (the free
+// 70d0c8c; the per-body functions translated from its source carry the notice at the top of this file, and the explicitly
+// rounded forms the one in fk_rn.cuh); the coordinates and conventions (the free
 // joint's dofs, cdof / cfrc about one point, the M = L' D L factor) are MuJoCo 3.16.0's.
 // The generated model header must be included first and its namespace named by D16_MODEL_NS.
 #include <cstdint>

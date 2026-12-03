@@ -36,10 +36,19 @@ NablaEngine (at 70d0c8c6c5b6a8d8978d542c4c76f755cca0b820)
   Portions derived: the tape record layout and flag bits, the compact
   contact-frame rows, the register-row Cholesky factor and blocked triangular
   solve, the exact line search, the per-contact Hessian coefficients and the
-  support-mask J'f gather, and the explicit-rounding forward-kinematics forms.
-  Changes are stated in each derived file's header and listed in
-  core/soft/NOTICE.md. NablaEngine's own NOTICE (it credits MuJoCo Warp and
-  MuJoCo Menagerie) is reproduced in section 6.
+  support-mask J'f gather, the explicit-rounding forward-kinematics forms,
+  kernel P's per-body smooth-dynamics functions (spatial inertia about a
+  point, Newton-Euler force, dof motion, quaternion helpers;
+  core/soft/gpu/kernel_p.cuh) and the tape decoder (engine/tape_format.py).
+  Design followed: the two-kernel split of a substep (k_pre, the hand record,
+  k_post) with its 64-contact / 192-row capacities and k_post's
+  most-rows-first order, and the G1 tree adjoint's organization (one warp per
+  world; adjoint.py's phases A3, A4 and A7). Changes are stated in each
+  derived file's header and listed in core/soft/NOTICE.md
+  (engine/tape_format.py: in its own header).
+  NablaEngine's own NOTICE (it credits MuJoCo Warp and MuJoCo Menagerie) is
+  reproduced in section 6, and its THIRD_PARTY_NOTICES.md is copied in
+  LICENSES/.
 
 
 2. Musculoskeletal models
@@ -329,6 +338,9 @@ Modifications from upstream MyoSuite/myo_sim models:
 
 6. NablaEngine NOTICE (at 70d0c8c6c5b6a8d8978d542c4c76f755cca0b820, reproduced verbatim)
 ------------------------------------------------------------------------------------------
+
+The THIRD_PARTY_NOTICES.md named in its last sentence is copied verbatim, at
+the same commit, in LICENSES/NablaEngine-THIRD_PARTY_NOTICES.md.
 
 NablaEngine
 Copyright 2026 The NablaEngine Authors

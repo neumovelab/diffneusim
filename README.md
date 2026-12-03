@@ -207,6 +207,8 @@ check builds without it, as the paper's reads were built.
 ## Licence
 
 - The source code is under the Apache License 2.0 (`LICENSE`).
+- The engine includes code derived from [NablaEngine](https://github.com/sailab-ai/NablaEngine) (Apache License 2.0); `NOTICE`
+  lists the parts.
 - The shipped musculoskeletal bodies derive from third-party models, and the most restrictive of them (MoBL-ARMS, BSD 3-Clause,
   non-commercial) applies to every shipped body: **the body files, and every file derived from them, are for non-commercial use
   only**, and publications that use them must cite the works below.
@@ -217,7 +219,7 @@ in `diffneusim/models/fullbody_meshes/NOTICE`); the licence texts are in `LICENS
 
 ## Citation
 
-If you use DiffNeuSim, please cite the paper that introduces it:
+If you use DiffNeuSim in your research, please cite the following paper:
 
 H. Son and S. Song. DiffNeuSim: A Differentiable Neuromechanical Simulator for Full-Body Musculoskeletal Motion.
 arXiv:2611.41579, 2026. https://arxiv.org/abs/2611.41579
@@ -235,6 +237,12 @@ arXiv:2611.41579, 2026. https://arxiv.org/abs/2611.41579
   year          = {2026}
 }
 ```
+
+DiffNeuSim's engine builds on NablaEngine:
+
+- Lu W, Chen Y. ∇Mimic: Ultra-Efficient Humanoid Control with Differentiable Simulation. arXiv:2610.41654, 2026.
+- The NablaEngine Authors. NablaEngine: fast and exact differentiable physics simulation for embodied AI. 2026.
+  https://github.com/sailab-ai/NablaEngine
 
 If you use the bodies, cite the models they derive from. Their licences require these (MoBL-ARMS: Saul et al. 2015 and McFarland
 et al. 2019; the ARMS hand and wrist model: McFarland et al., bioRxiv 2021, published 2023):

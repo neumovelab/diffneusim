@@ -1,11 +1,13 @@
 #pragma once
 // Portions of this file restate MuJoCo 3.16.0's primal Newton solve as core/soft/newton.h translates it
 // (https://github.com/google-deepmind/mujoco), Copyright 2021 DeepMind Technologies Limited, and portions are derived from
-// NablaEngine (https://github.com/sailab-ai/NablaEngine at 70d0c8c, src/nablaengine/g1_engine/step.py: substep_post's exact line
-// search, hessian()'s per-contact coefficients, rows_jtf's support-mask gather), Copyright 2026 The NablaEngine Authors; both
-// licensed under the Apache License, Version 2.0. Changed by this project: rewritten as templated CUDA device code (float,
-// double) on our hand and rows, with MuJoCo's warm start, island scale and stopping tests, refactor-and-reuse of H, register-
-// resident contact metadata and staged J. See core/soft/NOTICE.md.
+// NablaEngine (https://github.com/sailab-ai/NablaEngine at 70d0c8c6c5b6a8d8978d542c4c76f755cca0b820,
+// src/nablaengine/g1_engine/step.py: substep_post's exact line search and its cap of 40 steps, hessian()'s per-contact
+// coefficients, rows_jtf's support-mask gather, the voted warp-uniform branches of DK_UNIFORM, and NEWTON_REUSE's reuse of the
+// factor of H when no row changed zone), Copyright 2026 The NablaEngine Authors; both licensed under the Apache License,
+// Version 2.0. Changed by this project: rewritten as templated CUDA device code (float, double) on our hand and rows, with
+// MuJoCo's warm start, island scale and stopping tests, register-resident contact metadata and staged J. See
+// core/soft/NOTICE.md.
 // D16 L3: kernel N's work on the GPU (k_post: the solve, implicitfast, the position update), one world
 // per 32-thread block. The soft law's Newton solve, templated on the scalar T: float in
 // production, double for the correctness gate (the same code, gated against core/soft/newton.h and step.h).
@@ -13,8 +15,8 @@
 // Path R against newton.h (MuJoCo 3.16's mj_solPrimal, Newton):
 //   - the same: the warm-start rule (cost comparison, a tie keeps the warm start), the island scale 1 / trace M, the
 //     zero-iteration exits, H = M + J' D J on the QUADRATIC rows (MuJoCo's per-entry expression J[q, j] (J[q, i] D_q), rows in
-//     order, M added last), Cholesky with newton.h's mindiag rule (MuJoCo's threshold, but the column below a clamped pivot
-//     zeroed, which MuJoCo does not do: chol_rn.cuh's header), the Newton direction -H^-1 grad, the incremental qacc / Ma /
+//     order, M added last), Cholesky with newton.h's mindiag rule (MuJoCo's threshold, and the column below a clamped pivot
+//     zeroed as mju_cholFactor does: chol_rn.cuh's header), the Newton direction -H^-1 grad, the incremental qacc / Ma /
 //     Jaref updates, the stopping tests (improvement in (0, tol), gradient, decrement) and the loop order (step, constraint
 //     update, factor, gradient, solve, tests);
 //   - different: H is refactored from scratch whenever a row changed its zone and reused otherwise (no rank-1 updates);

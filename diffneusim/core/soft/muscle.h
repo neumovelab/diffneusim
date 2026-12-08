@@ -42,8 +42,8 @@
 // rigid = 2: a third value of the
 // per-muscle rigid table, the rigid closed form with the old engine's fix (DN_GEYER_RIGID_FIX): the fibre damping
 // beta v0 and the force floored at 0 (no clamp: lce_min is 0 for Geyer, and gate (a) never reached it). Values 0 and 1 keep
-// today's expressions. On the device the branch is compiled only with -DD16_RIGID2 (engine14's X14_RIGID2=1), so production
-// builds carry no new code; the host refuses a case with rigid = 2 on a build without it (engine14.init_model).
+// today's expressions. On the device the branch is compiled only with -DD16_RIGID2, which no build of this release sets, so the
+// builds carry no new code; the host refuses a case with rigid = 2 (engine14.init_model).
 #if !defined(__CUDA_ARCH__) || defined(D16_RIGID2)
 #define D16_RIGID2_ON 1
 #endif
@@ -250,6 +250,9 @@ template <class P> struct MuscleTables {
   const P *fmax, *lopt, *lslack, *vmax, *W, *C, *N, *K, *eref, *pe_rest, *pe_eps, *beta;
   const P *tau_act, *tau_deact, *tausmooth;
   const int* rigid;      // 1: rigid-tendon routing (mtu_rigid: the source's flag or l_slack < 0.05 l_opt)
+  const P* mus_rec = nullptr;   // [16 nm] the GPU kernels' per-muscle record, four 16-byte loads (k_mus_host.cuh mus_muscle_recs): tau_act,
+                                // tau_deact, tausmooth, 0; and a Millard build's fmax, lopt, lslack, vmax; beta, pen_h, lce_min, pfl_a;
+                                // pfl_b, sin(phi_max) of the set, then the words rigid and set | passive curve << 12 (their bits in a P)
   const int* site_off;   // [nm + 1]
   const int* row_off;    // [nm + 1] into row_dof: the muscle's dof list D_m, ascending
   const int* row_dof;
@@ -264,6 +267,9 @@ template <class P> struct MuscleTables {
   const int* site_cdof_q;  // moving: theta = q[cdof_q]
   const int* site_slot;    // moving: the row slot of its cdof; -1 for a fixed site
   const P* site_coef;      // [15 nsite] moving: off(theta) = sum_k coef[k] theta^k, coef[k][axis] at 3 k + axis
+  const P* site_rec = nullptr;    // [4 nsite] the GPU kernels' site record: the fixed offset (zeros for a moving site) and the word
+                                  // body | moving << 16 (its bits in a P), one 16-byte load (k_mus_host.cuh mus_site_recs)
+  const int* site_mmask = nullptr;   // [nm] bit j: the muscle's site j moves (the GPU kernels' row; k_mus_host.cuh mus_site_mmask)
   // per body [nbody]
   const int* body_jtype;          // MuscleJointType
   const P* body_jaxis;            // [3 nbody] hinge / slide axis in the body frame
@@ -287,6 +293,8 @@ template <class P> struct MuscleTables {
   const P* mc_f = nullptr;        // [8 ncurve]: x0, x1, dx, inv_dx, a_y0, a_d0, a_y1, a_d1 (the previous engine's curve-table view)
   const P* mc_knot = nullptr;     // [3 knots]: per knot y, dy/dx, d2y/dx2 (interleaved, so a cell's two knots are 6 consecutive values)
   const P* mc_sinmax = nullptr;   // [nmset] sin(phi_max) of the set's maximum_pennation_angle
+  const P* mc_cell = nullptr;     // [knots][8]: cell k's two knots k, k + 1 (y, dy/dx, d2y/dx2 each, then two zero words), one 32-byte
+                                  // record per cell, the GPU kernels' knot reads (k_mus_host.cuh mus_millard_cells builds it from mc_knot)
 #endif
 };
 #ifdef JS_MUS_MILLARD
@@ -321,6 +329,12 @@ DN_HOST_DEVICE GeyerPar<S> muscle_par(const MuscleTables<P>& t, const MV& mv, in
 // 1. activation (the same function as today's mtu_activation_step_kernel)
 template <class S, class P, class MV>
 DN_HOST_DEVICE S muscle_activation(const MuscleTables<P>& t, const MV& mv, int m, S u, S a_prev, S dt) {
+#if defined(__CUDA_ARCH__)
+  if constexpr (sizeof(P) == 4) {   // the record's first 16 bytes (mv.row: the field's run)
+    const float4 r = __ldg(reinterpret_cast<const float4*>(mv.row(kFieldMuscleAct, t.mus_rec)) + 4 * m);
+    return gmath::activation_step<S>(u, a_prev, dt, S(r.x), S(r.y), S(r.z));
+  }
+#endif
   return gmath::activation_step<S>(u, a_prev, dt, S(mv.at(kFieldMuscleAct, t.tau_act + m)),
                                  S(mv.at(kFieldMuscleAct, t.tau_deact + m)),
                                  S(mv.at(kFieldMuscleAct, t.tausmooth + m)));
@@ -332,7 +346,23 @@ template <class S, class P, class MV>
 DN_HOST_DEVICE so3::Vec3<S> muscle_site_world(const MuscleTables<P>& t, const MV& mv, const kin::Pose<S>* pose,
                                                     const S* q, int s) {
   so3::Vec3<S> o;
-  if (t.site_moving[s]) {
+  int body, moving;
+#if defined(__CUDA_ARCH__)
+  if constexpr (sizeof(P) == 4) {   // the site's record: body, moving and the fixed offset in one load (mv.row: the field's run)
+    const float4 r = __ldg(reinterpret_cast<const float4*>(mv.row(kFieldMuscleSite, t.site_rec)) + s);
+    const int w = __float_as_int(r.w);
+    body = w & 0xffff; moving = (w >> 16) & 1;
+    if (!moving) o = {S(r.x), S(r.y), S(r.z)};
+  } else
+#endif
+  {
+    body = t.site_body[s]; moving = t.site_moving[s];
+    if (!moving) {
+      const P* f = t.site_off3 + 3 * s;
+      o = {S(mv.at(kFieldMuscleSite, f)), S(mv.at(kFieldMuscleSite, f + 1)), S(mv.at(kFieldMuscleSite, f + 2))};
+    }
+  }
+  if (moving) {
     const P* c = t.site_coef + 15 * s;
     S th = q[t.site_cdof_q[s]];
     S cx = S(mv.at(kFieldMuscleSite, c + 12)), cy = S(mv.at(kFieldMuscleSite, c + 13)),
@@ -343,11 +373,8 @@ DN_HOST_DEVICE so3::Vec3<S> muscle_site_world(const MuscleTables<P>& t, const MV
       cz = cz * th + S(mv.at(kFieldMuscleSite, c + 3 * k + 2));
     }
     o = {cx, cy, cz};
-  } else {
-    const P* f = t.site_off3 + 3 * s;
-    o = {S(mv.at(kFieldMuscleSite, f)), S(mv.at(kFieldMuscleSite, f + 1)), S(mv.at(kFieldMuscleSite, f + 2))};
   }
-  const kin::Pose<S>& pb = pose[t.site_body[s]];
+  const kin::Pose<S>& pb = pose[body];
   return so3::add(pb.p, so3::quat_rotate(pb.q, o));
 }
 
@@ -685,6 +712,18 @@ template <class S> struct MillardPar {
 template <class S, class P, class MV>
 DN_HOST_DEVICE MillardPar<S> millard_par(const MuscleTables<P>& t, const MV& mv, int m) {
   MillardPar<S> p;
+#if defined(__CUDA_ARCH__)
+  if constexpr (sizeof(P) == 4) {   // the record's last 48 bytes (mv.row: the fields' run)
+    const float4* r = reinterpret_cast<const float4*>(mv.row(kFieldMuscleCurve, t.mus_rec)) + 4 * m;
+    const float4 a = __ldg(r + 1), b = __ldg(r + 2), c = __ldg(r + 3);
+    p.fmax = S(a.x); p.lopt = S(a.y); p.lslack = S(a.z); p.vmax = S(a.w);
+    p.beta = S(b.x); p.pen_h = S(b.y); p.lce_min = S(b.z); p.pfl_a = S(b.w);
+    p.pfl_b = S(c.x); p.sinmax = S(c.y);
+    const int w = __float_as_int(c.w);
+    p.rigid = __float_as_int(c.z); p.set = w & 0xfff; p.pfl = w >> 12;
+    return p;
+  }
+#endif
   p.fmax = S(mv.at(kFieldMuscleFmax, t.fmax + m));
   p.lopt = S(mv.at(kFieldMuscleLopt, t.lopt + m));
   p.lslack = S(mv.at(kFieldMuscleLslack, t.lslack + m));
@@ -701,36 +740,77 @@ DN_HOST_DEVICE MillardPar<S> millard_par(const MuscleTables<P>& t, const MV& mv,
   return p;
 }
 
-// curve ci at x: value and slope (curve_table_eval's arithmetic, operation for operation; either output may be null)
-template <class S, class P>
-DN_HOST_DEVICE void millard_curve_i(const MuscleTables<P>& t, int ci, S x, S* y, S* dydx) {
+// A curve's header: mc_f's eight values (x0, x1, dx, 1 / dx, the value and slope of the linear extrapolation below x0 and above x1)
+// and mc_i's (first knot, knot count). On the device curve ci's header is two 16-byte loads and one 8-byte load (mc_f holds eight
+// values per curve, mc_i two, from 256-byte aligned allocations).
+template <class P> struct MCurveH { P x0, x1, h, inv_dx, a_y0, a_d0, a_y1, a_d1; int k0, n; };
+template <class P> DN_HOST_DEVICE MCurveH<P> millard_curve_hdr(const MuscleTables<P>& t, int ci) {
+  MCurveH<P> c;
+#if defined(__CUDA_ARCH__)
+  if constexpr (sizeof(P) == 4) {
+    const float4 a = __ldg(reinterpret_cast<const float4*>(t.mc_f) + 2 * ci), b = __ldg(reinterpret_cast<const float4*>(t.mc_f) + 2 * ci + 1);
+    const int2 k = __ldg(reinterpret_cast<const int2*>(t.mc_i) + ci);
+    c.x0 = a.x; c.x1 = a.y; c.h = a.z; c.inv_dx = a.w; c.a_y0 = b.x; c.a_d0 = b.y; c.a_y1 = b.z; c.a_d1 = b.w; c.k0 = k.x; c.n = k.y;
+    return c;
+  }
+#endif
   const P* f = t.mc_f + 8 * ci;
-  const P x0 = mus_ldg(f), x1 = mus_ldg(f + 1);
-  if (mus_prim(x) <= x0) {                          // linear extrapolation, exact (the branches compare the primal)
-    const S a_y0 = S(mus_ldg(f + 4)), a_d0 = S(mus_ldg(f + 5));
-    if (y) *y = a_y0 + a_d0 * (x - S(x0));
+  c.x0 = mus_ldg(f); c.x1 = mus_ldg(f + 1); c.h = mus_ldg(f + 2); c.inv_dx = mus_ldg(f + 3);
+  c.a_y0 = mus_ldg(f + 4); c.a_d0 = mus_ldg(f + 5); c.a_y1 = mus_ldg(f + 6); c.a_d1 = mus_ldg(f + 7);
+  c.k0 = mus_ldg(t.mc_i + 2 * ci); c.n = mus_ldg(t.mc_i + 2 * ci + 1);
+  return c;
+}
+// a cell's two knots (k and k + 1): from the knot table (MKnotTab) or from the cell records (MKnotCell, on the device two 16-byte loads)
+template <class P> struct MKnots { P y_i, d_i, e_i, y_j, d_j, e_j; };
+template <class P> struct MKnotTab {
+  const P* knot;
+  DN_HOST_DEVICE MKnots<P> operator()(int k) const {
+    const P* kn = knot + 3 * k;
+    return {mus_ldg(kn), mus_ldg(kn + 1), mus_ldg(kn + 2), mus_ldg(kn + 3), mus_ldg(kn + 4), mus_ldg(kn + 5)};
+  }
+};
+template <class P> struct MKnotCell {
+  const P* cell;
+  DN_HOST_DEVICE MKnots<P> operator()(int k) const {
+#if defined(__CUDA_ARCH__)
+    if constexpr (sizeof(P) == 4) {
+      const float4 a = __ldg(reinterpret_cast<const float4*>(cell) + 2 * k), b = __ldg(reinterpret_cast<const float4*>(cell) + 2 * k + 1);
+      return {a.x, a.y, a.z, a.w, b.x, b.y};
+    }
+#endif
+    const P* c = cell + 8 * k;
+    return {mus_ldg(c), mus_ldg(c + 1), mus_ldg(c + 2), mus_ldg(c + 3), mus_ldg(c + 4), mus_ldg(c + 5)};
+  }
+};
+
+// the curve at x from its header and knots: value and slope (curve_table_eval's arithmetic, operation for operation; either output
+// may be null)
+template <class S, class P, class KN>
+DN_HOST_DEVICE void millard_curve_eval(const MCurveH<P>& c, const KN& knots, S x, S* y, S* dydx) {
+  if (mus_prim(x) <= c.x0) {                        // linear extrapolation, exact (the branches compare the primal)
+    const S a_y0 = S(c.a_y0), a_d0 = S(c.a_d0);
+    if (y) *y = a_y0 + a_d0 * (x - S(c.x0));
     if (dydx) *dydx = a_d0;
     return;
   }
-  if (mus_prim(x) >= x1) {
-    const S a_y1 = S(mus_ldg(f + 6)), a_d1 = S(mus_ldg(f + 7));
-    if (y) *y = a_y1 + a_d1 * (x - S(x1));
+  if (mus_prim(x) >= c.x1) {
+    const S a_y1 = S(c.a_y1), a_d1 = S(c.a_d1);
+    if (y) *y = a_y1 + a_d1 * (x - S(c.x1));
     if (dydx) *dydx = a_d1;
     return;
   }
-  const int k0 = mus_ldg(t.mc_i + 2 * ci), n = mus_ldg(t.mc_i + 2 * ci + 1);
-  const S inv_dx = S(mus_ldg(f + 3));
-  const S s = (x - S(x0)) * inv_dx;
+  const S inv_dx = S(c.inv_dx);
+  const S s = (x - S(c.x0)) * inv_dx;
   int i = static_cast<int>(mus_prim(s));            // floor for s >= 0, which holds here
   if (i < 0) i = 0;
-  if (i > n - 2) i = n - 2;
+  if (i > c.n - 2) i = c.n - 2;
   const S u = s - S(static_cast<P>(i));
   const S u2 = u * u, u3 = u2 * u, u4 = u3 * u, u5 = u4 * u;
-  const S h = S(mus_ldg(f + 2));
-  const P* kn = t.mc_knot + 3 * (k0 + i);
-  const S y_i = S(mus_ldg(kn)), y_j = S(mus_ldg(kn + 3));
-  const S d_i = S(mus_ldg(kn + 1)), d_j = S(mus_ldg(kn + 4));
-  const S e_i = S(mus_ldg(kn + 2)), e_j = S(mus_ldg(kn + 5));
+  const S h = S(c.h);
+  const MKnots<P> kn = knots(c.k0 + i);
+  const S y_i = S(kn.y_i), y_j = S(kn.y_j);
+  const S d_i = S(kn.d_i), d_j = S(kn.d_j);
+  const S e_i = S(kn.e_i), e_j = S(kn.e_j);
   if (y) {
     const S H0 = S(1) - S(10) * u3 + S(15) * u4 - S(6) * u5;
     const S H1 = u - S(6) * u3 + S(8) * u4 - S(3) * u5;
@@ -750,11 +830,77 @@ DN_HOST_DEVICE void millard_curve_i(const MuscleTables<P>& t, int ci, S x, S* y,
     *dydx = (P0 * y_i + Q0 * y_j) * inv_dx + P1 * d_i + Q1 * d_j + (P2 * e_i + Q2 * e_j) * h;
   }
 }
+// curve ci at x from the tables
+template <class S, class P>
+DN_HOST_DEVICE void millard_curve_i(const MuscleTables<P>& t, int ci, S x, S* y, S* dydx) {
+  millard_curve_eval<S>(millard_curve_hdr(t, ci), MKnotTab<P>{t.mc_knot}, x, y, dydx);
+}
 // curve c of set k
 template <class S, class P>
 DN_HOST_DEVICE void millard_curve(const MuscleTables<P>& t, int k, int c, S x, S* y, S* dydx) {
   millard_curve_i<S>(t, 4 * k + c, x, y, dydx);
 }
+
+// The four curves a muscle reads (its set's tendon, active force-length and force-velocity curves, and its passive curve), cv(c, x,
+// y, dydx) for c a kMCurve*. MCurvesTab reads each lookup's header and knots from the tables (the CPU references). MCurvesRec holds
+// the four headers, read once per muscle, and reads the knots from the cell records (the GPU kernels: a Newton iteration then loads
+// only its cells). The same values reach the same arithmetic (millard_curve_eval).
+template <class P> struct MCurvesTab {
+  const MuscleTables<P>& t;
+  int set, pfl;
+  template <class S> DN_HOST_DEVICE void operator()(int c, S x, S* y, S* dydx) const {
+    millard_curve_i<S>(t, c == kMCurvePFL ? pfl : 4 * set + c, x, y, dydx);
+  }
+};
+template <class P> struct MCurvesRec {
+  MCurveH<P> h[4];   // kMCurve* order
+  const P* cell;
+  template <class S> DN_HOST_DEVICE void operator()(int c, S x, S* y, S* dydx) const {
+    millard_curve_eval<S>(h[c], MKnotCell<P>{cell}, x, y, dydx);
+  }
+};
+template <class P, class S> DN_HOST_DEVICE MCurvesRec<P> millard_curves(const MuscleTables<P>& t, const MillardPar<S>& p) {
+  MCurvesRec<P> r;
+  JS_MUS_UNROLL
+  for (int c = 0; c < 4; ++c) r.h[c] = millard_curve_hdr(t, c == kMCurvePFL ? p.pfl : 4 * p.set + c);
+  r.cell = t.mc_cell;
+  return r;
+}
+// MCurvesLook: the forward kernel's view, which reads a lookup's header at the lookup (its two 16-byte and one 8-byte loads issued
+// together, and on the device kept there: held across the fibre Newton, the four headers cost the kernel 40 registers and a quarter of
+// its worlds per SM). The same values and arithmetic as MCurvesRec.
+#if defined(__CUDA_ARCH__)
+__device__ __forceinline__ float4 mus_ld4_here(const float4* p) {   // ld.global.nc, not moved out of its loop (asm volatile)
+  float4 r;
+  asm volatile("ld.global.nc.v4.f32 {%0, %1, %2, %3}, [%4];" : "=f"(r.x), "=f"(r.y), "=f"(r.z), "=f"(r.w) : "l"(p));
+  return r;
+}
+__device__ __forceinline__ int2 mus_ld2i_here(const int2* p) {
+  int2 r;
+  asm volatile("ld.global.nc.v2.s32 {%0, %1}, [%2];" : "=r"(r.x), "=r"(r.y) : "l"(p));
+  return r;
+}
+#endif
+template <class P> struct MCurvesLook {
+  const MuscleTables<P>& t;
+  int set, pfl;
+  DN_HOST_DEVICE MCurveH<P> hdr(int c) const {
+    const int ci = c == kMCurvePFL ? pfl : 4 * set + c;
+#if defined(__CUDA_ARCH__)
+    if constexpr (sizeof(P) == 4) {
+      MCurveH<P> h;
+      const float4 a = mus_ld4_here(reinterpret_cast<const float4*>(t.mc_f) + 2 * ci), b = mus_ld4_here(reinterpret_cast<const float4*>(t.mc_f) + 2 * ci + 1);
+      const int2 k = mus_ld2i_here(reinterpret_cast<const int2*>(t.mc_i) + ci);
+      h.x0 = a.x; h.x1 = a.y; h.h = a.z; h.inv_dx = a.w; h.a_y0 = b.x; h.a_d0 = b.y; h.a_y1 = b.z; h.a_d1 = b.w; h.k0 = k.x; h.n = k.y;
+      return h;
+    }
+#endif
+    return millard_curve_hdr(t, ci);
+  }
+  template <class S> DN_HOST_DEVICE void operator()(int c, S x, S* y, S* dydx) const {
+    millard_curve_eval<S>(hdr(c), MKnotCell<P>{t.mc_cell}, x, y, dydx);
+  }
+};
 
 // solve.h's MillardEval: the residual, its dR/dl_ce and the partials the IFT reads, at one l_ce
 template <class S> struct MillardEvalM {
@@ -787,9 +933,8 @@ DN_HOST_DEVICE void millard_pennation(S l_ce, const MillardPar<S>& p, S& cos_phi
   }
 }
 
-template <class S, class P>
-DN_HOST_DEVICE MillardEvalM<S> millard_eval(const MuscleTables<P>& t, S l_ce, S l_mtu, S l_ce_prev, S A, S dt,
-                                                  const MillardPar<S>& p) {
+template <class S, class CV>
+DN_HOST_DEVICE MillardEvalM<S> millard_eval_c(const CV& cv, S l_ce, S l_mtu, S l_ce_prev, S A, S dt, const MillardPar<S>& p) {
   MillardEvalM<S> e;
   e.l0 = l_ce / p.lopt;
   e.dtv = dt * (p.vmax * p.lopt);
@@ -798,11 +943,11 @@ DN_HOST_DEVICE MillardEvalM<S> millard_eval(const MuscleTables<P>& t, S l_ce, S 
   e.l_T = l_mtu - l_ce * e.cos_phi;
   e.dlT = l_ce * e.sin_phi * e.dphi - e.cos_phi;
   e.dcos = -e.sin_phi * e.dphi;
-  millard_curve<S>(t, p.set, kMCurveTFL, e.l_T / p.lslack, &e.f_se, &e.d_se);
-  millard_curve<S>(t, p.set, kMCurveAFL, e.l0, &e.f_l, &e.d_l);
-  millard_curve_i<S>(t, p.pfl, p.pfl_a * e.l0 + p.pfl_b, &e.f_pe, &e.d_pe);   // the muscle's passive curve (own: a = 1, b = 0)
+  cv(kMCurveTFL, e.l_T / p.lslack, &e.f_se, &e.d_se);
+  cv(kMCurveAFL, e.l0, &e.f_l, &e.d_l);
+  cv(kMCurvePFL, p.pfl_a * e.l0 + p.pfl_b, &e.f_pe, &e.d_pe);   // the muscle's passive curve (own: a = 1, b = 0)
   e.d_pe = e.d_pe * p.pfl_a;
-  millard_curve<S>(t, p.set, kMCurveFV, e.v0, &e.f_v, &e.d_v);
+  cv(kMCurveFV, e.v0, &e.f_v, &e.d_v);
   e.fib = A * e.f_l * e.f_v + e.f_pe + p.beta * e.v0;
   const S d_fib = A * (e.d_l * e.f_v / p.lopt + e.f_l * e.d_v / e.dtv) + e.d_pe / p.lopt + p.beta / e.dtv;
   e.sn = e.d_se / p.lslack;
@@ -810,22 +955,31 @@ DN_HOST_DEVICE MillardEvalM<S> millard_eval(const MuscleTables<P>& t, S l_ce, S 
   e.dR = e.d_se * (e.dlT / p.lslack) - (e.dcos * e.fib + e.cos_phi * d_fib);
   return e;
 }
+template <class S, class P>
+DN_HOST_DEVICE MillardEvalM<S> millard_eval(const MuscleTables<P>& t, S l_ce, S l_mtu, S l_ce_prev, S A, S dt,
+                                                  const MillardPar<S>& p) {
+  return millard_eval_c<S>(MCurvesTab<P>{t, p.set, p.pfl}, l_ce, l_mtu, l_ce_prev, A, dt, p);
+}
 
 // the tendon force at (l_mtu, l_ce): F_max f_T(l_T / l_s), millard_eval's pennation and tendon lookup only (the same
 // operations, so the same value as millard_eval's f_se; solve.h millard_force)
-template <class S, class P>
-DN_HOST_DEVICE S millard_tendon_force(const MuscleTables<P>& t, S l_mtu, S l_ce, const MillardPar<S>& p) {
+template <class S, class CV>
+DN_HOST_DEVICE S millard_tendon_force_c(const CV& cv, S l_mtu, S l_ce, const MillardPar<S>& p) {
   S c, s, d;
   millard_pennation<S>(l_ce, p, c, s, d);
   S f;
-  millard_curve<S>(t, p.set, kMCurveTFL, (l_mtu - l_ce * c) / p.lslack, &f, static_cast<S*>(nullptr));
+  cv(kMCurveTFL, (l_mtu - l_ce * c) / p.lslack, &f, static_cast<S*>(nullptr));
   return p.fmax * f;
+}
+template <class S, class P>
+DN_HOST_DEVICE S millard_tendon_force(const MuscleTables<P>& t, S l_mtu, S l_ce, const MillardPar<S>& p) {
+  return millard_tendon_force_c<S>(MCurvesTab<P>{t, p.set, p.pfl}, l_mtu, l_ce, p);
 }
 
 // the rigid tendon (Eqs. 9-15; mtu_solve's Millard rigid branch): l_ce = hypot(l_mtu - l_s, h), clamped at lce_min where the
 // tendon carries no force; F = F_max (A f_L f_V + f_PE + beta v0) cos(phi), floored at 0. Nothing is solved.
-template <class S, class P>
-DN_HOST_DEVICE S millard_rigid(const MuscleTables<P>& t, S l_mtu, S l_ce_prev, S A, S dt, const MillardPar<S>& p, S* F) {
+template <class S, class CV>
+DN_HOST_DEVICE S millard_rigid_c(const CV& cv, S l_mtu, S l_ce_prev, S A, S dt, const MillardPar<S>& p, S* F) {
   using so3::js_sqrt;
   const S lt = l_mtu - p.lslack;
   S l_ce = p.pen_h > S(0) ? js_sqrt(lt * lt + p.pen_h * p.pen_h) : lt;
@@ -834,27 +988,31 @@ DN_HOST_DEVICE S millard_rigid(const MuscleTables<P>& t, S l_mtu, S l_ce_prev, S
   S sp = p.pen_h > S(0) ? p.pen_h / l_ce : S(0);
   if (sp > p.sinmax) sp = p.sinmax;
   const S cos_phi = js_sqrt(S(1) - sp * sp);
-  const MillardEvalM<S> e = millard_eval<S>(t, l_ce, l_mtu, l_ce_prev, A, dt, p);
+  const MillardEvalM<S> e = millard_eval_c<S>(cv, l_ce, l_mtu, l_ce_prev, A, dt, p);
   const S fib = A * e.f_l * e.f_v + e.f_pe + p.beta * e.v0;
   const S Fr = clamped ? S(0) : p.fmax * fib * cos_phi;
   *F = Fr > S(0) ? Fr : S(0);
   return l_ce;
 }
+template <class S, class P>
+DN_HOST_DEVICE S millard_rigid(const MuscleTables<P>& t, S l_mtu, S l_ce_prev, S A, S dt, const MillardPar<S>& p, S* F) {
+  return millard_rigid_c<S>(MCurvesTab<P>{t, p.set, p.pfl}, l_mtu, l_ce_prev, A, dt, p, F);
+}
 
 // The Newton from the warm start, every iterate projected onto [lce_min, inf) (OpenSim's estimateMuscleFiberState; a fibre
 // pushed below the bound from the bound stays on it). tol 0 runs niter iterations; tol > 0 stops at |R| < tol.
-template <class S, class P>
-DN_HOST_DEVICE S millard_fiber(const MuscleTables<P>& t, S l_mtu, S l_ce_prev, S A, S dt, const MillardPar<S>& p, int niter,
-                                     S tol, S* F, int* iters = nullptr) {
+template <class S, class CV>
+DN_HOST_DEVICE S millard_fiber_c(const CV& cv, S l_mtu, S l_ce_prev, S A, S dt, const MillardPar<S>& p, int niter, S tol, S* F,
+                                 int* iters = nullptr) {
   if (p.rigid) {
     if (iters) *iters = 0;
-    return millard_rigid<S>(t, l_mtu, l_ce_prev, A, dt, p, F);
+    return millard_rigid_c<S>(cv, l_mtu, l_ce_prev, A, dt, p, F);
   }
   S l_ce = l_ce_prev;
   if (l_ce < p.lce_min) l_ce = p.lce_min;
   int it = 0;
   for (; it < niter; ++it) {
-    const MillardEvalM<S> e = millard_eval<S>(t, l_ce, l_mtu, l_ce_prev, A, dt, p);
+    const MillardEvalM<S> e = millard_eval_c<S>(cv, l_ce, l_mtu, l_ce_prev, A, dt, p);
     if (e.R == S(0)) break;
     if (tol > S(0) && e.R < tol && e.R > -tol) break;
     S next = l_ce - e.R / e.dR;
@@ -865,25 +1023,36 @@ DN_HOST_DEVICE S millard_fiber(const MuscleTables<P>& t, S l_mtu, S l_ce_prev, S
     l_ce = next;
   }
   if (iters) *iters = it;
-  *F = millard_tendon_force<S>(t, l_mtu, l_ce, p);
+  *F = millard_tendon_force_c<S>(cv, l_mtu, l_ce, p);
   return l_ce;
+}
+template <class S, class P>
+DN_HOST_DEVICE S millard_fiber(const MuscleTables<P>& t, S l_mtu, S l_ce_prev, S A, S dt, const MillardPar<S>& p, int niter,
+                                     S tol, S* F, int* iters = nullptr) {
+  return millard_fiber_c<S>(MCurvesTab<P>{t, p.set, p.pfl}, l_mtu, l_ce_prev, A, dt, p, niter, tol, F, iters);
 }
 
 // F from (l_mtu, l_ce): the adjoint's recompute of the forward's force (rigid: the closed form)
+template <class S, class CV>
+DN_HOST_DEVICE S millard_force_c(const CV& cv, S l_mtu, S l_ce, S l_ce_prev, S A, S dt, const MillardPar<S>& p) {
+  if (p.rigid) { S F; (void)millard_rigid_c<S>(cv, l_mtu, l_ce_prev, A, dt, p, &F); return F; }
+  return millard_tendon_force_c<S>(cv, l_mtu, l_ce, p);
+}
 template <class S, class P>
 DN_HOST_DEVICE S millard_force(const MuscleTables<P>& t, S l_mtu, S l_ce, S l_ce_prev, S A, S dt, const MillardPar<S>& p) {
-  if (p.rigid) { S F; (void)millard_rigid<S>(t, l_mtu, l_ce_prev, A, dt, p, &F); return F; }
-  return millard_tendon_force<S>(t, l_mtu, l_ce, p);
+  return millard_force_c<S>(MCurvesTab<P>{t, p.set, p.pfl}, l_mtu, l_ce, l_ce_prev, A, dt, p);
 }
 
 // The fibre's VJP at the stored root lce (mtu_solve_vjp's Millard branches). Compliant: mu = (lce_bar + F_bar dF/dl_ce) / R_lce,
 // l_bar = F_bar sP - mu R_l, lp_bar = -mu R_lp, A_bar = -mu R_A; at the lower bound (l_ce = lce_min with R < 0) l_ce is a
 // constant and only the tendon sees l. Rigid: the closed form's chain rule; a clamped fibre and a floored force carry no
 // force path. ACCUMULATES into l_bar, lp_bar and A_bar.
-template <class S, class P>
-DN_HOST_DEVICE void millard_fiber_vjp(const MuscleTables<P>& t, S lce, S l, S lp, S A, S dt, const MillardPar<S>& p, S F_bar,
-                                            S lce_bar, S& l_bar, S& lp_bar, S& A_bar) {
-  const MillardEvalM<S> e = millard_eval<S>(t, lce, l, lp, A, dt, p);
+// millard_fiber_vjp_at: the same VJP given its evaluation e = millard_eval(t, lce, l, lp, A, dt, p), so a caller that also needs the
+// tendon force reads it from e (a compliant muscle's F = F_max e.f_se, millard_tendon_force's operations) instead of evaluating the
+// pennation and the tendon curve again.
+template <class S>
+DN_HOST_DEVICE void millard_fiber_vjp_at(const MillardEvalM<S>& e, S lce, S l, S A, const MillardPar<S>& p, S F_bar, S lce_bar,
+                                         S& l_bar, S& lp_bar, S& A_bar) {
   if (p.rigid) {
     if (!(lce > p.lce_min)) return;
     const S lt = l - p.lslack;
@@ -911,6 +1080,11 @@ DN_HOST_DEVICE void millard_fiber_vjp(const MuscleTables<P>& t, S lce, S l, S lp
   l_bar = l_bar + (F_bar * sP - mu * e.sn);
   A_bar = A_bar + mu * e.cos_phi * e.f_l * e.f_v;
   lp_bar = lp_bar + -mu * e.cos_phi * (A * e.f_l * e.d_v + p.beta) / e.dtv;
+}
+template <class S, class P>
+DN_HOST_DEVICE void millard_fiber_vjp(const MuscleTables<P>& t, S lce, S l, S lp, S A, S dt, const MillardPar<S>& p, S F_bar,
+                                            S lce_bar, S& l_bar, S& lp_bar, S& A_bar) {
+  millard_fiber_vjp_at<S>(millard_eval<S>(t, lce, l, lp, A, dt, p), lce, l, A, p, F_bar, lce_bar, l_bar, lp_bar, A_bar);
 }
 
 // The fibre's tangent by the IFT at a converged primal root lce (the derivative millard_fiber_vjp transposes). SD is a
@@ -1077,6 +1251,13 @@ DN_HOST_DEVICE void muscle_wrench_add(const MuscleTables<P>& t, int m, S F, cons
 template <class S, class P, class MV>
 DN_HOST_DEVICE void muscle_activation_vjp(const MuscleTables<P>& t, const MV& mv, int m, S u, S a_prev, S dt,
                                                 S a_new_bar, S& u_bar, S& a_prev_bar) {
+#if defined(__CUDA_ARCH__)
+  if constexpr (sizeof(P) == 4) {
+    const float4 r = __ldg(reinterpret_cast<const float4*>(mv.row(kFieldMuscleAct, t.mus_rec)) + 4 * m);
+    gmath::activation_step_vjp<S>(u, a_prev, dt, S(r.x), S(r.y), S(r.z), a_new_bar, u_bar, a_prev_bar);
+    return;
+  }
+#endif
   gmath::activation_step_vjp<S>(u, a_prev, dt, S(mv.at(kFieldMuscleAct, t.tau_act + m)),
                                 S(mv.at(kFieldMuscleAct, t.tau_deact + m)), S(mv.at(kFieldMuscleAct, t.tausmooth + m)),
                                 a_new_bar, u_bar, a_prev_bar);

@@ -14,8 +14,9 @@
 #error "include the generated 14x model header and define D16_X14_NS before the x14adj headers"
 #endif
 
-// D16_IDX_T: the contact indices' element type, int by default; short under D16_X14_ADJ5 (the 14x's k_adj14 at 5 per SM)
-#if defined(D16_X14_ADJ5)
+// D16_IDX_T: the contact indices' element type, int by default; short in k_adj14's layout at 5 per SM (D16_X14_ADJ5,
+// D16_X14_ADJ_LAYOUT: tree14_adj.h)
+#if defined(D16_X14_ADJ5) || defined(D16_X14_ADJ_LAYOUT)
 #define D16_IDX_T short
 #else
 #define D16_IDX_T int

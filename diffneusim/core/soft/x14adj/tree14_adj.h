@@ -51,13 +51,19 @@ constexpr int kMW = 0, kMAL = 3, kMAO = 6, kMLW = 9, kMLO = 12, kMF = 15, kMT = 
 // D16_T14_DEVLAYOUT (stage A): for a phase B body, in every nvcc pass (and the CPU stand-in), Tree14 holds
 // the frames as views into the record's POSE block instead of arrays (k_adj14 reads them in place, 2,968 B less shared memory on the 416) and drops the
 // host-only Lb (the launch's host-pass sizeof is then the device's layout). A view is read-only, so a frame writer (tree14_pose: the host build, rew14)
-// does not compile under it. Unset for the 14x and every host build: the arrays and Lb as before.
+// does not compile under it. Unset for every host build (the CPU engine's included): the arrays and Lb as before.
 // D16_X14_ADJ5: the same layout for the 14x's k_adj14, the lever to 5 worlds
 // per SM; a compile-time macro that no paper build sets (engine14.load_ext's adj5).
+// D16_X14_ADJ_LAYOUT: the same layout in k_adj14's own build for a body of nv <= 64 (adj14.cuh defines it in every nvcc pass before it
+// includes these headers, so the CPU engine and every host build keep the arrays), with 16-bit row and contact indices
+// (x14adj_common.h, rows14_adj.h): 5 worlds per SM on sm_86 and sm_89 at either contact capacity, where it ran 4.
 #if defined(D16_X14_ADJ5) && defined(D16_NV_GT64)
 #error "D16_X14_ADJ5 is the 14x's (NV <= 64) k_adj14 residency lever; a phase B body has stage A already"
 #endif
-#if (defined(D16_NV_GT64) || defined(D16_X14_ADJ5)) && defined(__CUDACC__)
+#if defined(D16_X14_ADJ_LAYOUT) && (defined(D16_NV_GT64) || !defined(__CUDACC__))
+#error "D16_X14_ADJ_LAYOUT is k_adj14's layout for a body of nv <= 64 in an nvcc pass (adj14.cuh defines it)"
+#endif
+#if (defined(D16_NV_GT64) || defined(D16_X14_ADJ5) || defined(D16_X14_ADJ_LAYOUT)) && defined(__CUDACC__)
 #define D16_T14_DEVLAYOUT 1
 template <class T, int W> struct T14Frames {   // body b's W words of the record's POSE block (xpos: W 3 from POSE; xquat: W 4 from POSE + 3 NB)
   const T* p;

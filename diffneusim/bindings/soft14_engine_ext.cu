@@ -105,6 +105,13 @@ template <class T> void build(Dev<T>& D, const std::vector<torch::Tensor>& tabs,
   t.site_body = up_t<int>(tabs[23]); t.site_off3 = up_t<T>(tabs[24]); t.site_moving = up_t<int>(tabs[25]); t.site_cdof_q = up_t<int>(tabs[26]);
   t.site_slot = up_t<int>(tabs[27]); t.site_coef = up_t<T>(tabs[28]); t.body_jtype = up_t<int>(tabs[29]); t.body_jaxis = up_t<T>(tabs[30]);
   t.body_cpl_qadr = up_t<int>(tabs[31]); t.body_cpl_coef = up_t<T>(tabs[32]);
+  const auto tp = [&](int i) { return static_cast<const T*>(tabs[i].data_ptr()); };
+  sg::MusRecSrc<T> rs{tp(12), tp(13), tp(14), tp(0), tp(1), tp(2), tp(3), tp(11), tabs[15].data_ptr<int>()};
+  {   // the kernels' site records and moving-site masks (k_mus_host.cuh)
+    const std::vector<T> sr = sg::mus_site_recs<T>(nsite, tabs[23].data_ptr<int>(), tabs[25].data_ptr<int>(), static_cast<const T*>(tabs[24].data_ptr()));
+    const std::vector<int> mm = sg::mus_site_mmask(nm, tabs[16].data_ptr<int>(), tabs[25].data_ptr<int>());
+    t.site_rec = up<T>(sr.data(), sr.size()); t.site_mmask = up<int>(mm.data(), mm.size());
+  }
   sg::MusSlots<T>& sl = D.ms;
   sl.nslot = ns; sl.nlev = static_cast<int>(dims[5]); sl.nround = static_cast<int>(dims[6]); sl.nseed = static_cast<int>(dims[9]);
   sl.lev_off = up_t<int>(tabs[33]); sl.parent = up_t<int>(tabs[34]); sl.kjt = up_t<int>(tabs[35]); sl.qadr = up_t<int>(tabs[36]);
@@ -146,8 +153,16 @@ template <class T> void build(Dev<T>& D, const std::vector<torch::Tensor>& tabs,
     t.law = js::soft::kLawMillard; t.nmset = K; t.ncurve = NC; t.pfl_curve = up_t<int>(tabs[54]);
     t.mset = up_t<int>(tabs[45]); t.pen_h = up_t<T>(tabs[46]); t.lce_min = up_t<T>(tabs[47]); t.pfl_a = up_t<T>(tabs[48]); t.pfl_b = up_t<T>(tabs[49]);
     t.mc_i = up_t<int>(tabs[50]); t.mc_f = up_t<T>(tabs[51]); t.mc_knot = up_t<T>(tabs[52]); t.mc_sinmax = up_t<T>(tabs[53]);
+    const std::vector<T> cells = sg::mus_millard_cells<T>(nk, static_cast<const T*>(tabs[52].data_ptr()));   // the knots' cell records
+    t.mc_cell = up<T>(cells.data(), cells.size());
+    rs.pen_h = tp(46); rs.lce_min = tp(47); rs.pfl_a = tp(48); rs.pfl_b = tp(49); rs.sinmax = tp(53);
+    rs.mset = tabs[45].data_ptr<int>(); rs.pfl = tabs[54].data_ptr<int>();
   }
 #endif
+  {   // the kernels' per-muscle records (k_mus_host.cuh mus_muscle_recs)
+    const std::vector<T> mr = sg::mus_muscle_recs<T>(nm, rs);
+    t.mus_rec = up<T>(mr.data(), mr.size());
+  }
 #if defined(D16_BODY_MUS_SPLIT)
   {   // the classes from the same arrays, in mus_upload_tables' layout (the tables a[0..42], the perm a[51]); its checks abort on a failure
     int dm[sg::kMusKD + 1];
@@ -295,7 +310,7 @@ void equil_t(const Dev<T>& D, std::vector<torch::Tensor> b, int niter, int outer
   // Millard's reset runs its rounds at a large dt (engine14.EQUIL_DT_MILLARD): the static residual's Newton
   TORCH_CHECK(dt >= MD::TIMESTEP, "the equilibration's dt is the law's timestep or larger (Millard's static reset)");
 #else
-  // The Geyer-root arm (engine14's X14_EQUIL_SCHEDULE): the same relaxation for the reset only. k_mus_equil passes dt at run
+  // A Geyer case's reset: the same relaxation, for the reset only. k_mus_equil passes dt at run
   // time to muscle_fiber_h; the step's own check (step_t) is unchanged, and the default reset's dt (TIMESTEP) passes as before.
   TORCH_CHECK(dt >= MD::TIMESTEP, "the equilibration's dt is the law's timestep or larger (a static reset)");
 #endif

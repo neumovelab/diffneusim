@@ -236,12 +236,12 @@ __device__ __forceinline__ int row_ms_rec(const MuscleTables<T>& t, const MV& mv
     if (PF) cur = nxt;
   }
 #endif
-  const int s0 = t.site_off[m];
+  const int s0 = t.site_off[m], mm = t.site_mmask[m];   // the muscle's moving sites, one word
   JS_MUS_UNROLL
   for (int j = 0; j < NS; ++j) {
     if (j >= n) continue;
     const int s = s0 + j;
-    if (!t.site_moving[s]) continue;
+    if (!((mm >> j) & 1)) continue;
     const T* c = t.site_coef + 15 * s;
     const S th = q[t.site_cdof_q[s]];
     S dx = S(4) * S(mv.at(kFieldMuscleSite, c + 12)), dy = S(4) * S(mv.at(kFieldMuscleSite, c + 13)),
@@ -306,12 +306,12 @@ __device__ __forceinline__ int row_ms_rec_cf(const MuscleTables<T>& t, const MV&
     if (cur.mask != last) { cf_sums<NS>(cur.mask, p, u, Pm, Gm); last = cur.mask; }
     entry_contrib<KD>(cur, pose, q, Pm, Gm, r);
   }
-  const int s0 = t.site_off[m];
+  const int s0 = t.site_off[m], mm = t.site_mmask[m];   // the muscle's moving sites, one word
   JS_MUS_UNROLL
   for (int j = 0; j < NS; ++j) {
     if (j >= n) continue;
     const int s = s0 + j;
-    if (!t.site_moving[s]) continue;
+    if (!((mm >> j) & 1)) continue;
     const T* c = t.site_coef + 15 * s;
     const S th = q[t.site_cdof_q[s]];
     S dx = S(4) * S(mv.at(kFieldMuscleSite, c + 12)), dy = S(4) * S(mv.at(kFieldMuscleSite, c + 13)),
@@ -399,7 +399,7 @@ __device__ __forceinline__ void k_mus_body(MuscleTables<T> t, MusSlots<T> sl, co
       F_PROF_MARK(6);
 #ifdef D16_X14_MILLARD
       const MillardPar<T> gp = millard_par<T>(t, mv, m); F_PROF_MARK(7);
-      L.lce = millard_fiber<T>(t, L.l, lce_g[im], L.a, dt, gp, niter, T(0), &L.F, &L.iters); F_PROF_MARK(8);
+      L.lce = millard_fiber_c<T>(MCurvesLook<T>{t, gp.set, gp.pfl}, L.l, lce_g[im], L.a, dt, gp, niter, T(0), &L.F, &L.iters); F_PROF_MARK(8);
 #else
       const GeyerPar<T> gp = muscle_par<T>(t, mv, m); F_PROF_MARK(7);
       L.lce = muscle_fiber_h<T>(L.l, lce_g[im], L.a, dt, gp, niter, T(0), &L.F, &L.iters); F_PROF_MARK(8);
@@ -581,7 +581,10 @@ __device__ __forceinline__ void muscle_adj_body(MuscleTables<T> t, MusSlots<T> s
       F_PROF_MARK(5);
 #ifdef D16_X14_MILLARD
       const MillardPar<T> gp = millard_par<T>(t, mv, m);
-      const T F = millard_force<T>(t, l, lnew, lp, A, dt, gp);   // the forward's F from (l, lce_new); rigid: the closed form
+      // the VJP's evaluation at the stored root; a compliant muscle's forward F is F_max f_T there (millard_tendon_force's operations)
+      const MCurvesRec<T> cv = millard_curves(t, gp);
+      const MillardEvalM<T> fe = millard_eval_c<T>(cv, lnew, l, lp, A, dt, gp);
+      const T F = gp.rigid ? millard_force_c<T>(cv, l, lnew, lp, A, dt, gp) : gp.fmax * fe.f_se;   // rigid: the closed form
 #else
       const GeyerPar<T> gp = muscle_par<T>(t, mv, m);
       T F;
@@ -595,7 +598,7 @@ __device__ __forceinline__ void muscle_adj_body(MuscleTables<T> t, MusSlots<T> s
         if (k < nd) F_bar = F_bar - rr[k] * tb[t.row_dof[r0 + k]];
       T l_bar = T(0), lpb = T(0), A_bar = T(0);
 #ifdef D16_X14_MILLARD
-      millard_fiber_vjp<T>(t, lnew, l, lp, A, dt, gp, F_bar, lb_g[im], l_bar, lpb, A_bar);
+      millard_fiber_vjp_at<T>(fe, lnew, l, A, gp, F_bar, lb_g[im], l_bar, lpb, A_bar);
 #else
       muscle_fiber_vjp_h<T>(lnew, l, lp, A, dt, gp, F_bar, lb_g[im], l_bar, lpb, A_bar);
 #endif
@@ -743,7 +746,7 @@ __device__ __forceinline__ void k_mus_body_w2(MuscleTables<T> t, MusSlots<T> sl,
       F_PROF_MARK(6);
 #ifdef D16_X14_MILLARD
       const MillardPar<T> gp = millard_par<T>(t, mv, m); F_PROF_MARK(7);
-      L.lce = millard_fiber<T>(t, L.l, lce_g[im], L.a, dt, gp, niter, T(0), &L.F, &L.iters); F_PROF_MARK(8);
+      L.lce = millard_fiber_c<T>(MCurvesLook<T>{t, gp.set, gp.pfl}, L.l, lce_g[im], L.a, dt, gp, niter, T(0), &L.F, &L.iters); F_PROF_MARK(8);
 #else
       const GeyerPar<T> gp = muscle_par<T>(t, mv, m); F_PROF_MARK(7);
       L.lce = muscle_fiber_h<T>(L.l, lce_g[im], L.a, dt, gp, niter, T(0), &L.F, &L.iters); F_PROF_MARK(8);
@@ -871,7 +874,10 @@ __device__ __forceinline__ void muscle_adj_body_w2(MuscleTables<T> t, MusSlots<T
       F_PROF_MARK(5);
 #ifdef D16_X14_MILLARD
       const MillardPar<T> gp = millard_par<T>(t, mv, m);
-      const T F = millard_force<T>(t, l, lnew, lp, A, dt, gp);   // the forward's F from (l, lce_new); rigid: the closed form
+      // the VJP's evaluation at the stored root; a compliant muscle's forward F is F_max f_T there (millard_tendon_force's operations)
+      const MCurvesRec<T> cv = millard_curves(t, gp);
+      const MillardEvalM<T> fe = millard_eval_c<T>(cv, lnew, l, lp, A, dt, gp);
+      const T F = gp.rigid ? millard_force_c<T>(cv, l, lnew, lp, A, dt, gp) : gp.fmax * fe.f_se;   // rigid: the closed form
 #else
       const GeyerPar<T> gp = muscle_par<T>(t, mv, m);
       T F;
@@ -885,7 +891,7 @@ __device__ __forceinline__ void muscle_adj_body_w2(MuscleTables<T> t, MusSlots<T
         if (k < nd) F_bar = F_bar - rr[k] * tb[t.row_dof[r0 + k]];
       T l_bar = T(0), lpb = T(0), A_bar = T(0);
 #ifdef D16_X14_MILLARD
-      millard_fiber_vjp<T>(t, lnew, l, lp, A, dt, gp, F_bar, lb_g[im], l_bar, lpb, A_bar);
+      millard_fiber_vjp_at<T>(fe, lnew, l, A, gp, F_bar, lb_g[im], l_bar, lpb, A_bar);
 #else
       muscle_fiber_vjp_h<T>(lnew, l, lp, A, dt, gp, F_bar, lb_g[im], l_bar, lpb, A_bar);
 #endif
@@ -997,9 +1003,10 @@ __global__ void __launch_bounds__(32) k_mus_equil(MuscleTables<T> t, MusSlots<T>
     const T l = muscle_path<NS, T>(t, mv, pose, q, m, p, np);
 #ifdef D16_X14_MILLARD
     const MillardPar<T> gp = millard_par<T>(t, mv, m);
+    const MCurvesRec<T> cv = millard_curves(t, gp);
     const T A = a_g[base + m];
     T lce = lce_g[base + m], F = T(0);
-    for (int k = 0; k < outer; ++k) lce = millard_fiber<T>(t, l, lce, A, dt, gp, niter, T(0), &F);
+    for (int k = 0; k < outer; ++k) lce = millard_fiber_c<T>(cv, l, lce, A, dt, gp, niter, T(0), &F);
 #else
     const GeyerPar<T> gp = muscle_par<T>(t, mv, m);
     const T A = a_g[base + m];

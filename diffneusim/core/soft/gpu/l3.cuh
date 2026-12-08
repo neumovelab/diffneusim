@@ -156,6 +156,13 @@ __device__ __forceinline__ bool UNIFORM(bool c) { return __all_sync(kFull, c); }
 #if defined(D16_B416_KPOST9) && !defined(D16_NV_GT64)
 #error "D16_B416_KPOST9 is the 416's kpost14 layout lever (a phase B body, D16_NV_GT64); the 14x and G1 keep their layout"
 #endif
+// The rows' D, read in place from the world's input (the hand's efcD block, or the dense arrays' D) through the read-only cache: the
+// kernels before k_post write those words and nothing changes them during it, so s.D[r] is the value a copy in shared memory held.
+// (The copy took NR words per world, 512 B at NR 128, which held the 14x's fast path at 15 worlds per SM.)
+template <class T> struct RowsD {
+  const T* p;
+  __device__ __forceinline__ T operator[](int r) const { return __ldg(p + r); }
+};
 template <class T, int NV, int NR> struct Shared {
 #if defined(D16_NV_GT64)   // M, H and their factor in the body's split storage (chol_split.cuh); xs: a vector in split order
   static constexpr int kTri = ::d16::split::WORDS;
@@ -173,14 +180,15 @@ template <class T, int NV, int NR> struct Shared {
 #if !defined(D16_B416_KPOST9)
   alignas(16) T Mv[NV];         // M search; dead during the assembly, which stages rows in it (the second buffer)
 #endif
-  T D[NR], Jaref[NR], Jv[NR];   // Jv: J search inside the line search, the rows' forces outside it
+  RowsD<T> D;                   // the rows' D in global memory (set by solve before any read)
+  T Jaref[NR], Jv[NR];          // Jv: J search inside the line search, the rows' forces outside it
   static constexpr int kZW = NR / 32 > kZoneWords ? NR / 32 : kZoneWords;
   unsigned zw[kZW];             // the rows' zones (bit r: QUADRATIC), the same as every lane's registers; past NR / 32: 0
   unsigned clw[2];              // the clamp mask's words (the tape's clamp source)
   static_assert(NR % 32 == 0 && NR / 32 <= kZW, "the solve works in 32-row words");
   alignas(16) T col[32];        // the factor's column broadcast; the assembly's first row buffer
-  // 16 blocks per SM on sm_89 need <= 5,376 B per block (100 KB per SM, 1 KB reserved per block, 128-byte granularity):
-  // <float, 35, 128> is 5,344 B
+  // 16 blocks per SM on sm_86 and sm_89 need <= 5,376 B per block (100 KB per SM, 1 KB reserved per block, 128-byte granularity):
+  // <float, 37, 128> (M356C's body) is 5,200 B
 };
 
 template <class T> struct Args {
@@ -588,7 +596,7 @@ __device__ void solve(const Args<T>& A, Shared<T, NV, NR>& s, const WorldIn<T>& 
     return;
   }
   for (int i = lane; i < NV; i += 32) s.qfrc_c[i] = T(0);
-  for (int r = lane; r < nefc; r += 32) s.D[r] = in.D[r];
+  if (lane == 0) s.D.p = in.D;
   if (lane < Shared<T, NV, NR>::kZW) s.zw[lane] = 0u;
   if (lane < 2) s.clw[lane] = lane ? cl1 : cl0;
   __syncwarp();

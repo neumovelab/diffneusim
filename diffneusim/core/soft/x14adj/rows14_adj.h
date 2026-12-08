@@ -34,7 +34,7 @@ constexpr int kMaxCon14 = 64, kMaxLim14 = 64, kConBatch14 = 8;   // contacts rev
 #endif
 
 template <class T> struct Rows14 {
-#if defined(D16_X14_ADJ5)   // the 14x's k_adj14 at 5 per SM: the row indices in 16 bits; every read widens to int
+#if defined(D16_X14_ADJ5) || defined(D16_X14_ADJ_LAYOUT)   // k_adj14 at 5 per SM: the row indices in 16 bits; every read widens to int
   int ncon, nlim;
   short crow0[kMaxCon14];
   short lim_l[kMaxLim14], lim_side[kMaxLim14];

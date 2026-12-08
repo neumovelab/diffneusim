@@ -124,7 +124,15 @@ __device__ __forceinline__ int big_world(const int* order, const int* nbig) {
 #if defined(D16_B416_KPOST9)   // 9 worlds per SM on sm_89: 9 x roundup_128(S + 1,024) <= 102,400, so S <= 10,240 B (l3.cuh's reordered Shared)
 static_assert(sizeof(l3::Shared<float, NV, NR>) <= 10240, "D16_B416_KPOST9: kpost14_f32's shared memory must fit 9 worlds per SM");
 #endif
-__global__ void __launch_bounds__(32, 15) kpost14_f32(l3::Args<float> a, const int* order, const int* nbig) {
+#if defined(D16_NV_GT64)   // a phase B body's fast path holds more shared memory (8 or 9 worlds per SM): its bound as before
+constexpr int kPost14Blocks = 15;
+#else   // 16 worlds per SM on sm_86 and sm_89: <= 5,376 B of shared memory per block (100 KB per SM, 1 KB reserved per block, 128-byte
+        // granularity) and <= 128 registers. 2,048 worlds on the 4090's 128 SMs are then one wave (at 15, a second wave of 128 worlds took
+        // about as long as the first)
+constexpr int kPost14Blocks = 16;
+static_assert(sizeof(l3::Shared<float, NV, NR>) <= 5376, "kpost14_f32 at 16 worlds per SM: its shared memory within 5,376 B");
+#endif
+__global__ void __launch_bounds__(32, kPost14Blocks) kpost14_f32(l3::Args<float> a, const int* order, const int* nbig) {
   __shared__ l3::Shared<float, NV, NR> s;
   const int w = fast_world(order, nbig, a.nw);
   if (w >= 0) l3::world_hand<float, NV, NR, NC, NRH, KD, X14Opts>(a, s, w, threadIdx.x & 31);

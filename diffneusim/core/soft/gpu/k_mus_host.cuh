@@ -7,6 +7,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <vector>
 
 #include "k_mus.cuh"
@@ -96,7 +97,78 @@ inline void mus_millard_check(int nm, const int* law, const int* mset, const int
     if (!own && !set) { std::fprintf(stderr, "mus_millard_check: muscle %d passive curve %d\n", m, pfl_curve[m]); std::abort(); }
   }
 }
+
+// The Millard knots as cell records (MuscleTables::mc_cell, muscle.h MKnotCell): cell k holds knots k and k + 1 (y, dy/dx, d2y/dx2
+// each) and two zero words, 8 values, so a lookup reads its cell in one aligned 32-byte record. A curve's cells are its first n - 1
+// knots', so the second half of a curve's last knot's cell (the next curve's first knot, or zeros after the last knot) is never read.
+template <class T> std::vector<T> mus_millard_cells(int nk, const T* knot) {
+  std::vector<T> c(8 * static_cast<size_t>(nk), T(0));
+  for (int k = 0; k < nk; ++k)
+    for (int j = 0; j < 3; ++j) {
+      c[8 * static_cast<size_t>(k) + j] = knot[3 * static_cast<size_t>(k) + j];
+      if (k + 1 < nk) c[8 * static_cast<size_t>(k) + 3 + j] = knot[3 * static_cast<size_t>(k + 1) + j];
+    }
+  return c;
+}
 #endif
+
+// The muscles' records for the GPU kernels (MuscleTables::mus_rec, muscle.h muscle_activation / millard_par): per muscle 16 values,
+// tau_act, tau_deact, tausmooth, 0, then (mil, a Millard case's arrays, else zeros) fmax, lopt, lslack, vmax, beta, pen_h, lce_min, pfl_a,
+// pfl_b, sin(phi_max) of the muscle's set, and the words rigid and set | passive curve << 12 (their bits stored in a T). A set past 12 bits
+// or a curve past 19 aborts.
+template <class T> struct MusRecSrc {
+  const T *tau_act, *tau_deact, *tausmooth, *fmax, *lopt, *lslack, *vmax, *beta;
+  const int* rigid;
+  const T *pen_h = nullptr, *lce_min = nullptr, *pfl_a = nullptr, *pfl_b = nullptr, *sinmax = nullptr;   // a Millard case's (else null)
+  const int *mset = nullptr, *pfl = nullptr;
+};
+template <class T> void mus_rec_word(T* d, int w) {
+  if constexpr (sizeof(T) == 4) std::memcpy(d, &w, 4);
+  else *d = static_cast<T>(w);
+}
+template <class T> std::vector<T> mus_muscle_recs(int nm, const MusRecSrc<T>& a) {
+  std::vector<T> r(16 * static_cast<size_t>(nm), T(0));
+  for (int m = 0; m < nm; ++m) {
+    T* o = r.data() + 16 * static_cast<size_t>(m);
+    o[0] = a.tau_act[m]; o[1] = a.tau_deact[m]; o[2] = a.tausmooth[m];
+    if (a.mset == nullptr) continue;
+    if (a.mset[m] < 0 || a.mset[m] > 0xfff || a.pfl[m] < 0 || a.pfl[m] >= (1 << 19)) {
+      std::fprintf(stderr, "mus_muscle_recs: muscle %d set %d passive curve %d past the packed word\n", m, a.mset[m], a.pfl[m]);
+      std::abort();
+    }
+    o[4] = a.fmax[m]; o[5] = a.lopt[m]; o[6] = a.lslack[m]; o[7] = a.vmax[m];
+    o[8] = a.beta[m]; o[9] = a.pen_h[m]; o[10] = a.lce_min[m]; o[11] = a.pfl_a[m];
+    o[12] = a.pfl_b[m]; o[13] = a.sinmax[a.mset[m]];
+    mus_rec_word(o + 14, a.rigid[m]);
+    mus_rec_word(o + 15, a.mset[m] | (a.pfl[m] << 12));
+  }
+  return r;
+}
+
+// The sites' records for the GPU kernels (MuscleTables::site_rec, muscle.h muscle_site_world): per site the fixed offset x, y, z (zeros
+// for a moving site) and the word body | moving << 16 (its bits stored in a T); a body index past 16 bits aborts. site_mmask [nm]: bit j
+// set when the muscle's site j moves (k_mus.cuh's row), at most 31 sites a muscle.
+template <class T> std::vector<T> mus_site_recs(int nsite, const int* site_body, const int* site_moving, const T* off3) {
+  std::vector<T> r(4 * static_cast<size_t>(nsite), T(0));
+  for (int s = 0; s < nsite; ++s) {
+    if (site_body[s] < 0 || site_body[s] > 0xffff) { std::fprintf(stderr, "mus_site_recs: site %d body %d\n", s, site_body[s]); std::abort(); }
+    const int w = site_body[s] | ((site_moving[s] ? 1 : 0) << 16);
+    if (!site_moving[s])
+      for (int k = 0; k < 3; ++k) r[4 * static_cast<size_t>(s) + k] = off3[3 * static_cast<size_t>(s) + k];
+    if constexpr (sizeof(T) == 4) std::memcpy(&r[4 * static_cast<size_t>(s) + 3], &w, 4);
+    else r[4 * static_cast<size_t>(s) + 3] = static_cast<T>(w);
+  }
+  return r;
+}
+inline std::vector<int> mus_site_mmask(int nm, const int* site_off, const int* site_moving) {
+  std::vector<int> mm(static_cast<size_t>(nm), 0);
+  for (int m = 0; m < nm; ++m) {
+    if (site_off[m + 1] - site_off[m] > 31) { std::fprintf(stderr, "mus_site_mmask: muscle %d has %d sites\n", m, site_off[m + 1] - site_off[m]); std::abort(); }
+    for (int j = 0; j < site_off[m + 1] - site_off[m]; ++j)
+      if (site_moving[site_off[m] + j]) mm[m] |= 1 << j;
+  }
+  return mm;
+}
 
 // a: the case's host arrays (T for the float tables, int32 for the integer ones), dm: its dims. NQ / NV are the model's.
 // A Millard build (-DD16_X14_MILLARD) also reads the law's eleven arrays at a[52 ..] (mus_millard_check).
@@ -114,6 +186,11 @@ void mus_upload_tables(MusPool& P, const int* dm, void* const* a, MuscleTables<T
   t.site_cdof_q = P.up<int>(a[26], nsite); t.site_slot = P.up<int>(a[27], nsite); t.site_coef = P.up<T>(a[28], 15 * nsite);
   t.body_jtype = P.up<int>(a[29], ns); t.body_jaxis = P.up<T>(a[30], 3 * ns); t.body_cpl_qadr = P.up<int>(a[31], ns);
   t.body_cpl_coef = P.up<T>(a[32], 5 * ns);
+  {
+    const std::vector<T> sr = mus_site_recs<T>(nsite, static_cast<const int*>(a[23]), static_cast<const int*>(a[25]), static_cast<const T*>(a[24]));
+    const std::vector<int> mm = mus_site_mmask(nm, static_cast<const int*>(a[16]), static_cast<const int*>(a[25]));
+    t.site_rec = P.up<T>(sr.data(), sr.size()); t.site_mmask = P.up<int>(mm.data(), mm.size());
+  }
   sl.nslot = ns; sl.nlev = dm[kMusNLEV]; sl.nround = dm[kMusNROUND]; sl.nseed = dm[kMusNSEED];
   sl.lev_off = P.up<int>(a[33], dm[kMusNLEV] + 1); sl.parent = P.up<int>(a[34], ns); sl.kjt = P.up<int>(a[35], ns);
   sl.qadr = P.up<int>(a[36], ns); sl.vadr = P.up<int>(a[37], ns); sl.pos = P.up<T>(a[38], 3 * ns); sl.quat = P.up<T>(a[39], 4 * ns);
@@ -142,6 +219,9 @@ void mus_upload_tables(MusPool& P, const int* dm, void* const* a, MuscleTables<T
   std::vector<int> boff, bsv;   // the ball term's lists (MusBall)
   mus_ball_list(nm, static_cast<const int*>(a[19]), jb, js, bj, static_cast<const int*>(a[37]), boff, bsv);
   bl.off = P.up<int>(boff.data(), boff.size()); bl.sv = P.up<int>(bsv.data(), bsv.size());
+  MusRecSrc<T> rs{static_cast<const T*>(a[12]), static_cast<const T*>(a[13]), static_cast<const T*>(a[14]), static_cast<const T*>(a[0]),
+                  static_cast<const T*>(a[1]), static_cast<const T*>(a[2]), static_cast<const T*>(a[3]), static_cast<const T*>(a[11]),
+                  static_cast<const int*>(a[15])};
 #ifdef D16_X14_MILLARD
   {
     int K = 0, NC = 0, nk = 0;
@@ -151,8 +231,17 @@ void mus_upload_tables(MusPool& P, const int* dm, void* const* a, MuscleTables<T
     t.mset = P.up<int>(a[53], nm); t.pen_h = P.up<T>(a[54], nm); t.lce_min = P.up<T>(a[55], nm); t.pfl_a = P.up<T>(a[56], nm);
     t.pfl_b = P.up<T>(a[57], nm); t.mc_i = P.up<int>(a[58], 2 * static_cast<size_t>(NC)); t.mc_f = P.up<T>(a[59], 8 * static_cast<size_t>(NC));
     t.mc_knot = P.up<T>(a[60], 3 * static_cast<size_t>(nk)); t.mc_sinmax = P.up<T>(a[61], K);
+    const std::vector<T> cells = mus_millard_cells<T>(nk, static_cast<const T*>(a[60]));
+    t.mc_cell = P.up<T>(cells.data(), cells.size());
+    rs.pen_h = static_cast<const T*>(a[54]); rs.lce_min = static_cast<const T*>(a[55]); rs.pfl_a = static_cast<const T*>(a[56]);
+    rs.pfl_b = static_cast<const T*>(a[57]); rs.sinmax = static_cast<const T*>(a[61]);
+    rs.mset = static_cast<const int*>(a[53]); rs.pfl = static_cast<const int*>(a[62]);
   }
 #endif
+  {
+    const std::vector<T> mr = mus_muscle_recs<T>(nm, rs);
+    t.mus_rec = P.up<T>(mr.data(), mr.size());
+  }
 }
 
 // one substep k of the 14x reverse: muscle_adj_taped on n worlds, the stream s. The caller zeroes u_bar before
@@ -215,6 +304,10 @@ void mus_class_upload(MusPool& P, const int* dm, void* const* a, const MuscleTab
     ct = t;
     ct.nbody = o.nslot;
     ct.site_body = P.up<int>(o.site_body.data(), o.site_body.size()); ct.jent_body = P.up<int>(o.jent_body.data(), o.jent_body.size());
+    {   // the class's site records: its sites' class slots (site_mmask is the full tables')
+      const std::vector<T> sr = mus_site_recs<T>(dm[kMusNSITE], o.site_body.data(), static_cast<const int*>(a[25]), static_cast<const T*>(a[24]));
+      ct.site_rec = P.up<T>(sr.data(), sr.size());
+    }
     ct.body_jtype = P.up<int>(o.jtype.data(), o.jtype.size()); ct.body_jaxis = P.up<T>(o.axis.data(), o.axis.size());
     ct.body_cpl_qadr = P.up<int>(o.cpl_qadr.data(), o.cpl_qadr.size()); ct.body_cpl_coef = P.up<T>(o.cpl_coef.data(), o.cpl_coef.size());
     MusSlots<T>& cs = mc.sl[c];

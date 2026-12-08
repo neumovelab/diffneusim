@@ -16,6 +16,14 @@
 #include "../tape.h"
 #include "body14.cuh"
 #include "chol_rn.cuh"
+// k_adj14's layout for a body of nv <= 64 in every nvcc pass (x14adj/tree14_adj.h D16_X14_ADJ_LAYOUT): the frames read in place, 16-bit
+// indices. Defined here, before the adjoint headers, so that this kernel alone takes it
+#if defined(X14_SYNC)
+#error "adj14.cuh before the x14adj headers: its layout macro must precede them"
+#endif
+#if defined(__CUDACC__) && !defined(D16_NV_GT64)
+#define D16_X14_ADJ_LAYOUT 1
+#endif
 #include "../x14adj/shell14_adj.h"
 
 namespace d16::adj14 {
@@ -69,9 +77,12 @@ template <class T> struct alignas(16) K14 {
 #if defined(D16_T14_DEVLAYOUT)   // stage A: 3 worlds per SM on sm_89 need <= 32,768 B per block (101,376 B per SM, 1,024 B reserved per block)
 static_assert(sizeof(K14<float>) <= 32768, "K14<float> over 3 worlds per SM's 32,768 B (the D16_T14_DEVLAYOUT residency)");
 #endif
-#if defined(D16_X14_ADJ5)   // 5 worlds per SM on sm_89: round_up_128(sizeof) <= 19,456 (102,400 B per SM, 1,024 B per block)
-static_assert((sizeof(K14<float>) + 127) / 128 * 128 <= 19456, "K14<float> over 5 worlds per SM's 19,456 B (the D16_X14_ADJ5 residency)");
-static_assert(4 * 64 + 64 < 32767 && A::NV < 32767 && A::MD::NPR < 512, "the 16-bit row and contact indices hold every value");
+#if defined(D16_X14_ADJ5) || defined(D16_X14_ADJ_LAYOUT)   // 5 worlds per SM on sm_86 and sm_89:
+// round_up_128(sizeof) <= 19,456 (102,400 B per SM, 1,024 B per block)
+static_assert((sizeof(K14<float>) + 127) / 128 * 128 <= 19456, "K14<float> over 5 worlds per SM's 19,456 B (k_adj14's residency)");
+#endif
+#if defined(D16_X14_ADJ5) || defined(D16_X14_ADJ_LAYOUT)
+static_assert(4 * 64 + 64 < 32767 && 511 < 32767 && A::NV < 32767 && A::MD::NPR < 512, "the 16-bit row and contact indices hold every value");
 #endif
 #if defined(D16_NV_GT64)
 static_assert(sizeof(A::Tree14<float>::acc) >= sizeof(float) * (kAdjLW4 + A::NV + 3), "L_H's split words and rinv fit tree14's accumulators");

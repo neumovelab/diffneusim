@@ -1,7 +1,7 @@
 """The run's execution environment, recorded and printed at start: what bitwise reproduction of a run depends on beyond its settings.
 
 A paper-exact run is bit for bit with the paper's own only on the same GPU model, the same CPU thread count (CPU reductions chunk by
-OMP_NUM_THREADS: 6 vs 8 threads changed a KIT run's trajectory in the release check), the same compile-cache state (two walking runs from
+OMP_NUM_THREADS: 6 vs 8 threads changed an imitation run's trajectory in the release check), the same compile-cache state (two walking runs from
 separate cold caches differed after one update) and the same library versions; elsewhere it agrees to rounding at first and then
 diverges, as any rerun does. The cache state is not recorded here (its kernel choices are made once, partly by timing).
 

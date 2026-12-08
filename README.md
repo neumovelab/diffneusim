@@ -12,6 +12,10 @@ G1 tracking benchmark with its MuJoCo transfer check) are in the companion repos
 
 The paper: [arXiv:2611.41579](https://arxiv.org/abs/2611.41579) (Son and Song, 2026); how to cite it is under Citation.
 
+**This is 1.2.0a1, an alpha release** of the next version, for users who want its new engine options and checks before 1.2.0. Install
+it with `pip install --pre diffneusim` (or `pip install diffneusim==1.2.0a1`); without `--pre`, pip keeps installing 1.1.1, the
+latest final release. What changed since 1.1.1: `CHANGES.md`.
+
 ## Contents
 
 | folder | what it holds |
@@ -27,7 +31,9 @@ The paper: [arXiv:2611.41579](https://arxiv.org/abs/2611.41579) (Son and Song, 2
 ## Install
 
 Requirements: Linux or WSL2, an NVIDIA GPU (the paper's runs used a 24 GB RTX 4090; diffneusim-experiments's README gives what each
-of its trainings needs), the CUDA 12.8 toolkit (the extensions compile with its `nvcc`), a C++ compiler,
+of its trainings needs), the CUDA 12.8 toolkit (the extensions compile with its `nvcc`), a C++ compiler (the CPU engine's builds
+need GCC 12 or newer, or clang; with GCC 11, Ubuntu 22.04's default, the GPU engine builds and runs, and the viewer's live
+simulation builds without the newer flag: Options),
 Python 3.10 to 3.12 as a final release, and PyTorch 2.11.0 built for CUDA 12.8. The engine's extensions compile on first use as C++17
 (their caches follow `TORCH_EXTENSIONS_DIR`, `TORCHINDUCTOR_CACHE_DIR` and `TRITON_CACHE_DIR`).
 
@@ -50,8 +56,8 @@ The engine's CUDA sources and the bodies ship inside `diffneusim`, so every inst
 
 ```bash
 pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cu128     # first: torch 2.11.0+cu128
-pip install "diffneusim[viz]"                                               # from PyPI (viz: the renderer, video writer and viewer)
-git clone https://github.com/neumovelab/diffneusim && cd diffneusim && pip install -e ".[viz]"   # or a clone, editable
+pip install --pre "diffneusim[viz]"                                         # from PyPI: this alpha (viz: the renderer, video writer and viewer)
+git clone -b next https://github.com/neumovelab/diffneusim && cd diffneusim && pip install -e ".[viz]"   # or a clone of the alpha's branch, editable
 ```
 
 ### MuJoCo: three stages, three versions

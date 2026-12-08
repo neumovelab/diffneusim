@@ -1,5 +1,72 @@
 # Changes
 
+## 1.2.0a1: settings in the model file, checks on by default, faster kernels, a white viewer (an alpha)
+
+An alpha of 1.2.0: `pip install --pre diffneusim`, or `pip install diffneusim==1.2.0a1`. Without `--pre`, pip installs 1.1.1. A model
+without an option block steps, resets and differentiates as in 1.1.1, bit for bit. What is new is opt-in, except the checks below
+that refuse a run which would otherwise go on with a wrong state or gradient.
+
+### Settings in the model file
+
+- **The model's option block.** A copy of a shipped body's `.dnmodel` with an `"option"` block, as MuJoCo reads `<option>`, carries
+  the settings that change results. `diffneusim.model.write_model(path, body, option)` writes one and `Model.load(path)` loads it:
+  - `iterations`: the contact solve's Newton iteration cap (without it, the law's own cap, `m.iterations`).
+  - `timestep` and `nsub`: each control step as `nsub` substeps of `timestep` seconds in place of the law's 5 of 2 ms, the control
+    step's 10 ms unchanged (`m.timestep`, `m.nsub`). Fewer substeps cost less and change the physics: a training option.
+  - `rom_knee`: the hips' range spring past its bound, `"legacy"` (the default, every release's law) or `"refsafe"` (linear past the
+    point where its explicit step stops being stable, so a hip far past its range stays bounded, `m.rom_knee`).
+  - `fk_compile`, `fk_pointwise` and `twist_compile`: `dn.kinematics(m)`'s compiled forms (true when left out). The paper's eager forms
+    are all three false (`diffneusim.options.FAST_DEFAULTS`).
+- Each engine setting is its own build. The loaded build reports what it runs and a mismatch is refused. Setting one of them another
+  way (`diffneusim.options.set`, `dn.Options`) to a value the model file does not carry is refused, so a run's settings are its model
+  file's. `diffneusim.compiled_options()` lists the compiler flags of every engine build in the process.
+- **The render look is a render option.** The viewer and the offline renderer draw on white by default: a white backdrop, a light
+  floor grid, soft shadows and a key light that follows the camera. `RenderOptions(look="studio")` (the viewer's and `to_mp4`'s
+  `--look studio`) gives the dark studio look. A record may carry its own backdrop as MuJoCo's skybox (`write_dnrec(...,
+  skybox=(rgb1, rgb2))`), and `RenderOptions.background` (`to_mp4 --background r,g,b`) sets one flat colour.
+- `DN_FK_COMPILE`, `DN_FK_POINTWISE`, `DN_TWIST_COMPILE` and `DN_RENDER_LOOK` are no longer engine options: `diffneusim.options.set`
+  and the environment check refuse them and name the model or render option that replaced each.
+
+### Checks on by default
+
+Each has an explicit opt-out, which the run records.
+
+- **A diverged step is refused**: a world whose state after a step is non-finite or has a speed past pi / h (a joint turning half a
+  revolution in one substep). `step(..., allow_diverged=True)` and `Tape(..., allow_diverged=True)` record such worlds instead
+  (`d.diverged`, `tape.window.diverged`). Under the tape a diverged world's gradient is dropped for its window
+  (`diverged_grad="drop"`, the default, and `"keep"` opts out), and `Tape.mark_diverged(mask)` marks a divergence the engine cannot see.
+- **A reset past a hip's range is refused**: a hip past one of its angle bounds by more than `m.rom_tolerance` (0.287 rad), where the
+  spring's explicit step diverges. `reset(..., allow_rom_excess=True)` sets the pose anyway (`d.rom_excess`). `dn.project_rom(m, q)`
+  moves a pose inside the ranges and `dn.rom_excess(m, q)` measures it.
+- **A cut gradient inside a tape window is refused**: a step whose body state input lost the graph the previous step's output had
+  (a reset under `torch.no_grad()` does this). `Tape(..., allow_cut=True)` records the cuts in `tape.cuts`.
+- **An engine option set as an environment variable is refused**: the engine reads options only through the API, so an exported
+  variable would change nothing while looking as if it did.
+
+### The tape and its gradients
+
+- `Tape(..., on_adjoint_flag="drop_world", max_dropped=N)` drops from the window's gradient a world whose step the adjoint cannot
+  replay (or whose substep went past the contact capacity) instead of stopping the run, records each drop (`tape.dropped`) and stops
+  once the drops pass N. `flag_dump=<dir>` saves the flagged worlds' records. A record past the contact capacity is skipped by the
+  adjoint instead of read. A Newton solve that stopped at its cap is counted per step (`tape.capped`).
+- **The taped step under CUDA graph capture.** What a captured step or its backward touches lives as long as the window and is
+  updated in place, so a window captured as CUDA graphs replays with the eager window's gradients bit for bit, and its diverged,
+  capped and dropped worlds are counted from every replay.
+- `X14_TAPE_BUDGET_GB` (`diffneusim.options.set`) now sets the tape's budget for a larger card, and the plan records the budget it used.
+
+### Faster, the same results
+
+The muscle kernels read their model tables as records, the contact solve's fast path fits 16 worlds per SM instead of 15, and the
+rigid adjoint 5 instead of 4. Results are bit for bit the same (M356C-SRC, 2,048 worlds x 32 taped control steps: the final state and
+every gradient, float32 and float64). On an RTX 4090 at 2,048 worlds: the muscle step 8 % and its adjoint 10 % faster, the contact
+solve's fast path 33 % on identical worlds (2 % on varied ones), the rigid adjoint 5 to 7 %.
+
+### Training at full speed
+
+`docs/training-at-full-speed.md` is the training path that reaches the paper's rate (203k world-steps/s on an RTX 4090 for the
+imitation path), in the order that worked, with the numbers to expect, how to measure them, and the speed rule the engine's own
+changes are held to (`tests/speed_rule.py`).
+
 ## 1.1.1: install notes
 
 No change to the engine's code, its numbers or its bodies; the README's install notes, from a new user's install of 1.1.0:
@@ -34,7 +101,7 @@ No change to the engine's code, its numbers or its bodies; the README's install 
   reset, and a reset given such a state computes no equilibrium for those worlds. A state is refused unless its body, build and
   muscle count match the model.
 - **The paper's remaining runs.** The runs 1.0.0 could not replay (capped and effort-gated running, the jump for height, the
-  R18 trainer settings, the Unitree G1 PPO rows, the Geyer KIT generalists) are in diffneusim-experiments 1.1.0, which pins this release.
+  R18 trainer settings, the Unitree G1 PPO rows, the Geyer imitation generalists) are in diffneusim-experiments 1.1.0, which pins this release.
 - **Commands.** `python -m diffneusim_experiments.run CONFIG.toml --out DIR` in diffneusim-experiments (was `python -m diffneusim.run`);
   `python -m diffneusim_experiments.g1.arm_a3` (was `diffneusim.g1.arm_a3`).
 

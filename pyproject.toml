@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "diffneusim"
-version = "1.1.1"
+version = "1.2.0a1"
 description = "A differentiable musculoskeletal simulator on the GPU (the engine; the paper's tasks, rewards and training are in diffneusim-experiments)"
 readme = "README.md"
 requires-python = ">=3.10"

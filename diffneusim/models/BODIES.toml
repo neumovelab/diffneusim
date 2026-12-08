@@ -32,7 +32,7 @@ case = "cases/M356R-SRC"
 [G356-SRC]
 model = "fullbody_contact_spinecoupled_fusedhand_ball_lspine_girdle_osimeq_stickspin_wrapvia_mtp60k25_trunkfix_calf2_pe_toepair_flsrc_n1.dnmodel"
 tag = "a944653edd64_mmfloor"
-floors = ["a944653edd64_mmfloor_rampsb3l_n6t12"]   # the ramped floor of the paper's Geyer KIT runs (s2-s4), the M356 bodies' build
+floors = ["a944653edd64_mmfloor_rampsb3l_n6t12"]   # the ramped floor of the paper's Geyer imitation runs (s2-s4), the M356 bodies' build
 case = "cases/G356-SRC"
 
 [M416C-SRC]

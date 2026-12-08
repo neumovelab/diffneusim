@@ -1,5 +1,9 @@
 # DiffNeuSim
 
+<p align="center">
+  <a href="https://diffneusim.neumove.org"><img src="https://raw.githubusercontent.com/neumovelab/diffneusim/main/.github/assets/cover.webp" alt="DiffNeuSim: a differentiable neuromechanical simulator for full-body musculoskeletal motion" width="100%"></a>
+</p>
+
 A differentiable musculoskeletal simulator on the GPU (`diffneusim`, the engine): the shipped bodies and their muscle cases, the
 control step and its gradients, the fibre equilibrium, kinematics and contact queries, the CPU builds, the records and the viewer. The
 paper's training pipelines (reference-free walking and sprinting, warm-chained speed sweeps, motion imitation, and a Unitree

@@ -20,7 +20,8 @@ The paper: [arXiv:2611.41579](https://arxiv.org/abs/2611.41579) (Son and Song, 2
 | `diffneusim/core/` | the C++ / CUDA engine: muscle laws (Millard, Geyer), the soft-contact law, the generated per-body kernels, the CPU build |
 | `diffneusim/bindings/` | the PyTorch extension units |
 | `diffneusim/models/` | the shipped bodies and their muscle cases (see Bodies) and the Unitree G1 model |
-| `tests/` | the checks that run without a GPU (the cases against their bodies) |
+| `tests/` | the cases against their bodies and the engine's own checks (the GPU tests skip without CUDA) |
+| `docs/` | `training-at-full-speed.md`: the fast training path, what each piece is worth and how to measure it |
 | `LICENSES/` | the full text of every third-party licence named in `NOTICE` |
 
 ## Install
@@ -118,6 +119,9 @@ q1[:, 2].sum().backward()                            # u.grad: d(pelvis height) 
 ```
 
 One muscle body per process: the body's build is compiled into the engine extension when it is first loaded.
+
+A training loop around these calls reaches the paper's rate (about 200k world-steps/s on an RTX 4090) only with its window captured as
+CUDA graphs, its task code in few kernels and its learner sized as the paper's: docs/training-at-full-speed.md.
 
 ## Records and the viewer
 

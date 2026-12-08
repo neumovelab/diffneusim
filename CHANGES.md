@@ -9,7 +9,7 @@ that refuse a run which would otherwise go on with a wrong state or gradient.
 ### Settings in the model file
 
 - **The model's option block.** A copy of a shipped body's `.dnmodel` with an `"option"` block, as MuJoCo reads `<option>`, carries
-  every setting that changes results; none is set only through an API call or the environment.
+  every setting that changes results: each is an option of the model file, none only an API call or an environment variable.
   `diffneusim.model.write_model(path, body, option)` writes one and `Model.load(path)` loads it:
   - `iterations`: the contact solve's Newton iteration cap (without it, the law's own cap, `m.iterations`).
   - `fibre_newton_iters`: the fibre solve's fixed Newton count in the step and the reset (6, `m.opt`). It was `ENGINE14_KFIB` and
@@ -26,10 +26,12 @@ that refuse a run which would otherwise go on with a wrong state or gradient.
   - `fk_compile`, `fk_pointwise` and `twist_compile`: `dn.kinematics(m)`'s compiled forms (true when left out). The paper's eager forms
     are all three false (`diffneusim.options.FAST_DEFAULTS`).
 - Each engine setting is its own build, or a count the engine is given. The loaded engine reports what it runs (its build's flags,
-  and `Data` reads back the fibre count, the reset schedule and its precision) and a mismatch is refused. Setting one of them another
-  way (`diffneusim.options.set`) to a value the model file does not carry is refused, so a run's settings are its model file's; the
-  former `dn.Options` fields and `Model.load(floor=...)` are refused with the model option that took their place, and `m.opt` is
-  read-only. `diffneusim.compiled_options()` lists the compiler flags of every engine build in the process.
+  and `Data` reads back the fibre count, the reset schedule and its precision) and a mismatch is refused. A run that loads its model
+  with `Model.load` runs its model file's settings: `Model.load` refuses one of them set another way (`diffneusim.options.set`) to a
+  value the model file does not carry, the former `dn.Options` fields and `Model.load(floor=...)` are refused with the model option
+  that took their place, and `m.opt` is read-only. Code that makes the engine from `diffneusim.engine.engine14` without `Model.load`
+  has no model file: it runs the engine options as set through `diffneusim.options.set` (`ENGINE14_KFIB`, `X14_ITERATIONS`,
+  `X14_MILLARD_EQUIL_SCHEDULE`, ...). `diffneusim.compiled_options()` lists the compiler flags of every engine build in the process.
 - **The state's precision** stays a `Data` choice (`dtype`: float32, the fast default, or float64, the reference), as MuJoCo's
   precision is its build's: `d.dtype` reports it, and `dn.settings(m, d)` returns the run's settings for its log (the model file, its
   body and build, every option-block key with the value the run uses, the precision).
@@ -44,8 +46,8 @@ that refuse a run which would otherwise go on with a wrong state or gradient.
 - `DN_FK_COMPILE`, `DN_FK_POINTWISE`, `DN_TWIST_COMPILE`, `DN_RENDER_LOOK`, `D16_G1_LAW` and `DN_VIEW_FIBER_INIT_ITERS` are no longer
   engine options: `diffneusim.options.set` and the environment check refuse them and name what replaced each (the G1's law file is
   given where the law is made, `g1_law.CpuLaw` / `GpuLaw(..., law_path=...)`, one per process on the GPU; the viewer's live
-  simulation resets with the model's `reset_rounds`). In the environment, an engine option the model file sets is refused with its
-  model option.
+  simulation resets with the model's `reset_rounds`). In the environment check (`Model.load`, `dn.kinematics`), an engine option the
+  model file sets is refused with its model option.
 
 ### Checks on by default
 
@@ -60,8 +62,9 @@ Each has an explicit opt-out, which the run records.
   moves a pose inside the ranges and `dn.rom_excess(m, q)` measures it.
 - **A cut gradient inside a tape window is refused**: a step whose body state input lost the graph the previous step's output had
   (a reset under `torch.no_grad()` does this). `Tape(..., allow_cut=True)` records the cuts in `tape.cuts`.
-- **An engine option set as an environment variable is refused**: the engine reads options only through the API, so an exported
-  variable would change nothing while looking as if it did.
+- **An engine option set as an environment variable is refused** by `Model.load` and `dn.kinematics`: the engine never reads its
+  options from the environment, so an exported variable would change nothing while looking as if it did. Code that uses
+  `diffneusim.engine.engine14` without them is not checked.
 
 ### The tape and its gradients
 

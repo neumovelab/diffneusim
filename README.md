@@ -214,10 +214,12 @@ release, `diffneusim==1.1.1`); a change to any of them is a change of the engine
 
 ### Options
 
-Every setting that changes results comes from the model file's option block, as MuJoCo reads `<option>`: a copy of a shipped body's
+Every setting that changes results is an option of the model file's option block, as MuJoCo reads `<option>`: a copy of a shipped body's
 `.dnmodel` with an `"option"` block (`diffneusim.model.write_model(path, body, option)` writes one; `Model.load(path)` loads it, and
-`m.opt` holds the runtime ones, read-only). Set another way (`diffneusim.options.set`, `dn.Options`, a load argument) to a value the
-model file does not carry, such a setting is refused, naming its option. Nothing is read from the environment. The one choice outside
+`m.opt` holds the runtime ones, read-only). For a run that loads its model with `Model.load`, such a setting set another way
+(`diffneusim.options.set`, `dn.Options`, a load argument) to a value the model file does not carry is refused, naming its option;
+code that makes the engine from `diffneusim.engine.engine14` without `Model.load` runs the engine options as set through
+`diffneusim.options.set`. Nothing is read from the environment. The one choice outside
 the model file is the state's precision, chosen on `Data` (`dtype`: float32, the fast default, or float64, the reference, as MuJoCo's
 precision is its build's, not its model's); `d.dtype` reports it, and `dn.settings(m, d)` records it with every option-block setting's
 value (the block's or its default) for a run's log. The option block's keys:

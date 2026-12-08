@@ -431,7 +431,7 @@ def motion_half_extent(pose, floor=2.5, margin=1.5):
 def write_dnrec(path, pose, qvel, mtu_poly, activation, contact, bodies, dt, scene="fullbody_contact",
                 qpos=None, lce_source=None, ground_half_extent=None,
                 caption=None, camera=None, root_index=None,
-                model=None, provenance=None, z=None, tau=None, act=None, reward=None, com=None, ground_rgba=None):
+                model=None, provenance=None, z=None, tau=None, act=None, reward=None, com=None, ground_rgba=None, skybox=None):
     """Write a .dnrec physical trace. `lce_source` records the PROVENANCE of the l_ce slot in the
     activation channel [A, radius_vol, l_mtu, l_ce]: "sim" = real simulated fiber
     length (physical MTU state); "render_default_l_opt" = a render-only default derived from the
@@ -531,6 +531,10 @@ def write_dnrec(path, pose, qvel, mtu_poly, activation, contact, bodies, dt, sce
                    "rgba": [0.42, 0.43, 0.48, 1.0] if ground_rgba is None else [float(x) for x in ground_rgba]},
         "frame": {"stride_floats": int(stride), "channels": channels},
     }
+    if skybox is not None:                                   # (rgb1, rgb2), the backdrop's top and horizon colours (render.py)
+        rgb1, rgb2 = ([float(x) for x in c] for c in skybox)
+        assert len(rgb1) == 3 and len(rgb2) == 3, skybox
+        header["skybox"] = {"rgb1": rgb1, "rgb2": rgb2}
     if lce_source is not None:
         header["lce_source"] = lce_source
     if caption is not None:

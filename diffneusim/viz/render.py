@@ -44,18 +44,24 @@ MTU_LEGACY_RADVOL_MAX = 2.0e-3
 # Physical belly-radius clamp [m]. The lower bound keeps thin muscles visible; the upper bound saturates
 # the isovolumetric bulge sqrt(V/(pi*l_ce)) as l_ce -> 0 (a real belly cannot fatten without bound).
 MTU_BELLY_R_MIN, MTU_BELLY_R_MAX = 0.002, 0.11
-# Studio backdrop gradient (top = deep cool, bottom = lighter horizon). The ground dissolves into BOT.
+# The backdrop is the record's skybox, MuJoCo's <texture type="skybox" builtin="gradient" rgb1=".." rgb2=".."/>: a vertical gradient from
+# rgb1 (top) to rgb2 (the horizon, which the ground dissolves into). RenderOptions.background replaces it with one flat colour. A record
+# without a "skybox" header gets the look's own: white (the default look) or, with the look "studio", the dark studio gradient.
 STUDIO_BG_TOP = (0.045, 0.050, 0.065)
 STUDIO_BG_BOT = (0.140, 0.150, 0.180)
-# DN_RENDER_LOOK=paper (opt-in, for figures on a white page): no studio gradient, the clear colour shows (RenderOptions.background), and
-# the ground fades into PAPER_GROUND_FADE, which the tonemap takes to about the same near-white. Unset = the studio look, unchanged.
-PAPER_LOOK = _OPT.get("DN_RENDER_LOOK") == "paper"
-PAPER_GROUND_FADE = (3.0, 3.0, 3.0)
+# The look, a render option (RenderOptions.look, Scene(look=...)): "paper" (the default: a white page, a light floor grid, soft
+# shadows) or "studio" (the dark backdrop and its lighting).
+RENDER_LOOKS = ("paper", "studio")
+PAPER_BACKGROUND = (0.985, 0.985, 0.985)   # near white: the ground, faded, lands on the same value, so no horizon line shows
+PAPER_FLOOR = (3.0, 3.0, 3.0)       # above 1, so the tonemap takes the lit floor to near white and its grid and shadows to light grey
+RECORD_FLOOR = (0.42, 0.43, 0.48)   # the floor colour a record gets when its writer names none (dnrec_io); another colour is kept
+FADE_MAX = 3.0                      # the ground's fade colour before the tonemap is capped here: white maps to about 0.98
 PAPER_AMBIENT = 0.32
 PAPER_BODY_FILL = 0.20
 PAPER_MUSCLE_FILL = 0.15
 PAPER_KEY = (-0.50, 0.70, 0.60)     # the key light in (camera right, world up, toward the camera)
-PAPER_BONE = (0.78, 0.68, 0.52)     # a tan, darker and warmer than the pale muscles, so bones separate from them (the model's own colour is (0.90, 0.87, 0.80))
+MODEL_BONE = (0.90, 0.87, 0.80)     # the bone meshes' own colour in a record
+PAPER_BONE = (0.78, 0.68, 0.52)     # a tan, darker and warmer than the pale muscles, so bones separate from them; a mesh with any other colour keeps it
 PAPER_CREASE = 0.55                 # depth darkening between overlapping parts, renderer._paper_crease
 # Contact-arrow legibility floor: skip the arrow when the witness normal-z force is below this. A
 # swing/airborne foot carries a ~0.5 N penalty residual (+ shear); stance is 100s-1000s N, so this
@@ -192,8 +198,8 @@ DEPTH_FS = """
 void main() { }
 """
 
-# Studio backdrop: a full-screen vertical gradient with a soft glow behind the subject and a corner
-# vignette, so the scene sits in a lit studio rather than on a flat fill colour. Drawn first, depth
+# Backdrop: a full-screen vertical gradient (the skybox); the studio's own backdrop adds a soft glow behind the subject and a corner
+# vignette. Drawn first, depth
 # test off (behind everything). One implementation shared by the mp4 and the interactive window.
 BG_VS = """
 #version 330
@@ -206,13 +212,14 @@ BG_FS = """
 #version 330
 uniform vec3 u_top;
 uniform vec3 u_bot;
+uniform float u_studio;               // 1 = add the studio glow and vignette
 out vec4 f_color;
 in vec2 v_uv;
 void main() {
     vec3 c = mix(u_bot, u_top, smoothstep(-0.15, 1.05, v_uv.y));   // vertical gradient
     float glow = 1.0 - smoothstep(0.0, 0.78, distance(v_uv, vec2(0.5, 0.60)));
-    c += vec3(0.05, 0.055, 0.07) * glow;                            // soft light pool behind the subject
-    c *= 1.0 - 0.34 * smoothstep(0.45, 1.15, distance(v_uv, vec2(0.5, 0.5)));  // corner vignette
+    c += u_studio * vec3(0.05, 0.055, 0.07) * glow;                          // soft light pool behind the subject
+    c *= 1.0 - u_studio * 0.34 * smoothstep(0.45, 1.15, distance(v_uv, vec2(0.5, 0.5)));  // corner vignette
     f_color = vec4(c, 1.0);
 }
 """
@@ -305,27 +312,27 @@ void main() {
 }
 """
 
-if PAPER_LOOK:
-    # A white page shows every view a reader may get, so one key light follows the camera (Scene.render), above it and to its left, and casts the shadows:
-    # form reads from shading in every view. A low ambient and a small headlight fill keep the dark side from black. On muscles every term scales the base
-    # colour by one neutral factor and the view-dependent red back-scatter and pink rim are off, so hue depends on activation alone and shadow only darkens it.
-    # Bodies only (u_spec > 0): the ground keeps its own shading.
-    def _swap(src, old, new):
-        assert src.count(old) == 1, old
-        return src.replace(old, new)
+# The paper look's shaders (PAPER_LIT_FS, PAPER_MUSCLE_FS); the studio look keeps LIT_FS and MUSCLE_FS.
+# A white page shows every view a reader may get, so one key light follows the camera (Scene.render), above it and to its left, and casts the shadows:
+# form reads from shading in every view. A low ambient and a small headlight fill keep the dark side from black. On muscles every term scales the base
+# colour by one neutral factor and the view-dependent red back-scatter and pink rim are off, so hue depends on activation alone and shadow only darkens it.
+# Bodies only (u_spec > 0): the ground keeps its own shading.
+def _swap(src, old, new):
+    assert src.count(old) == 1, old
+    return src.replace(old, new)
 
-    LIT_FS = _swap(LIT_FS, "    vec3 col = u_color * (ambTint * u_ambient + (1.0 - u_ambient) * diff * vis)\n",
-                   "    float body = step(0.01, u_spec);\n"
-                   "    vec3 amb = mix(vec3(0.82), mix(ambTint, vec3(1.0), 0.75), body);\n"
-                   "    float fill = body * PAPER_BODY_FILL * (0.25 + 0.75 * max(dot(N, V), 0.0));\n"
-                   "    vec3 col = u_color * (amb * u_ambient + (1.0 - u_ambient) * diff * vis + fill)\n".replace("PAPER_BODY_FILL", f"{PAPER_BODY_FILL:.3f}"))
-    LIT_FS = _swap(LIT_FS, "col = mix(col, vec3(0.34, 0.34, 0.40), 0.5 * grid);", "col = mix(col, vec3(0.36), 0.5 * grid);")
-    LIT_FS = _swap(LIT_FS, "             + u_color * fres * 0.22 * step(0.01, u_spec);   // rim on bodies (u_spec>0), not the ground\n",
-                   "             ;\n    col *= 1.0 - body * 0.45 * pow(1.0 - max(dot(N, V), 0.0), 1.8);   // edges darken, so each bone stands out from what lies behind it\n")
-    MUSCLE_FS = _swap(MUSCLE_FS, "    vec3 amb = mix(vec3(0.44, 0.24, 0.22), vec3(0.60, 0.50, 0.50), 0.5 + 0.5 * N.z);\n",
-                      "    vec3 amb = vec3(mix(0.40, 0.48, 0.5 + 0.5 * N.z));\n")
-    MUSCLE_FS = _swap(MUSCLE_FS, "    vec3 col = base * (amb + 0.90 * wrap) + sss + vec3(sheen) + rim;\n",
-                      "    vec3 col = base * (amb + 0.80 * clamp((dot(N, L) + 0.2) / 1.2, 0.0, 1.0) + PAPER_MUSCLE_FILL * max(dot(N, V), 0.0) + 0.30 * fres) + vec3(sheen);\n".replace("PAPER_MUSCLE_FILL", f"{PAPER_MUSCLE_FILL:.3f}"))
+PAPER_LIT_FS = _swap(LIT_FS, "    vec3 col = u_color * (ambTint * u_ambient + (1.0 - u_ambient) * diff * vis)\n",
+               "    float body = step(0.01, u_spec);\n"
+               "    vec3 amb = mix(vec3(0.82), mix(ambTint, vec3(1.0), 0.75), body);\n"
+               "    float fill = body * PAPER_BODY_FILL * (0.25 + 0.75 * max(dot(N, V), 0.0));\n"
+               "    vec3 col = u_color * (amb * u_ambient + (1.0 - u_ambient) * diff * vis + fill)\n".replace("PAPER_BODY_FILL", f"{PAPER_BODY_FILL:.3f}"))
+PAPER_LIT_FS = _swap(PAPER_LIT_FS, "col = mix(col, vec3(0.34, 0.34, 0.40), 0.5 * grid);", "col = mix(col, vec3(0.36), 0.5 * grid);")
+PAPER_LIT_FS = _swap(PAPER_LIT_FS, "             + u_color * fres * 0.22 * step(0.01, u_spec);   // rim on bodies (u_spec>0), not the ground\n",
+               "             ;\n    col *= 1.0 - body * 0.45 * pow(1.0 - max(dot(N, V), 0.0), 1.8);   // edges darken, so each bone stands out from what lies behind it\n")
+PAPER_MUSCLE_FS = _swap(MUSCLE_FS, "    vec3 amb = mix(vec3(0.44, 0.24, 0.22), vec3(0.60, 0.50, 0.50), 0.5 + 0.5 * N.z);\n",
+                  "    vec3 amb = vec3(mix(0.40, 0.48, 0.5 + 0.5 * N.z));\n")
+PAPER_MUSCLE_FS = _swap(PAPER_MUSCLE_FS, "    vec3 col = base * (amb + 0.90 * wrap) + sss + vec3(sheen) + rim;\n",
+                  "    vec3 col = base * (amb + 0.80 * clamp((dot(N, L) + 0.2) / 1.2, 0.0, 1.0) + PAPER_MUSCLE_FILL * max(dot(N, V), 0.0) + 0.30 * fres) + vec3(sheen);\n".replace("PAPER_MUSCLE_FILL", f"{PAPER_MUSCLE_FILL:.3f}"))
 
 
 class _Mesh:
@@ -375,16 +382,19 @@ class Scene:
     """Owns GPU resources for one `.dnrec` clip; render(frame, view, proj) draws it."""
 
     def __init__(self, ctx, clip: DnRec, light_dir=(0.4, 0.5, 0.85),
-                 shadow_size=2048):
+                 shadow_size=2048, look="paper"):
+        assert look in RENDER_LOOKS, f"look {look!r}: one of {RENDER_LOOKS}"
+        self.look = look
+        self.paper = look == "paper"   # the paper look (the default): white page, key light at the camera, tan bones
         self.ctx = ctx
         self.clip = clip
         self.light_dir = np.array(light_dir, dtype=np.float32)
         self.light_dir /= np.linalg.norm(self.light_dir)
-        self.ambient = PAPER_AMBIENT if PAPER_LOOK else 0.35
+        self.ambient = PAPER_AMBIENT if self.paper else 0.35
 
-        self.lit_prog = ctx.program(vertex_shader=LIT_VS, fragment_shader=LIT_FS)
+        self.lit_prog = ctx.program(vertex_shader=LIT_VS, fragment_shader=PAPER_LIT_FS if self.paper else LIT_FS)
         self.depth_prog = ctx.program(vertex_shader=DEPTH_VS, fragment_shader=DEPTH_FS)
-        self.muscle_prog = ctx.program(vertex_shader=MUSCLE_VS, fragment_shader=MUSCLE_FS)
+        self.muscle_prog = ctx.program(vertex_shader=MUSCLE_VS, fragment_shader=PAPER_MUSCLE_FS if self.paper else MUSCLE_FS)
         # studio backdrop (fullscreen gradient quad, drawn first each frame)
         self.bg_prog = ctx.program(vertex_shader=BG_VS, fragment_shader=BG_FS)
         _bgq = np.array([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1], dtype="f4")
@@ -472,8 +482,15 @@ class Scene:
                     local_quat=np.array(g.get("quat", [1, 0, 0, 0]), dtype=np.float32),
                     rgba=np.array(g.get("rgba", [0.8, 0.8, 0.85, 1]), dtype=np.float32),
                 ))
-                if PAPER_LOOK and g["type"] == "mesh":
+                if self.paper and g["type"] == "mesh" and np.allclose(self.geoms[-1]["rgba"][:3], MODEL_BONE, atol=1e-3):
                     self.geoms[-1]["rgba"][:3] = PAPER_BONE
+
+        sky = clip.header.get("skybox")
+        if sky is not None:
+            self.set_skybox(sky["rgb1"], sky["rgb2"])
+        else:
+            self.skybox = (PAPER_BACKGROUND, PAPER_BACKGROUND) if self.paper else (STUDIO_BG_TOP, STUDIO_BG_BOT)
+            self.studio_backdrop = not self.paper
 
         # ground (a LIT geom so it receives shadows through the same shader path)
         self.ground = None
@@ -484,6 +501,8 @@ class Scene:
             self.ground_z = float(g["z"])
             self.ground_rgba = np.array(g.get("rgba", [0.5, 0.5, 0.55, 1]), dtype=np.float32)
             self.ground_half = float(g["half_extent"])
+            if self.paper and np.allclose(self.ground_rgba[:3], RECORD_FLOOR, atol=1e-3):
+                self.ground_rgba[:3] = PAPER_FLOOR
             self.ground = _Mesh(ctx, self.lit_prog, *M.ground_quad(self.ground_half), lit=True)
 
         # overlay meshes (built once)
@@ -805,15 +824,28 @@ class Scene:
         ctx.disable(ctx.CULL_FACE)
         prev_fbo.use()
 
+    def set_skybox(self, rgb1, rgb2):
+        """The backdrop as a vertical gradient from rgb1 (top) to rgb2 (the horizon); equal colours give a flat one."""
+        sky = tuple(tuple(float(x) for x in c) for c in (rgb1, rgb2))
+        assert all(len(c) == 3 and all(0.0 <= x <= 1.0 for x in c) for c in sky), sky
+        self.skybox = sky
+        self.studio_backdrop = False
+
+    def _ground_fade(self):
+        """The colour the ground dissolves into, before the tonemap (LIT_FS applies 1 - exp(-1.35 c)), so it lands on the horizon's."""
+        if self.studio_backdrop:
+            return STUDIO_BG_BOT                              # the studio look's own value
+        top = 1.0 - np.exp(-1.35 * FADE_MAX)
+        return tuple(float(-np.log(1.0 - min(x, top)) / 1.35) for x in self.skybox[1])
+
     def _draw_background(self):
-        """Studio backdrop: a fullscreen gradient quad behind everything (depth test + write off)."""
-        if PAPER_LOOK:
-            return
+        """A fullscreen gradient quad behind everything (depth test + write off)."""
         ctx = self.ctx
         ctx.disable(ctx.DEPTH_TEST)
         ctx.depth_mask = False
-        self.bg_prog["u_top"].value = STUDIO_BG_TOP
-        self.bg_prog["u_bot"].value = STUDIO_BG_BOT
+        self.bg_prog["u_top"].value = self.skybox[0]
+        self.bg_prog["u_bot"].value = self.skybox[1]
+        self.bg_prog["u_studio"].value = 1.0 if self.studio_backdrop else 0.0
         self._bg_vao.render()
         ctx.depth_mask = True
         ctx.enable(ctx.DEPTH_TEST)
@@ -821,7 +853,7 @@ class Scene:
     def render(self, frame: int, view: np.ndarray, proj: np.ndarray, eye: np.ndarray):
         ctx = self.ctx
         vp = proj @ view
-        if PAPER_LOOK:   # the key light follows the camera, so it holds in every view; it casts the shadows
+        if self.paper:   # the key light follows the camera, so it holds in every view; it casts the shadows
             key = PAPER_KEY[0] * view[0, :3] + PAPER_KEY[1] * np.array([0.0, 0.0, 1.0]) + PAPER_KEY[2] * view[2, :3]
             self.light_dir = (key / np.linalg.norm(key)).astype(np.float32)
             self.light_vp = self._build_light_vp()
@@ -830,7 +862,7 @@ class Scene:
         if self.show_shadow:
             self._shadow_pass(frame)
 
-        # studio backdrop first (covers the flat clear colour), then the lit scene on top
+        # the backdrop first (covers the clear colour), then the lit scene on top
         self._draw_background()
 
         # PASS 2: lit scene. Bind the shadow map + shared light uniforms once.
@@ -845,7 +877,7 @@ class Scene:
         self.lit_prog["u_shadow_texel"].value = 1.0 / float(self.shadow_size)
         self.lit_prog["u_mvp"].value = _mat_gl(vp)
         self.lit_prog["u_alpha"].value = 1.0
-        self.lit_prog["u_bg"].value = PAPER_GROUND_FADE if PAPER_LOOK else STUDIO_BG_BOT   # ground fades into the backdrop horizon
+        self.lit_prog["u_bg"].value = self._ground_fade()         # ground fades into the backdrop horizon
 
         # ground (a lit receiver: flat-shaded with grid, sampling the shadow map)
         if self.ground is not None:

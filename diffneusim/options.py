@@ -43,21 +43,31 @@ Every engine option, with the module that reads it:
   D16_ENGINE_SRC_ROOT         another source tree for the G1 extension (engine/soft_engine.py; a test option)
   DN_VIEW_CPU_F64, DN_VIEW_FIBER_INIT_ITERS   the viewer's live simulation (engine/live14.py)
   DN_CPU_NO_VARINIT           "1": the viewer's CPU engine built without -ftrivial-auto-var-init (a GCC < 12 compiler; engine/cpu_lib.py)
-  DN_RENDER_LOOK, DN_RENDER_SELFCOL, DN_GEOM_DEBUG, DN_DNREC_MTU, DN_DNREC_VEC   the renderer and records (viz/)
+  DN_RENDER_SELFCOL, DN_GEOM_DEBUG, DN_DNREC_MTU, DN_DNREC_VEC   the renderer and records (viz/)
   FULLBODY_DNMODEL            the body file of the renderer's fullbody records (viz/rl_env_render.py, at import); no default
 
+Settings that change results are not options here: they stay with the model, in its file's "option" block (diffneusim.model.
+model_option, as MuJoCo reads <option>), or with the render, in diffneusim.viz.renderer.RenderOptions. MOVED names the options that
+became such settings; set() and check_environment() refuse them with where each went.
 """
 
-ENGINE_OPTIONS = ("D16_BODY", "ENGINE14_KFIB", "X14_VARIANT", "X14_MILLARD_EQUIL_SCHEDULE", "X14_MILLARD_RESET_F32", "D16_G1_LAW",
-                  "D16_ENGINE_SRC_ROOT", "DN_FK_COMPILE", "DN_FK_POINTWISE", "DN_TWIST_COMPILE", "DN_VIEW_CPU_F64",
-                  "DN_VIEW_FIBER_INIT_ITERS", "DN_CPU_NO_VARINIT", "DN_RENDER_LOOK", "DN_RENDER_SELFCOL", "DN_GEOM_DEBUG", "DN_DNREC_MTU", "DN_DNREC_VEC",
+ENGINE_OPTIONS = ("D16_BODY", "ENGINE14_KFIB", "X14_VARIANT", "X14_ROM_KNEE", "X14_ITERATIONS", "X14_TIMESTEP", "X14_NSUB",
+                  "X14_TAPE_BUDGET_GB", "X14_MILLARD_EQUIL_SCHEDULE", "X14_MILLARD_RESET_F32", "D16_G1_LAW",
+                  "D16_ENGINE_SRC_ROOT", "DN_VIEW_CPU_F64",
+                  "DN_VIEW_FIBER_INIT_ITERS", "DN_CPU_NO_VARINIT", "DN_RENDER_SELFCOL", "DN_GEOM_DEBUG", "DN_DNREC_MTU", "DN_DNREC_VEC",
                   "FULLBODY_DNMODEL")
-# the options whose faster implementation is the default; a paper-exact run sets each of them explicitly to the paper's value
-FAST_DEFAULTS = {"DN_FK_COMPILE": ("1", "0"), "DN_FK_POINTWISE": ("1", "0"), "DN_TWIST_COMPILE": ("1", "0")}   # name: (default, paper)
+# the model options whose faster implementation is the default (a .dnmodel's "option" block, diffneusim.model.model_option); a
+# paper-exact run loads a copy of its model whose option block sets each of them to the paper's value
+FAST_DEFAULTS = {"fk_compile": (True, False), "fk_pointwise": (True, False), "twist_compile": (True, False)}   # key: (default, paper)
+# former options that are now model or render settings: name -> where the setting is now
+MOVED = {"DN_FK_COMPILE": 'the model option "fk_compile" (the "option" block of a copy of the .dnmodel; diffneusim.model.write_model)',
+         "DN_FK_POINTWISE": 'the model option "fk_pointwise" (the "option" block of a copy of the .dnmodel; diffneusim.model.write_model)',
+         "DN_TWIST_COMPILE": 'the model option "twist_compile" (the "option" block of a copy of the .dnmodel; diffneusim.model.write_model)',
+         "DN_RENDER_LOOK": "the render option RenderOptions.look (diffneusim.viz.renderer; the viewer's and to_mp4's --look)"}
 # options read once, at the import of the module that reads them
 _AT_IMPORT = {"D16_BODY": "diffneusim.engine.d16_body", "ENGINE14_KFIB": "diffneusim.engine.engine14",
-              "DN_FK_POINTWISE": "diffneusim.model.monitor", "D16_G1_LAW": "diffneusim.engine.soft_capi",
-              "FULLBODY_DNMODEL": "diffneusim.viz.rl_env_render", "DN_RENDER_LOOK": "diffneusim.viz.render"}
+              "X14_ROM_KNEE": "diffneusim.engine.engine14", "X14_ITERATIONS": "diffneusim.engine.engine14",
+              "D16_G1_LAW": "diffneusim.engine.soft_capi", "FULLBODY_DNMODEL": "diffneusim.viz.rl_env_render"}
 
 
 class _Store:

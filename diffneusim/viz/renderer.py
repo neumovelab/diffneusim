@@ -40,6 +40,10 @@ from diffneusim.viz.dnrec_io import SELFCOL_RENDER_GROUP, selfcol_shown
 
 
 # ------------------------------------------------------------------ options
+class _RecordBackground(tuple):
+    """RenderOptions.background left unset: the record's skybox, else the look's own backdrop (still a colour a caller can clear with)."""
+
+
 @dataclass
 class RenderOptions:
     """All render knobs, with defaults that guarantee a consistent, correct result."""
@@ -61,7 +65,8 @@ class RenderOptions:
                                          # large dist = a TELEPHOTO framing, which a geometry figure
                                          # needs: at 45 deg a rod pointing at the lens fans across the
                                          # frame and an angle cannot be read off the image.
-    background: tuple = (0.10, 0.11, 0.13, 1.0)
+    background: tuple = _RecordBackground((1.0, 1.0, 1.0, 1.0))   # (r, g, b[, a]) for one flat backdrop; unset: render.py's skybox
+    look: str = "paper"                  # "paper" (white page, light floor, soft shadows) | "studio" (the dark backdrop): render.RENDER_LOOKS
 
 
 # ---------------------------------------------------------------- policies
@@ -116,7 +121,7 @@ def make_scene(ctx, clip: DnRec, opt: Optional[RenderOptions] = None) -> Scene:
     """Build a `render.Scene` with the single consistent default policy applied. Every entry point
     (mp4/stills/interactive) uses this so muscle/geom-group/overlay defaults are identical."""
     opt = opt or RenderOptions()
-    scene = Scene(ctx, clip)
+    scene = Scene(ctx, clip, look=opt.look)
     scene.set_muscle_mode(resolve_muscle_mode(clip, opt.muscle))
     if opt.geom_groups is not None:
         scene.set_enabled_geom_groups([int(g) for g in opt.geom_groups])
@@ -124,6 +129,8 @@ def make_scene(ctx, clip: DnRec, opt: Optional[RenderOptions] = None) -> Scene:
         # a clip written before the self-collider went hidden-by-default lists its group in the header default
         scene.set_enabled_geom_groups(sorted(set(scene.enabled_geom_groups) - {SELFCOL_RENDER_GROUP}))
     scene.show_shadow = bool(opt.shadow)
+    if not isinstance(opt.background, _RecordBackground):
+        scene.set_skybox(opt.background[:3], opt.background[:3])
     if opt.contact != "auto":
         scene.show_contact = bool(opt.contact) and clip.has_channel("contact")
     if opt.trail != "auto":
@@ -152,7 +159,7 @@ def _render_frame(ctx, fbo_ms, fbo, scene, cam, proj, w, h, fi, bg):
     ctx.copy_framebuffer(fbo, fbo_ms)                    # resolve MSAA -> single-sample
     data = fbo.read(components=3, alignment=1)
     img = np.flipud(np.frombuffer(data, dtype=np.uint8).reshape(h, w, 3))   # GL bottom-left -> top-left
-    if render.PAPER_LOOK:
+    if scene.paper:
         img = _paper_crease(img, _paper_depth(ctx, scene, cam, proj, w, h, fi, bg), float(np.linalg.norm(cam.eye() - cam.target)), h)
     return img
 

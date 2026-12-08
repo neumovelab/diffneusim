@@ -589,7 +589,7 @@ def make_live_sim(dnmodel_path, jm, q0_np):
 
 # ----------------------------------------------------------------------------- headless shot
 def render_shot(clip_path, out_png, frame=0, width=1280, height=720,
-                muscles="auto", geom_groups=None, camera="auto", dist_scale=1.0, hud=True):
+                muscles="auto", geom_groups=None, camera="auto", dist_scale=1.0, hud=True, look="paper"):
     """Render ONE frame of a clip to a PNG via the shared offscreen renderer (no window needed).
     Uses the identical camera/muscle/ground policy as to_mp4, so the still matches the mp4 look.
 
@@ -599,7 +599,7 @@ def render_shot(clip_path, out_png, frame=0, width=1280, height=720,
     the capsules, and a default camera puts a leg model in the middle distance)."""
     from diffneusim.viz import renderer
     opt = renderer.RenderOptions(width=width, height=height, muscle=muscles, geom_groups=geom_groups,
-                                 camera=camera, dist_scale=dist_scale, hud=hud)
+                                 camera=camera, dist_scale=dist_scale, hud=hud, look=look)
     prefix = str(pathlib.Path(out_png).with_suffix(""))
     written = renderer.snapshots(clip_path, prefix, frames=[int(frame)], opt=opt)
     pathlib.Path(written[0]).replace(out_png)                  # the name asked for, not the renderer's <prefix>_f<frame>.png
@@ -629,7 +629,7 @@ def _install_accepts_first_mouse():
 
 # ----------------------------------------------------------------------------- interactive window
 def _run_window(init_path, pose_override, width, height, start_frame, selftest_out=None, start_sim=False,
-                start_bake_frames=None, start_hang=None, start_picker=False):
+                start_bake_frames=None, start_hang=None, start_picker=False, look="paper"):
     import importlib.util
     assert importlib.util.find_spec("moderngl_window"), 'the interactive viewer needs the viz extra: pip install "diffneusim[viz]"'
     import moderngl
@@ -752,7 +752,7 @@ def _run_window(init_path, pose_override, width, height, start_frame, selftest_o
             self.clip_path = clip_path
             self.orig_path = pathlib.Path(orig_path)
             self.meta = meta
-            self._opt = renderer.RenderOptions()
+            self._opt = renderer.RenderOptions(look=look)
             self._install_clip(clip, reset_cam=True)
             # reset any live-sim / bake on (re)load; seed the editable dt from the model's declared physics.
             self.sim = None
@@ -1334,7 +1334,7 @@ def _run_window(init_path, pose_override, width, height, start_frame, selftest_o
                 c = self._current_com(fi)                # while walking (orbit/zoom stay relative to the COM)
                 if c is not None:
                     self.cam.target = c.astype(np.float32)
-            self.ctx.clear(0.10, 0.11, 0.13, 1.0)
+            self.ctx.clear(1.0, 1.0, 1.0, 1.0)      # covered by the scene's backdrop
             w, h = self.wnd.buffer_size
             self._px = w / max(1, self.wnd.size[0])       # framebuffer px per window pt (retina = 2.0)
             proj = self.cam.proj(w / h)
@@ -2008,6 +2008,8 @@ def main():
     ap.add_argument("--camera", default=None, help="--shot: yaw,pitch,dist[,zlift] (default = scene preset)")
     ap.add_argument("--dist-scale", type=float, default=1.0, help="--shot: extra zoom on the resolved distance")
     ap.add_argument("--no-hud", action="store_true", help="--shot: drop the caption/gizmo overlay")
+    ap.add_argument("--look", choices=["paper", "studio"], default="paper",
+                    help="the render look: paper (white backdrop, light floor; the default) or studio (the dark backdrop)")
     args = ap.parse_args()
     if args.cpu_no_varinit:
         from diffneusim import options as _options
@@ -2036,12 +2038,12 @@ def main():
                           geom_groups=[int(x) for x in args.geom_groups.split(",") if x.strip()]
                           if args.geom_groups else None,
                           camera=[float(x) for x in args.camera.split(",")] if args.camera else "auto",
-                          dist_scale=args.dist_scale, hud=not args.no_hud)
+                          dist_scale=args.dist_scale, hud=not args.no_hud, look=args.look)
         print(f"wrote {out}  ({meta['kind']} scene={meta['scene']} bodies={meta['n_bodies']} {meta['source']})")
         return
     _run_window(init_path, pose, args.width, args.height, args.frame,
                 selftest_out=args.selftest, start_sim=args.sim, start_bake_frames=args.bake,
-                start_hang=args.hang, start_picker=args.pick)
+                start_hang=args.hang, start_picker=args.pick, look=args.look)
 
 
 if __name__ == "__main__":

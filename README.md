@@ -141,6 +141,10 @@ activations in [0, 1], `dt` the frame step in seconds. From the shell: `python -
 `python -m diffneusim.viz.viewer PATH`; `--sim` runs a shipped muscle body live on the CPU build of the engine (a C++ compiler is
 needed once to build it).
 
+The viewer and the offline renderer draw on white by default: a white backdrop, a light floor grid and soft shadows, with one key light
+that follows the camera. The look is a render option, `RenderOptions(look="studio")` (the viewer's and `to_mp4`'s `--look studio`) for
+the dark studio look. A record may carry its own backdrop, as MuJoCo's skybox texture (`write_dnrec(..., skybox=(rgb1, rgb2))`: top
+and horizon colours), and `RenderOptions.background` (`to_mp4 --background r,g,b`) replaces both with one flat colour.
 
 ### Extension interface (C++ / CUDA)
 
@@ -199,10 +203,15 @@ release, `diffneusim==1.1.1`); a change to any of them is a change of the engine
 
 ### Options
 
-The engine's options come from the model's load arguments and the API (`diffneusim.options`), never from the environment. Wherever a
-faster implementation exists it is the default; `diffneusim.options.FAST_DEFAULTS` lists those options with their paper values
-(compiled, pointwise kinematics and compiled twists by default; the paper's runs used the eager forms), and the paper's runs set them
-explicitly. The process variables stay environment variables: `OMP_NUM_THREADS`, `CUDA_VISIBLE_DEVICES`, `CUDA_HOME`, `CXX`,
+The engine's options come from the model file's option block, the model's load arguments and the API (`diffneusim.options`), never
+from the environment. Wherever a faster implementation exists it is the default; `diffneusim.options.FAST_DEFAULTS` lists those
+model options with their paper values. They are the kinematics' (`dn.kinematics(m)`): `fk_compile` (forward kinematics compiled),
+`fk_pointwise` (the compiled form's constant contractions as pointwise products) and `twist_compile` (body twists compiled), each
+`true` when left out; the paper's runs used the eager forms, which a copy of the model with
+`"option": {"fk_compile": false, "fk_pointwise": false, "twist_compile": false}` gives
+(`diffneusim.model.write_model(path, body, option)` writes one; `Model.load(path)` loads it). They change the kinematics' rounding,
+not the engine's step. `DN_FK_COMPILE`, `DN_FK_POINTWISE`, `DN_TWIST_COMPILE` and `DN_RENDER_LOOK`, options until this release, are
+refused with where each setting is now (`diffneusim.options.MOVED`). The process variables stay environment variables: `OMP_NUM_THREADS`, `CUDA_VISIBLE_DEVICES`, `CUDA_HOME`, `CXX`,
 `XDG_CACHE_HOME`, torch's cache directories, and three build-flag variables for developers (`D16_ENGINE_EXTRA`, `SOFT14_EXTRA`,
 `SOFT_CAPI_EXTRA`: extra compiler flags for the G1 extension and the two CPU libraries). The viewer's CPU engine compiles with
 `-ftrivial-auto-var-init=pattern`; with a compiler that lacks it (GCC < 12), build without it through the option

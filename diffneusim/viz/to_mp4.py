@@ -33,6 +33,9 @@ def main():
     ap.add_argument("--fps", type=int, default=None, help="default = realtime round(1/dt)")
     ap.add_argument("--orbit", action="store_true", help="slowly orbit the camera over the clip")
     ap.add_argument("--follow", action="store_true", help="track the subject centroid each frame (close-up)")
+    ap.add_argument("--background", default=None, help="r,g,b in 0..1: one flat backdrop; default = the record's skybox, else white")
+    ap.add_argument("--look", choices=["paper", "studio"], default="paper",
+                    help="the render look: paper (white backdrop, light floor; the default) or studio (the dark backdrop)")
     ap.add_argument("--no-shadow", action="store_true")
     ap.add_argument("--no-hud", action="store_true", help="clean frame: no caption, readout or gizmo overlay")
     ap.add_argument("--samples", type=int, default=4, help="MSAA samples (0/2/4/8)")
@@ -49,7 +52,8 @@ def main():
         muscle=args.muscles,
         geom_groups=_groups(args.geom_groups) if args.geom_groups else None,
         camera=camera, orbit=args.orbit, follow=args.follow, shadow=not args.no_shadow, hud=not args.no_hud,
-        width=args.w, height=args.h, fps=args.fps, samples=args.samples, dist_scale=args.dist_scale, fovy=args.fovy)
+        width=args.w, height=args.h, fps=args.fps, samples=args.samples, dist_scale=args.dist_scale, fovy=args.fovy, look=args.look,
+        **({"background": tuple(float(x) for x in args.background.split(","))} if args.background else {}))
     info = renderer.to_mp4(args.inp, args.out, opt)
     print(f"wrote {args.out} {info}", flush=True)
 

@@ -1,0 +1,13 @@
+# every text file is stored and checked out with LF endings (a Windows checkout included); binaries are never converted
+* text=auto eol=lf
+
+# binary: meshes, the cases' tables, recorded states, images, builds
+*.stl binary
+*.STL binary
+*.bin binary
+*.npz binary
+*.pt binary
+*.png binary
+*.jpg binary
+*.mp4 binary
+*.so binary

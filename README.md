@@ -207,6 +207,39 @@ explicitly. The process variables stay environment variables: `OMP_NUM_THREADS`,
 `-ftrivial-auto-var-init=pattern`; with a compiler that lacks it (GCC < 12), build without it through the option
 `DN_CPU_NO_VARINIT=1` (or the viewer's `--cpu-no-varinit`); no environment variable is read for it. diffneusim-experiments's walking
 check builds without it, as the paper's reads were built.
+**An option set is the option the engine runs.** A value set through `diffneusim.options.set` is never replaced: setting another
+value for it is refused, and a `dn.Options` field left `None` (the default) keeps the set value, so `options.set(ENGINE14_KFIB="8")`
+followed by `Model.load(body)` runs 8 fibre iterations. A setting the model file carries (its option block) is refused when set
+another way to another value. An option that enters a build or is read at import (`diffneusim.options.COMPILE_TIME` and the import-time options)
+cannot change once a module that reads it is imported. The engine extension's name hashes the exact compiler flags it is built with
+and every file it reads, so each compile-time option has its own build; `dn.compiled_options()` returns the flags of every engine build
+loaded in the process, for a job to assert what it runs (`tests/test_option_integrity.py`).
+
+**Contact capacity.** A substep holds at most 64 contacts and 255 constraint rows (a condim-3 contact is 4 rows). Past either, the
+substep overflows: the forward holds that world's state and the adjoint refuses the window (`Tape.reset` raises), so a run stops
+rather than train on a wrong gradient (`Tape(..., on_adjoint_flag="drop_world")` drops such a world's gradient instead).
+
+**The control step's substeps.** `"option": {"timestep": h, "nsub": N}` (both or neither) runs each control step as N substeps of h
+seconds in place of the law's 5 of 2 ms, a separate build (`m.timestep`, `m.nsub`; the same rules: from the model file only, refused
+on a mismatch, the default kernels unchanged without it). The control step keeps its duration (N h equals the law's 10 ms), and h is
+at most half the law's smallest contact or limit solref time constant, where MuJoCo's refsafe bound leaves the build's precomputed
+contact terms as they are (M356C: 3.77 ms); `Model.load` refuses anything else. The rigid step, the muscle
+stage, the adjoint and the divergence bound (pi / h) run at h, and the adjoint differentiates that step; the reset keeps the law's
+timestep. Fewer substeps cost less (the engine's kernels run once per substep) and change the physics: it is a training option, and
+a policy trained with it is evaluated in the law's substeps.
+
+**The hips' range of motion.** A hip (a ball joint) is bounded by a passive spring past each of its three angle bounds, evaluated
+explicitly at the 2 ms substep, which cannot hold a pose far past a bound: a world started 0.45 rad or more past one diverges in its
+first control step. `reset` refuses a pose past a hip bound by more than `m.rom_tolerance` (0.287 rad) unless given
+`allow_rom_excess=True` (recorded in `d.rom_excess`); `diffneusim.project_rom(m, q)` moves such a pose inside the ranges, as a reset
+clamps a hinge to its range. The model option `"option": {"rom_knee": "refsafe"}` (a copy of the `.dnmodel`; `m.rom_knee`) builds
+the engine whose spring turns linear at that tolerance, stable far past the bound and bit for bit the default's for hips within it;
+`"legacy"` (the default) is every release's law. `X14_ROM_KNEE` set directly, or `dn.Options(rom_knee=...)`, is refused unless the
+model file carries the same law.
+A step whose state is non-finite or has a speed past pi / h is refused (`Tape(..., allow_diverged=True)` and
+`step(..., allow_diverged=True)` record it instead). Under `Tape(..., allow_diverged=True)` a diverged world's gradient is also
+zeroed from its last diverged step back to the window's start (`diverged_grad="drop"`, the default; `"keep"` is the recorded
+opt-out).
 
 ## Licence
 

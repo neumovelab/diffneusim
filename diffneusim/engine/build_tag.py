@@ -6,7 +6,7 @@ generated/split_*.cuh and the four old-core headers the engine includes (macros.
 hashed only its flags. An edit to any of those reused a stale extension with no error.
 closure() follows every quoted #include (every #if branch: a superset), resolved as the builders resolve them (the including file's folder,
 then core, core/include, tools/d16/muscle_ref, bindings). tag() hashes the flags and the bytes of the union of the given files, their closure
-and every generated model header (macros choose those: D16_BODY_HEADER, D16_HDR), so a superset of what the build reads."""
+and every generated model header (a macro chooses those: D16_BODY_HEADER), so a superset of what the build reads."""
 import hashlib
 import pathlib
 import re

@@ -8,7 +8,7 @@
 // The warm start carries no derivative. The muscles' reverse (the muscle_adj: a0, u, the MUS block; tau_bar_k = lam_k into it)
 // is wired separately (adj14_mus.cuh): here the muscle arguments must be null and the result is the rigid gradient. Deterministic; no
 // allocation (graph-capturable); flags [n] nonzero: a contact slot the collider no longer produces (1), a limit-row count
-// different from the record's (2), a bad record (4) (the caller asserts: fail loud).
+// different from the record's (2), a bad record (4: skipped as the identity, its words unread) (the caller asserts: fail loud).
 #include <cuda_runtime.h>
 
 #include <cassert>
@@ -100,6 +100,14 @@ __global__ void __launch_bounds__(32, 1) k_adj14(const T* __restrict__ V, const 
   __syncwarp();
   for (int sub = nsub - 1; sub >= 0; --sub) {
     const T* r = rec + sub * sstride + w * wstride;
+    // a record with kTapeOverflow is not valid (l3.cuh tape_overflow writes only hdr and flags) and the forward HELD the state over
+    // that substep, so its VJP is the identity: flagged (4) and skipped, as shell_adj.h's G1 adjoint does. Its other words are
+    // never read: they are whatever the buffer held (a runaway world's under allow_diverged reached here and read them as counts
+    // and contact indices). The flags word is the same on every lane: the skip is warp-uniform
+    if (js::soft::tape_get_u(r, TL14.flags) & js::soft::kTapeOverflow) {
+      if (lane == 0) fl |= 4;
+      continue;
+    }
     T *Sq = S.q(), *Sv = S.v(), *Sa = S.a(), *SL = S.L(), *Sr = S.rinv();
     for (int i = lane; i < A::NQ; i += 32) Sq[i] = r[TL14.qpos + i];
     for (int i = lane; i < A::NV; i += 32) { Sv[i] = r[TL14.qvel + i]; Sa[i] = r[TL14.qacc + i]; }
@@ -132,7 +140,6 @@ __global__ void __launch_bounds__(32, 1) k_adj14(const T* __restrict__ V, const 
     for (int k = lane; k < 3 * A::NB; k += 32) (&S.sh.t.xpos[0][0])[k] = r[TL14.pose + k];
     for (int k = lane; k < 4 * A::NB; k += 32) (&S.sh.t.xquat[0][0])[k] = r[TL14.pose + 3 * A::NB + k];
 #endif
-    if (lane == 0 && (rf & js::soft::kTapeOverflow)) fl |= 4;
     if (lane == 0 && !(rf & js::soft::kTapePose)) fl |= 8;   // a record without POSE: the frames are not the forward's
     __syncwarp();
     A::shell14_kinematics<T>(Sv, Sa, h, S.qb, S.vb, S.ab, nullptr, lane);

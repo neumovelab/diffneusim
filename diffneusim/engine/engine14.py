@@ -4,7 +4,9 @@ case directory (case.json + case.bin; diffneusim.model.read_case).
   e = Engine14(n, dtype); out = e.control_step(q, v, warm, lce, a, u[, record=True])
 State convention: the law's (MuJoCo's); soft14.from_old_engine converts the old engine's qd."""
 import importlib.util
+import json
 import os
+from diffneusim import options
 from diffneusim.options import OPTIONS as _OPT
 import pathlib
 import re
@@ -94,10 +96,10 @@ def init_model(e, case_dir, C=None):
     d = [int(x) for x in C["dims"]]
     assert (d[0], d[1], d[2], d[4]) == (s["nq"], s["nv"], s["nm"], s["nslot"]), f"the case's nq, nv, nm, nslot are not this extension's {s} ({case_dir})"
     assert int(e.law()) == int(KG.is_millard(C)), f"the extension's muscle law ({int(e.law())}) is not the case's ({case_dir})"
-    rig = np.asarray(C["rigid"])                      # rigid = 2 needs the X14_RIGID2 build (else the device treats it as rigid = 1)
+    rig = np.asarray(C["rigid"])                      # rigid = 2: this build has no rigid = 2 path (the device would treat it as rigid = 1)
     assert set(np.unique(rig).tolist()) <= {0, 1, 2}, np.unique(rig)
     assert not (rig == 2).any(), \
-        "the case has rigid = 2 muscles: build the engine with X14_RIGID2=1 (else the device treats them as rigid = 1)"
+        "the case has rigid = 2 muscles, which this build does not support (its device code would treat them as rigid = 1)"
     # rigid2's `model_of(C) == 1` ("the 14x case") would refuse every body build (the 290, the 14x rom23), and the rigid = 2 code is
     # not body-specific: it is per muscle in muscle.h, and the dims assert above ties the case to this extension. What IS specific is
     # the law: rigid = 2's damping and floor exist only in the Geyer branch (geyer_rigid, muscle_fiber_vjp under D16_RIGID2_ON);
@@ -135,20 +137,18 @@ class Engine14:
         # Unset: the Geyer reset is unchanged. A Millard case refuses it (its schedule is EQUIL_DT_MILLARD's).
         sch = ""
         self.equil_schedule = None
-        assert self.equil_schedule is None or (not self.millard and all(r >= 1 and d > 0 for r, d in self.equil_schedule)), \
-            f"X14_EQUIL_SCHEDULE={sch!r}: Geyer cases only, rounds >= 1, dt > 0"
         # X14_MILLARD_EQUIL_SCHEDULE="rounds:dt,..." (the Geyer hard start from a SETTLED start failed as the Millard one had, so the
         # Millard body gets the Geyer walking reset's start as an option): a Millard case's reset runs
         # these launches of the fibre solve (the first from the seed, the rest in place) INSTEAD of EQUIL_DT_MILLARD / EQUIL_POLISH_MILLARD.
         # "8:0.002" = the Geyer walking reset (8 rounds at DT from the l_opt seed): unconverged BY DESIGN, not the static root. Unset: the
-        # Millard reset is today's code, unchanged. A Geyer case refuses it (its key is X14_EQUIL_SCHEDULE). The f64 rounds of a float32
+        # Millard reset is today's code, unchanged. A Geyer case refuses it. The f64 rounds of a float32
         # engine and env14's logged counter keep working (_equil_millard_scheduled).
         msch = _OPT.get("X14_MILLARD_EQUIL_SCHEDULE", "")
         self.millard_schedule = [(int(r), float(d)) for r, d in (x.split(":") for x in msch.split(","))] if msch else None
         assert self.millard_schedule is None or (self.millard and all(r >= 1 and d > 0 for r, d in self.millard_schedule)), \
             f"X14_MILLARD_EQUIL_SCHEDULE={msch!r}: Millard cases only, rounds >= 1, dt > 0"
         # X14_MILLARD_RESET_F32=1, the imitation task's reset precision: the schedule's rounds run at the engine's precision, in place, as the
-        # paper's KIT imitation runs ran them. Unset, a float32 engine with compliant muscles runs them on float64 copies,
+        # paper's imitation runs ran them. Unset, a float32 engine with compliant muscles runs them on float64 copies,
         # the predictive walking line's setting. Each line keeps its own numerics; neither is a fallback for the other.
         r32 = _OPT.get("X14_MILLARD_RESET_F32", "0")
         assert r32 in ("0", "1"), f"X14_MILLARD_RESET_F32={r32!r}: 0 or 1"
@@ -332,14 +332,14 @@ def tape_layout(npose=BODY.NPOSE, nmus=BODY.NM, nq=BODY.NQ, nv=BODY.NV, maxcon=6
 
 
 def tape_budget_bytes():
-    """The tape budget: X14_TAPE_BUDGET_GB (decimal GB) when set, for a larger card (the H200's 141 GB: the cluster job, 4,096 x
-    H128 = 18.8 GB), else TAPE_BUDGET_BYTES, the 24 GB card's 16 GB. The override is not checked against the device: a budget
-    the card cannot hold fails at the tape's allocation."""
-    v = None
-    return TAPE_BUDGET_BYTES
-    gb = float(v)
-    assert gb > 0, f"X14_TAPE_BUDGET_GB={v!r} must be a positive number of GB"
-    return gb * 1e9
+    """The tape budget and where it came from: X14_TAPE_BUDGET_GB (decimal GB, diffneusim.options.set) when set, for a larger card
+    (an 80 GB card's 70, say), else TAPE_BUDGET_BYTES, the 24 GB card's 16 GB -> (bytes, source).
+    The override is not checked against the device: a budget the card cannot hold fails at the tape's allocation."""
+    v = options.value("X14_TAPE_BUDGET_GB")
+    if v is None:
+        return TAPE_BUDGET_BYTES, "default"
+    assert re.fullmatch(r"[0-9]+(\.[0-9]+)?", v) and float(v) > 0, f"X14_TAPE_BUDGET_GB={v!r}: a positive number of GB, e.g. '70'"
+    return float(v) * 1e9, "X14_TAPE_BUDGET_GB"
 
 
 def tape_plan(n_worlds, horizon, nsub=5, npose=BODY.NPOSE, nmus=BODY.NM, word_bytes=4, budget_bytes=None):
@@ -348,7 +348,9 @@ def tape_plan(n_worlds, horizon, nsub=5, npose=BODY.NPOSE, nmus=BODY.NM, word_by
     checkpoints and a re-forward per control step, which is not built: refused (fail fast) rather than run without a tape. (No
     control record: the autograd Function keeps each step's a_0 and u, which the adjoint reads.)"""
     if budget_bytes is None:
-        budget_bytes = tape_budget_bytes()
+        budget_bytes, source = tape_budget_bytes()
+    else:
+        source = "budget_bytes"
     L = tape_layout(npose, nmus)
     per_step = n_worlds * nsub * L["words"] * word_bytes
     total = per_step * horizon
@@ -361,8 +363,9 @@ def alloc_tape(plan, device="cuda"):
     """The full tape for a plan: rec [H, nsub, n, words] in the record's word type (float32: the f32 production; float64: the f64
     build the dot test runs). Words are written by their kernels (k_post: the record but POSE / MUS; k_pre14: POSE; k_mus: MUS);
     nothing is zeroed here (tape.h: every word has one writer)."""
-    assert plan["mode"] == "full", (f"tape {plan['bytes'] / 1e9:.1f} GB over the {plan['budget_bytes'] / 1e9:.0f} GB budget: "
-                                    "TAPE_POLICY option (a), checkpoints with a re-forward, is not built")
+    assert plan["mode"] == "full", (f"tape {plan['bytes'] / 1e9:.1f} GB over the {plan['budget_bytes'] / 1e9:.0f} GB budget "
+                                    f"({plan['budget_source']}): TAPE_POLICY option (a), checkpoints with a re-forward, is not built; "
+                                    "a larger card's budget: diffneusim.options.set(X14_TAPE_BUDGET_GB=...)")
     dt = {4: torch.float32, 8: torch.float64}[plan["word_bytes"]]
     L = plan["layout"]
     return torch.empty(plan["horizon"], plan["nsub"], plan["n_worlds"], L["words"], dtype=dt, device=device)

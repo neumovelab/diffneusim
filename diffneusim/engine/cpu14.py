@@ -38,7 +38,7 @@ class CpuEngine14:
         assert self.E.has_flags, f"{lib} predates the flag word (x14cpu_run_flags): rebuild the CPU engine with build.sh"
         self.case = X.KG.load_case(case_dir)
         # a Millard case runs on a Millard build of the CPU engine (X14Cpu asserts the pairing); its reset is engine14's
-        # Millard schedule, so X14_EQUIL_SCHEDULE (the Geyer-root arm) is refused here as engine14 refuses it
+        # Millard schedule; a Geyer case's reset has no schedule (equil_schedule None), as engine14's
         self.millard, self.equil_schedule, self.equil_log, self.equil_kfib = X.KG.is_millard(self.case), None, [], X.KFIB
         assert self.millard == self.E.millard
         import os

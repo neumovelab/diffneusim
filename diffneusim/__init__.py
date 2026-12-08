@@ -1,9 +1,9 @@
 """DiffNeuSim: a differentiable musculoskeletal simulator on the GPU (the engine). The API (diffneusim.api) loads on first use, so
 importing the package reads no option: Model, Data, Options, reset, equilibrate, step, Tape, diff, kinematics, contact_query,
-save_fibre_state, load_fibre_state."""
+save_fibre_state, load_fibre_state, rom_excess, project_rom, compiled_options."""
 
 _API = ("Model", "Data", "Options", "reset", "equilibrate", "step", "Tape", "diff", "kinematics", "contact_query", "save_fibre_state",
-        "load_fibre_state")
+        "load_fibre_state", "rom_excess", "project_rom", "compiled_options")
 
 
 def get_include():

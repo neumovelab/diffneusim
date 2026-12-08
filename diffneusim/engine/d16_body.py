@@ -64,8 +64,10 @@ assert len(json.loads(LAW.read_text())["limits"]) == NLIM, f"{LAW.name} and {X14
 
 
 def fused(mrg, model, outdir):
-    """The fused model a CPU reference loads. D16_FUSED names the file the case was exported from. Otherwise it is fused here, which is host dependent: the arithmetic on ARM and x86 differs in the last bits (Mac
-    against Linux on the armless: 204 of 13,221 numbers, at most 1.2e-14 relative), and so does the file's content tag. A gate that compares a CPU reference with a case's device run should set it."""
+    """The fused model a CPU reference loads, fused here from the body's model. The fusion is host dependent: the arithmetic on ARM and x86
+    differs in the last bits (Mac against Linux on the armless: 204 of 13,221 numbers, at most 1.2e-14 relative), and so does the file's
+    content tag. A gate that compares a CPU reference with a case's device run should load the fused file the case was exported from
+    instead; this function takes no such file."""
     return mrg.fused(model, outdir)
 
 

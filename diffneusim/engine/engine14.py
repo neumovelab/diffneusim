@@ -18,6 +18,22 @@ HERE = pathlib.Path(__file__).resolve().parent
 from diffneusim._paths import ROOT as ROOT  # the package directory
 from diffneusim.engine import d16_body as BODY  # noqa: E402   # the process's body: D16_BODY=<tag>, unset the 14x
 NQ, NV, NM, NSUB, KFIB, DT = BODY.NQ, BODY.NV, BODY.NM, 5, 6, 0.002
+# X14_TIMESTEP / X14_NSUB (a model's "option": {"timestep": h, "nsub": N}, which Model.load turns into them; read at import): the control
+# step runs N substeps of h seconds in place of the law's NSUB_LAW of DT_LAW, a separate build (-DD16_X14_TIMESTEP, -DD16_X14_NSUB). The
+# control step's duration stays the law's. The build's contact and limit solref terms are precomputed at the law's timestep, which
+# refsafe's bound (time constant >= 2 timestep) leaves unchanged only if every time constant is at least 2 h: checked here. The reset
+# keeps the law's timestep (equil_lce), so both builds start from the same states.
+NSUB_LAW, DT_LAW = NSUB, DT
+SUBSTEP_FLAGS = options.substep_flags()
+if SUBSTEP_FLAGS:
+    DT, NSUB = options.substeps()
+    _law = json.loads(BODY.LAW.read_text())
+    assert (_law["opt"]["timestep"], _law["opt"]["nsub"]) == (DT_LAW, NSUB_LAW), (BODY.LAW.name, _law["opt"])
+    assert abs(NSUB * DT - NSUB_LAW * DT_LAW) <= 1e-12 * NSUB_LAW * DT_LAW, (
+        f"X14_NSUB={NSUB} x X14_TIMESTEP={DT!r} = {NSUB * DT!r} s: the control step's duration is the law's, {NSUB_LAW} x {DT_LAW} s")
+    _tc = min(x["solref"][0] for x in _law["pairs"] + _law["limits"] if x["solref"][0] > 0)
+    assert _tc >= 2 * DT, (f"X14_TIMESTEP={DT!r}: {BODY.LAW.name} has a solref time constant {_tc!r} under 2 x {DT!r} (refsafe would "
+                           f"change its precomputed contact terms): a timestep of at most {_tc / 2!r}")
 SIZE_FIELDS = ("nq", "nv", "nm", "nb", "npr", "nsub", "ns", "mkd", "nslot")   # the extension's sizes()
 # Millard's reset: the equilibration's rounds run the fibre solve at a
 # larger dt than DT. Every round's fixed point is the static (v = 0) root at any dt, and a larger dt takes larger pseudo-time steps, so the
@@ -30,6 +46,10 @@ EQUIL_DT_MILLARD, EQUIL_POLISH_MILLARD = (0.1, 2.0), 4
 # ENGINE14_KFIB=n: the fibre's Newton count for this process (eval-only). Unset: KFIB.
 KFIB_RUN = int(_OPT.get("ENGINE14_KFIB", str(KFIB)))
 assert KFIB_RUN >= 1, KFIB_RUN
+# X14_ROM_KNEE: the hips' ball_rom spring past its bound, "legacy" (the default, every release's law) or "refsafe" (linear past the knee
+# where its explicit step reaches omega h = 1/2: kp14.cuh limexp), a separate build (-DD16_ROM_KNEE_REFSAFE); read at import
+ROM_KNEE_FLAGS = options.rom_knee_flags()
+ITER_FLAGS = options.iterations_flags()   # X14_ITERATIONS: the solve's iteration cap (unset: the law's; the default's flags unchanged)
 _s = importlib.util.spec_from_file_location("case_tables", ROOT / "engine" / "case_tables.py")
 KG = importlib.util.module_from_spec(_s); _s.loader.exec_module(KG)
 _s = importlib.util.spec_from_file_location("d16_build_tag", ROOT / "engine" / "build_tag.py")
@@ -53,7 +73,7 @@ def load_ext(fmad=True, millard=False, body=None, adj5=None, rowcf=None, kpost9=
     rowcf = ROWCF if rowcf is None else rowcf
     assert not (rowcf and body is not None), "D16_X14_ROWCF is the 14x's lever (a body header sets D16_BODY_ROW_CF itself)"
     kpost9 = KPOST9 if kpost9 is None else kpost9
-    key = (fmad, millard, body, adj5, rowcf) + ((True,) if kpost9 else ())   # (the default's key unchanged)
+    key = (fmad, millard, body, adj5, rowcf) + ((True,) if kpost9 else ()) + tuple(ROM_KNEE_FLAGS) + tuple(ITER_FLAGS) + tuple(SUBSTEP_FLAGS)   # (the default's key unchanged)
     if key in _EXT:
         return _EXT[key]
     from diffneusim.engine import torch_req
@@ -81,11 +101,17 @@ def load_ext(fmad=True, millard=False, body=None, adj5=None, rowcf=None, kpost9=
         flags += ["-DD16_X14_ROWCF"]
     if kpost9:
         flags += ["-DD16_B416_KPOST9"]
+    flags += ROM_KNEE_FLAGS   # X14_ROM_KNEE="refsafe" only (the default's flags unchanged)
+    flags += ITER_FLAGS       # X14_ITERATIONS only
+    flags += SUBSTEP_FLAGS    # X14_TIMESTEP / X14_NSUB only
     srcs = ([ROOT / "bindings" / "soft14_engine_ext.cu"] + sorted((SOFT / "gpu").glob("*.cuh")) + sorted((SOFT / "gpu").glob("*.h")) + sorted(SOFT.glob("*.h"))
             + sorted((SOFT / "gpu" / "generated").glob("x14_*.cuh")) + sorted((SOFT / "x14").glob("*.h")) + sorted((SOFT / "x14adj").glob("*.h")) + extra)
     tag = BT.tag(ROOT, srcs, flags)   # the flags and every file the build reads: srcs, their include closure, every generated header
     e = load(name=f"soft14_engine_{tag}", sources=[str(srcs[0])], extra_include_paths=[str(ROOT / "core"), str(ROOT / "core" / "include")],
              extra_cuda_cflags=flags, extra_cflags=["-O2", "-std=c++17"], verbose=False)
+    options.record_build(f"soft14_engine_{tag}", flags)   # diffneusim.compiled_options(): the flags this build was made with
+    options.check_iterations(e.newton_iterations(), e.law_iterations(), flags, f"soft14_engine_{tag}")
+    options.check_substeps(e.timestep(), e.sizes()[SIZE_FIELDS.index("nsub")], (DT_LAW, NSUB_LAW), flags, f"soft14_engine_{tag}")
     _EXT[key] = e
     return e
 
@@ -132,10 +158,7 @@ class Engine14:
         # the reset's Newton count: KFIB_RUN (ENGINE14_KFIB, else KFIB) unless set; env14's E0_ENV14_RESET32 sets KFIB, the policy's own reset
         self.equil_kfib = KFIB_RUN if equil_kfib is None else int(equil_kfib)
         assert self.equil_kfib >= 1, self.equil_kfib
-        # X14_EQUIL_SCHEDULE="rounds:dt,..." (the Geyer-root arm): a Geyer case's reset runs these launches of the fibre solve
-        # (the first from the seed, the rest in place) instead of `outer` rounds at DT, so it can reach the static root as Millard's does.
-        # Unset: the Geyer reset is unchanged. A Millard case refuses it (its schedule is EQUIL_DT_MILLARD's).
-        sch = ""
+        # a Geyer case's reset: `outer` rounds of the fibre solve at the law's timestep (equil_lce); it has no schedule option
         self.equil_schedule = None
         # X14_MILLARD_EQUIL_SCHEDULE="rounds:dt,..." (the Geyer hard start from a SETTLED start failed as the Millard one had, so the
         # Millard body gets the Geyer walking reset's start as an option): a Millard case's reset runs
@@ -189,15 +212,8 @@ class Engine14:
         outer rounds run at EQUIL_DT_MILLARD[0], then EQUIL_POLISH_MILLARD more at EQUIL_DT_MILLARD[1] (in place), so they reach the static root."""
         out = torch.empty_like(lce) if out is None else out
         m = mask.to(torch.uint8).contiguous()
-        if not self.millard and self.equil_schedule is None:
-            self._equil([q, lce, a0, m, out], int(outer), DT)
-            return out
-        if not self.millard:   # X14_EQUIL_SCHEDULE replaces the round count: refuse a non-default DN_FIBER_INIT_ITERS rather than ignore it
-            assert int(outer) == 8, f"X14_EQUIL_SCHEDULE with outer {outer}: the schedule sets the rounds"
-            src = lce
-            for r, d in self.equil_schedule:
-                self._equil([q, src, a0, m, out], r, d)
-                src = out
+        if not self.millard:
+            self._equil([q, lce, a0, m, out], int(outer), DT_LAW)   # the law's timestep (with X14_TIMESTEP too: the reset is the law's)
             return out
         if self.millard_schedule is not None:   # X14_MILLARD_EQUIL_SCHEDULE (an option, OFF by default): the branches below are not entered
             return self._equil_millard_scheduled(q, lce, a0, m, outer, out)
@@ -342,11 +358,12 @@ def tape_budget_bytes():
     return float(v) * 1e9, "X14_TAPE_BUDGET_GB"
 
 
-def tape_plan(n_worlds, horizon, nsub=5, npose=BODY.NPOSE, nmus=BODY.NM, word_bytes=4, budget_bytes=None):
+def tape_plan(n_worlds, horizon, nsub=None, npose=BODY.NPOSE, nmus=BODY.NM, word_bytes=4, budget_bytes=None):
     """The tape policy's rule for the 14x: full records (every substep's record kept for the whole horizon) while
     n x H x nsub x words x word_bytes fits the budget (budget_bytes, else tape_budget_bytes()); above it the policy's option (a),
     checkpoints and a re-forward per control step, which is not built: refused (fail fast) rather than run without a tape. (No
     control record: the autograd Function keeps each step's a_0 and u, which the adjoint reads.)"""
+    nsub = NSUB if nsub is None else nsub   # the build's substeps (X14_NSUB, else the law's)
     if budget_bytes is None:
         budget_bytes, source = tape_budget_bytes()
     else:
@@ -356,7 +373,7 @@ def tape_plan(n_worlds, horizon, nsub=5, npose=BODY.NPOSE, nmus=BODY.NM, word_by
     total = per_step * horizon
     mode = "full" if total <= budget_bytes else "checkpoint"
     return dict(mode=mode, bytes=int(total), bytes_per_control_step=int(per_step), layout=L, n_worlds=n_worlds, horizon=horizon,
-                nsub=nsub, word_bytes=word_bytes, budget_bytes=budget_bytes)
+                nsub=nsub, word_bytes=word_bytes, budget_bytes=budget_bytes, budget_source=source)
 
 
 def alloc_tape(plan, device="cuda"):

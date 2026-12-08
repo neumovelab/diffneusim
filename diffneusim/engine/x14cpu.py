@@ -18,7 +18,10 @@ from diffneusim._paths import ROOT as ROOT  # the package directory
 _s = importlib.util.spec_from_file_location("case_tables", ROOT / "engine" / "case_tables.py")
 KG = importlib.util.module_from_spec(_s)
 _s.loader.exec_module(KG)
-NSUB, KFIB = 5, 6
+from diffneusim import options  # noqa: E402
+
+# the control step's substeps: the law's 5, or X14_NSUB's (the library's flags follow it: cpu_lib.build; read at import)
+NSUB, KFIB = (options.substeps()[1] if options.substeps() is not None else 5), 6
 VP = ctypes.c_void_p
 
 

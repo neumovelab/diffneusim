@@ -16,6 +16,14 @@ namespace K = d16::kp14;
 namespace L2 = d16::l2x14;
 namespace l3 = js::soft::gpu::l3;
 namespace sg = js::soft::gpu;
+// the Newton solve's iteration cap this build runs: X14_ITERATIONS's (-DD16_X14_ITERATIONS, which Model.load sets from a model's
+// "option": {"iterations": N}, or a measurement sets), else the law's own (MD::ITERATIONS). The bindings report it (newton_iterations)
+// and the loaders refuse a build whose cap is not the one asked for
+#if defined(D16_X14_ITERATIONS)
+constexpr int kNewtonIters = D16_X14_ITERATIONS;
+#else
+constexpr int kNewtonIters = MD::ITERATIONS;
+#endif
 // NRH: the hand's rows and the row cap (L2::NR, 255; was 192). NRK: the big path's rows in shared memory, NRH rounded up to the
 // solve's 32-row words (l3.cuh: RT = NR / 32 words per lane)
 constexpr int NQ = MD::NQ, NV = MD::NV, NM = D16_BODY_NM, NR = 128, NRH = L2::NR, NRK = (NRH + 31) / 32 * 32, NC = L2::NC, KD = L2::KD;
@@ -223,7 +231,8 @@ template <class T, class L> void x14_control_step(L& launch, const X14Bufs<T>& B
       l3::Args<T> a{};
       a.nw = B.n; a.nq = NQ; a.hand = B.hand; a.nefc = B.nefc;
       a.qpos = iq; a.qvel = iv; a.warm = iw; a.kd = B.kd; a.hinge_qadr = B.hinge_qadr;
-      a.h = T(MD::TIMESTEP); a.tol = T(MD::TOLERANCE); a.iterations = MD::ITERATIONS; a.order = nullptr;
+      a.h = T(D16_X14_H(MD)); a.tol = T(MD::TOLERANCE); a.order = nullptr;
+      a.iterations = kNewtonIters;
       a.a_star = w1; a.a_adv = B.aadv; a.qvel1 = v1; a.qpos1 = q1; a.qfrc_c = nullptr; a.LH = nullptr; a.LQ = nullptr; a.zone = nullptr;
       a.zone_words = TL14.n_zone; a.niter = B.niter; a.flags = B.kflags; a.nls = B.nls;
       a.nfact = B.nfact; a.cycles = B.cycles; a.prof = nullptr;

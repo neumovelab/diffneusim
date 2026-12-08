@@ -13,8 +13,9 @@
 
 One muscle body per process: the body build is compiled into the engine extension and read once, when the engine is first imported
 (Model.load does that). The Unitree G1 (Model.load("unitree_g1")) is the robot soft law: diffneusim.engine.g1_law / g1_step.
-Options come from the model's load arguments and the API (diffneusim.options), never from the environment. Wherever a faster
-implementation exists it is the default; the paper's is an explicit option (diffneusim.options.FAST_DEFAULTS).
+Options come from the model file's option block, the model's load arguments and the API (diffneusim.options), never from the
+environment. Wherever a faster implementation exists it is the default; the paper's is an explicit model option
+(diffneusim.options.FAST_DEFAULTS).
 """
 import dataclasses
 import json
@@ -29,34 +30,82 @@ from diffneusim._paths import ROOT
 
 @dataclasses.dataclass
 class Options:
-    """runtime options (the counterpart of mjModel.opt): set before Data is made"""
-    fibre_newton_iters: int = 6          # ENGINE14_KFIB: read when the engine is first imported (set it in Model.load(opt=...))
-    reset_rounds: int = 8                # DN_FIBER_INIT_ITERS: the reset equilibrium's rounds
-    millard_schedule: tuple = ()         # X14_MILLARD_EQUIL_SCHEDULE: ((rounds, dt), ...) for a Millard case's reset; () = the default
-    millard_f32: bool = False            # X14_MILLARD_RESET_F32: run that schedule's rounds at the engine's precision
+    """runtime options (the counterpart of mjModel.opt): set before Data is made. A field left None keeps the option's value set
+    through diffneusim.options.set, else its default (filled in by Model.load or Data); a value given here that differs from one set
+    there is refused (diffneusim.options.set: an explicit value is never replaced)."""
+    fibre_newton_iters: int = None       # ENGINE14_KFIB: read when the engine is first imported (set it in Model.load(opt=...)); default 6
+    reset_rounds: int = 8                # the reset equilibrium's rounds (reset's equil_lce outer)
+    millard_schedule: tuple = None       # X14_MILLARD_EQUIL_SCHEDULE: ((rounds, dt), ...) for a Millard case's reset; () = the default
+    millard_f32: bool = None             # X14_MILLARD_RESET_F32: run that schedule's rounds at the engine's precision; default False
+    rom_knee: str = None                 # refused: the hips' range law is the model option rom_knee ("option": {"rom_knee":
+                                         # "refsafe"} in a copy of the .dnmodel; diffneusim.model.model_option)
 
 
 class Model:
-    """a loaded muscle body: sizes, files and options (constant once Data is made)"""
+    """a loaded muscle body: sizes, files and options (constant once Data is made). Settings that change results come from the model
+    file's option block (a copy of a shipped body's .dnmodel; diffneusim.model.model_option), as MuJoCo reads <option>."""
 
     @classmethod
     def load(cls, body, floor=None, opt=None):
-        from diffneusim.model import body_info, read_case
+        from diffneusim.model import body_info, model_option, read_case, resolve_body
+        _options.check_environment()
+        body, model_file = resolve_body(body)   # a shipped body's name, its .dnmodel, or a copy differing in its option block
         info = body_info(body)
+        mopt = model_option(model_file)
+        # the Newton cap comes only from the model file: an X14_ITERATIONS set directly must be the model's option iterations
+        explicit = _options.OPTIONS.get("X14_ITERATIONS")
+        assert explicit is None or str(mopt.get("iterations")) == explicit, (
+            f"X14_ITERATIONS={explicit!r} is set, but {model_file} has "
+            f"{'no option block' if 'iterations' not in mopt else repr(mopt)}: a run's Newton cap comes from its model file. Put "
+            f"\"option\": {{\"iterations\": {explicit}}} in a copy of the .dnmodel and load that copy (Model.load takes it), instead of "
+            f"setting X14_ITERATIONS")
+        if "iterations" in mopt:   # the model's Newton cap (X14_ITERATIONS, the build's flag; an explicit other value is refused above)
+            _options.set(X14_ITERATIONS=str(mopt["iterations"]))
+        # the control step's substeps too (the engine checks them against the law at its import)
+        sh = repr(float(mopt["timestep"])) if "timestep" in mopt else None
+        sn = str(mopt["nsub"]) if "nsub" in mopt else None
+        for k, want in (("X14_TIMESTEP", sh), ("X14_NSUB", sn)):
+            got = _options.OPTIONS.get(k)
+            assert got is None or got == want, (
+                f"{k}={got!r} is set, but {model_file} has {'no substep option' if want is None else repr(mopt)}: a run's substeps "
+                f"come from its model file. Put \"option\": {{\"timestep\": h, \"nsub\": N}} in a copy of the .dnmodel and load "
+                f"that copy, instead of setting {k}")
+        if sh is not None:
+            _options.set(X14_TIMESTEP=sh, X14_NSUB=sn)
+        # the hips' range law too: the model's rom_knee ("legacy" without it); an X14_ROM_KNEE set directly must be the model's
+        rk = mopt.get("rom_knee", "legacy")
+        got = _options.OPTIONS.get("X14_ROM_KNEE")
+        assert got is None or got == rk, (
+            f"X14_ROM_KNEE={got!r} is set, but {model_file} has {'no rom_knee option (legacy)' if 'rom_knee' not in mopt else repr(mopt)}"
+            f": a run's hip law comes from its model file. Put \"option\": {{\"rom_knee\": {got!r}}} in a copy of the .dnmodel and load "
+            f"that copy (diffneusim.model.write_model writes one), instead of setting X14_ROM_KNEE")
+        assert opt is None or opt.rom_knee is None, (
+            f"Options(rom_knee={opt.rom_knee!r}): the hips' range law is the model option rom_knee. Put \"option\": {{\"rom_knee\": "
+            f"{opt.rom_knee!r}}} in a copy of the .dnmodel and load that copy (diffneusim.model.write_model writes one)")
         assert info.get("tag"), f"{body} has no muscle build (the G1: diffneusim.engine.g1_law)"
         tags = [info["tag"], *info.get("floors", [])]
         tag = info["tag"] if floor is None else next((t for t in tags if t.endswith("_" + floor)), None)
         assert tag is not None, f"{body}: no floor {floor!r} among {tags}"
         opt = opt or Options()
-        _options.set(D16_BODY=tag, ENGINE14_KFIB=str(opt.fibre_newton_iters))
+        if opt.fibre_newton_iters is None:   # unset: the value set through diffneusim.options, else the default (never replaced)
+            opt.fibre_newton_iters = int(_options.value("ENGINE14_KFIB"))
+        _options.set(D16_BODY=tag, ENGINE14_KFIB=str(opt.fibre_newton_iters), X14_ROM_KNEE=rk)
         from diffneusim.engine import d16_body as B, engine14 as E   # the first engine import reads the options above
         m = cls()
         m.body, m.build, m.opt = body, tag, opt
+        m.rom_knee = rk   # the hips' range law the engine is built with (the model option rom_knee, "legacy" without it)
         m.model_path, m.case_dir, m.law_path = pathlib.Path(info["model"]), pathlib.Path(info["case"]), B.LAW
+        m.model_file, m.model_option = pathlib.Path(model_file), mopt   # the file loaded (the body's, or a copy with its own options)
         m.case = read_case(m.case_dir)
         m.nq, m.nv, m.nmus = B.NQ, B.NV, B.NM
         m.timestep, m.nsub = E.DT, E.NSUB
         m.law = "millard" if E.KG.is_millard(m.case) else "geyer"
+        law = json.loads(pathlib.Path(m.law_path).read_text())
+        m.roms = _rom.roms(law)   # the ball joints' ranges (diffneusim.rom)
+        m.rom_tolerance = _rom.tolerance(m.roms, m.timestep)
+        # the 14x Newton solve's iteration cap: the model's option iterations (X14_ITERATIONS), else the law's
+        it = _options.value("X14_ITERATIONS")
+        m.iterations = int(it) if it is not None else int(law["opt"]["iterations"])
         return m
 
 _CASE = []   # the muscle case the engine extension's device tables hold (set by the first Data): one per process
@@ -83,6 +132,10 @@ class Data:
         _CASE[:1] = [case]
         from diffneusim.engine import engine14 as E
         self.engine = E.Engine14(n, dtype, case_dir=str(m.case_dir), device=device)
+        assert int(self.engine.ext.newton_iterations()) == m.iterations,             (f"the engine runs the Newton solve to {int(self.engine.ext.newton_iterations())} iterations, the model asks for "
+             f"{m.iterations}")
+        got = (float(self.engine.ext.timestep()), int(self.engine.sizes["nsub"]))
+        assert got == (m.timestep, m.nsub), f"the engine runs {got[1]} substeps of {got[0]!r} s, the model asks for {m.nsub} of {m.timestep!r} s"
         f = lambda *s: torch.zeros(*s, dtype=dtype, device=device)  # noqa: E731
         self.n = n
         self.q, self.v, self.warm = f(n, m.nq), f(n, m.nv), f(n, m.nv)
@@ -92,7 +145,13 @@ class Data:
         self.diverged = []     # steps let past the divergence check (step's allow_diverged): the diverged worlds' count per step
 
 
-def reset(m, d, q, mask=None, act=None, lce=None):
+def compiled_options():
+    """{build name: [compiler flags]} of every engine build loaded in this process (diffneusim.options.compiled_options): what the
+    engine runs, as built, e.g. "-DD16_ROM_KNEE_REFSAFE" in the extension's flags under X14_ROM_KNEE="refsafe" """
+    return _options.compiled_options()
+
+
+def reset(m, d, q, mask=None, act=None, lce=None, allow_rom_excess=False):
     """worlds in mask (all if None) to pose q [n, nq] (law chart), v = 0, warm start 0 (MuJoCo's mj_resetData), activation act (kept if
     None), and fibres: from l_opt to their equilibrium under m.opt, or, with lce given ([n, nmus] or [nmus], e.g. a recorded state from
     load_fibre_state), exactly that state with no equilibrium computed (as MuJoCo lets a caller set mjData's state).
@@ -280,9 +339,12 @@ class diff:
 
 def kinematics(m, device="cuda"):
     """the body's kinematics (forward kinematics, COM, twists) on [nq, n] poses: diffneusim.model.monitor.DnModelMonitor, compiled by
-    default (DN_FK_COMPILE / DN_FK_POINTWISE / DN_TWIST_COMPILE in diffneusim.options: "0" for the eager form)"""
+    default; the model file's option block sets fk_compile, fk_pointwise and twist_compile (false: the eager form, the paper's)"""
+    from diffneusim.model import KINEMATICS_KEYS
     from diffneusim.model.monitor import DnModelMonitor
-    return DnModelMonitor(ROOT / "models" / m.model_path.name, device=device)
+    _options.check_environment()
+    kin = {k: m.model_option.get(k, True) for k in KINEMATICS_KEYS}
+    return DnModelMonitor(ROOT / "models" / m.model_path.name, device=device, **kin)
 
 
 def contact_query(m, monitor, device="cuda", dtype=torch.float32):

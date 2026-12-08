@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import os
-from diffneusim.options import OPTIONS as _OPT
 import pathlib
 import re
 
@@ -102,35 +101,30 @@ def _qrot_form(c: torch.Tensor) -> torch.Tensor:
     return A
 
 
-# DN_FK_POINTWISE=1 (opt-in): inside a torch.compile trace the FK's constant contractions below (and the hinge spin)
-# are spelled as broadcast products summed over the contracted 4-axis, which Inductor unrolls into the surrounding fused
+# The model option fk_pointwise (true, the default): inside a torch.compile trace the FK's constant contractions below (and the hinge
+# spin) are spelled as broadcast products summed over the contracted 4-axis, which Inductor unrolls into the surrounding fused
 # kernels; as matmuls each is a cuBLAS call of its own (~180 forward and ~180 backward per E0 control step). Eager calls
-# keep the matmul, one dispatch. Equal to roundoff against the compiled matmul form.
-_FK_POINTWISE = _OPT.get("DN_FK_POINTWISE", "1")   # the faster form is the default; "0" (the paper's) is explicit
-assert _FK_POINTWISE in ("0", "1"), f"DN_FK_POINTWISE={_FK_POINTWISE!r} must be exactly '0' or '1'"
-_FK_POINTWISE = _FK_POINTWISE == "1"
-
-
-def _cmm(M: torch.Tensor, a: torch.Tensor) -> torch.Tensor:
-    """M @ a for a small constant M over the leading 4-axis of a (see _FK_POINTWISE)."""
-    if _FK_POINTWISE and torch.compiler.is_compiling():
+# keep the matmul, one dispatch. Equal to roundoff against the compiled matmul form (fk_pointwise false, the paper's).
+def _cmm(M: torch.Tensor, a: torch.Tensor, pointwise: bool) -> torch.Tensor:
+    """M @ a for a small constant M over the leading 4-axis of a (pointwise: the model option fk_pointwise, above)."""
+    if pointwise and torch.compiler.is_compiling():
         return (M.unsqueeze(-1) * a.unsqueeze(-3)).sum(-2)
     return torch.matmul(M, a)
 
 
-def _qmul_const(M: torch.Tensor, a: torch.Tensor) -> torch.Tensor:
+def _qmul_const(M: torch.Tensor, a: torch.Tensor, pointwise: bool) -> torch.Tensor:
     """a (x) b for a constant b, via its precomputed right-multiply matrix M. One dispatch."""
-    return _cmm(M, a)
+    return _cmm(M, a, pointwise)
 
 
-def _qmul_fast(a: torch.Tensor, b: torch.Tensor, T: torch.Tensor) -> torch.Tensor:
+def _qmul_fast(a: torch.Tensor, b: torch.Tensor, T: torch.Tensor, pointwise: bool) -> torch.Tensor:
     """General a (x) b as one contraction against _QMUL_T (3 dispatches instead of ~33)."""
-    return (_cmm(T, b) * a.unsqueeze(0)).sum(1)
+    return (_cmm(T, b, pointwise) * a.unsqueeze(0)).sum(1)
 
 
-def _qrot_const(A: torch.Tensor, q: torch.Tensor) -> torch.Tensor:
+def _qrot_const(A: torch.Tensor, q: torch.Tensor, pointwise: bool) -> torch.Tensor:
     """R(q) @ c for a constant c via its precomputed form A (3 dispatches instead of ~28)."""
-    return (_cmm(A, q) * q.unsqueeze(0)).sum(1)
+    return (_cmm(A, q, pointwise) * q.unsqueeze(0)).sum(1)
 
 
 def _quat_rotate_batched(q: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
@@ -159,9 +153,15 @@ def _identity_quat(n_env: int, dtype: torch.dtype, device: torch.device) -> torc
 
 
 class DnModelMonitor:
-    """Batch FK + scalar rollout diagnostics for a `.dnmodel`."""
+    """Batch FK + scalar rollout diagnostics for a `.dnmodel`. fk_compile, fk_pointwise and twist_compile are the model's kinematics
+    options (diffneusim.model.model_option; diffneusim.kinematics(m) passes the loaded model's): true, the default, is the faster
+    implementation, false the paper's."""
 
-    def __init__(self, model_path: str | pathlib.Path, device: str | torch.device = "cuda"):
+    def __init__(self, model_path: str | pathlib.Path, device: str | torch.device = "cuda", fk_compile: bool = True,
+                 fk_pointwise: bool = True, twist_compile: bool = True):
+        for k, v in (("fk_compile", fk_compile), ("fk_pointwise", fk_pointwise), ("twist_compile", twist_compile)):
+            assert isinstance(v, bool), f"{k} is True or False, got {v!r}"
+        self._fk_pointwise = fk_pointwise
         self.model_path = str(model_path)
         self.jm = _load_jsonc(model_path)
         self.device = torch.device(device)
@@ -229,23 +229,19 @@ class DnModelMonitor:
             name = body.get("name") or f"{body_name}.{body.get('joint')}"
             self.limit_specs.append({"qadr": qa, "lo": float(lo), "hi": float(hi), "label": name})
         self._build_reduced_fk()
-        # FUSED reduced FK (opt-in, DN_FK_COMPILE=1): body_poses_subset traced once per call signature by
+        # FUSED reduced FK (the model option fk_compile, true by default): body_poses_subset traced once per call signature by
         # torch.compile, so its forward AND its backward run as a handful of generated kernels instead of ~900
         # autograd nodes. Measured (RTX 3080 Ti laptop GPU, taskwalk SAPO): one FK+COM call = 909 nodes, ~90% of the
         # backward nodes the taskwalk reward adds over the SHAC reward -- and on the 4090 the step is bound by
         # dispatching them. Same maths, reassociated by the compiler: equal to roundoff, not bit-identical, so
         # it is a flag and every cell that turns it on reads against a same-flag control.
-        _fc = _OPT.get("DN_FK_COMPILE", "1")   # compiled by default (the faster); "0" = eager, explicit
-        assert _fc in ("0", "1"), f"DN_FK_COMPILE={_fc!r} must be exactly '0' or '1'"
-        self._fk_compile = _fc == "1"
+        self._fk_compile = fk_compile                  # compiled by default (the faster); false = eager, explicit
         self._fk_compiled = {}                         # (bodies, need_com, dtype, n_env, device) -> compiled fn
-        # FUSED twist recursion (opt-in, DN_TWIST_COMPILE=1): body_twists_from_poses traced once per call signature,
+        # FUSED twist recursion (the model option twist_compile, true by default): body_twists_from_poses traced once per call signature,
         # the same contract as the reduced FK above. On the MuscleMimic reward the twists of the 17 sites' chains were the
         # largest source of kernel launches left (the generic _quat_rotate
         # alone ~7k of ~21k launches per control step, backward included). Equal to roundoff.
-        _tc = _OPT.get("DN_TWIST_COMPILE", "1")   # compiled by default (the faster); "0" = eager, explicit
-        assert _tc in ("0", "1"), f"DN_TWIST_COMPILE={_tc!r} must be exactly '0' or '1'"
-        self._tw_compile = _tc == "1"
+        self._tw_compile = twist_compile               # compiled by default (the faster); false = eager, explicit
         self._tw_compiled = {}                         # (bodies, frames, dtype, n_env, device) -> compiled fn
 
     def body_poses(self, q: torch.Tensor) -> tuple[list[torch.Tensor], list[torch.Tensor]]:
@@ -442,10 +438,11 @@ class DnModelMonitor:
         function, ~4x fewer dispatches; test_reduced_fk_parity checks it against _apply_joint."""
         _, _, _, _, _, _, _, ax, T = K
         qa_i = int(body["qadr"])
+        pw = self._fk_pointwise
 
         def _spin(qq, axM, theta):     # qq (x) (cos(th/2), sin(th/2)*axis), axis folded into axM
             half = 0.5 * theta
-            return torch.cos(half).unsqueeze(0) * qq + torch.sin(half).unsqueeze(0) * _cmm(axM, qq)
+            return torch.cos(half).unsqueeze(0) * qq + torch.sin(half).unsqueeze(0) * _cmm(axM, qq, pw)
 
         if "joints" in body:
             rel_p = None
@@ -463,12 +460,12 @@ class DnModelMonitor:
                         rel_q = _quat_normalize(_spin(rel_q, axM, q[qa_i + k]))
                 elif typ in ("slide", "prismatic"):
                     step = (self.joint_axes[i][k].to(dtype=q.dtype)[:, None] * q[qa_i + k].unsqueeze(0)
-                            if rel_q is None else _qrot_const(axA, rel_q) * q[qa_i + k].unsqueeze(0))
+                            if rel_q is None else _qrot_const(axA, rel_q, pw) * q[qa_i + k].unsqueeze(0))
                     rel_p = step if rel_p is None else rel_p + step
                 else:
                     raise AssertionError(typ)
             p = base_p if rel_p is None else base_p + _quat_rotate(base_q, rel_p)
-            qq = base_q if rel_q is None else _quat_normalize(_qmul_fast(base_q, rel_q, T))
+            qq = base_q if rel_q is None else _quat_normalize(_qmul_fast(base_q, rel_q, T, pw))
             return p, qq
         joint = body["joint"]
         coupled = body.get("coupled")
@@ -480,16 +477,16 @@ class DnModelMonitor:
             if joint in ("hinge", "revolute"):
                 return base_p, _quat_normalize(_spin(base_q, axM, theta))
             assert joint in ("slide", "prismatic"), joint
-            return base_p + _qrot_const(axA, base_q) * theta.unsqueeze(0), base_q
+            return base_p + _qrot_const(axA, base_q, pw) * theta.unsqueeze(0), base_q
         if joint == "free":
             return (base_p + _quat_rotate(base_q, q[qa_i:qa_i + 3]),
-                    _quat_normalize(_qmul_fast(base_q, q[qa_i + 3:qa_i + 7], T)))
+                    _quat_normalize(_qmul_fast(base_q, q[qa_i + 3:qa_i + 7], T, pw)))
         if joint == "ball":
-            return base_p, _quat_normalize(_qmul_fast(base_q, q[qa_i:qa_i + 4], T))
+            return base_p, _quat_normalize(_qmul_fast(base_q, q[qa_i:qa_i + 4], T, pw))
         if joint in ("hinge", "revolute"):
             return base_p, _quat_normalize(_spin(base_q, ax[i][0], q[qa_i]))
         if joint in ("slide", "prismatic"):
-            return base_p + _qrot_const(ax[i][1], base_q) * q[qa_i].unsqueeze(0), base_q
+            return base_p + _qrot_const(ax[i][1], base_q, pw) * q[qa_i].unsqueeze(0), base_q
         assert joint == "fixed", joint
         return base_p, base_q
 
@@ -500,7 +497,7 @@ class DnModelMonitor:
 
         Mathematically identical to body_poses()/the per-body COM sum; only the grouping differs, so
         results match to float roundoff. With
-        DN_FK_COMPILE=1 the same function runs compiled (see __init__)."""
+        fk_compile (the default) the same function runs compiled (see __init__)."""
         # Compiled ONLY where it pays: a call whose output enters the backward. The op exists to cut autograd
         # nodes; a no-grad call (reset grounding, calibration, eval) has none, and the reset path calls with a
         # different batch size every time, which recompiled until dynamo's recompile limit killed the run
@@ -520,6 +517,7 @@ class DnModelMonitor:
 
     def _body_poses_subset_eager(self, q: torch.Tensor, bodies=(), need_com: bool = False):
         assert q.dim() == 2, q.shape
+        pw = self._fk_pointwise
         n_env = q.shape[1]
         dtype, device = q.dtype, q.device
         want = {int(b) for b in bodies}
@@ -544,8 +542,8 @@ class DnModelMonitor:
             if a < 0:                                  # welded straight to the world: the constant IS the frame
                 base_p, base_q = cp_all[f], cq_all[f]
             else:
-                base_p = pos[a] + _qrot_const(qa_all[f], quat[a])
-                base_q = _quat_normalize(_qmul_const(qm_all[f], quat[a]))
+                base_p = pos[a] + _qrot_const(qa_all[f], quat[a], pw)
+                base_q = _quat_normalize(_qmul_const(qm_all[f], quat[a], pw))
             pos[f], quat[f] = self._apply_joint_fast(f, self.bodies[f], base_p, base_q, q, K)
         for b in want:                                 # requested WELDED bodies: one constant compose
             if b in pos:
@@ -554,8 +552,8 @@ class DnModelMonitor:
             if a < 0:
                 pos[b], quat[b] = cp_all[b], cq_all[b]
             else:
-                pos[b] = pos[a] + _qrot_const(qa_all[b], quat[a])
-                quat[b] = _quat_normalize(_qmul_const(qm_all[b], quat[a]))
+                pos[b] = pos[a] + _qrot_const(qa_all[b], quat[a], pw)
+                quat[b] = _quat_normalize(_qmul_const(qm_all[b], quat[a], pw))
         com = None
         if need_com:
             frames = [t[0] for t in self._com_terms]
@@ -680,7 +678,7 @@ class DnModelMonitor:
 
     def body_twists_from_poses(self, pos, quat, q: torch.Tensor, qd: torch.Tensor, bodies):
         """World LINEAR and ANGULAR velocity `(v_b, w_b)` of `bodies` (see _body_twists_from_poses_eager). With
-        DN_TWIST_COMPILE=1 a call whose outputs enter the backward runs compiled, once per call signature; any
+        twist_compile (the default) a call whose outputs enter the backward runs compiled, once per call signature; any
         other call (no grad, eval, reset) stays eager, as body_poses_subset does."""
         if not (self._tw_compile and torch.is_grad_enabled() and (q.requires_grad or qd.requires_grad)):
             return self._body_twists_from_poses_eager(pos, quat, q, qd, bodies)

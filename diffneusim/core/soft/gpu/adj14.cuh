@@ -200,8 +200,8 @@ void adj14_control_step(int n, cudaStream_t st, const T* V, const T* rec, const 
 #endif
     attr = true;
   }
-  k_adj14<T><<<n, 32, sizeof(K14<T>), st>>>(V, rec, static_cast<long long>(n) * TL14.words, TL14.words, D16_X14_NS::NSUB, n,
-                                            static_cast<T>(D16_X14_NS::TIMESTEP), wq, wv, qbar, vbar, taub, flags, prof);
+  k_adj14<T><<<n, 32, sizeof(K14<T>), st>>>(V, rec, static_cast<long long>(n) * TL14.words, TL14.words, D16_X14_N(D16_X14_NS), n,
+                                            static_cast<T>(D16_X14_H(D16_X14_NS)), wq, wv, qbar, vbar, taub, flags, prof);
 }
 
 // one substep's VJP (the composition with the muscle_adj, substep k = nsub - 1 .. 0):
@@ -232,7 +232,7 @@ void adj14_substep(int n, cudaStream_t st, const T* V, const T* rec_k, const T* 
 #endif
     attr = true;
   }
-  k_adj14<T><<<n, 32, sizeof(K14<T>), st>>>(V, rec_k, 0, TL14.words, 1, n, static_cast<T>(D16_X14_NS::TIMESTEP), wq, wv, qbar, vbar,
+  k_adj14<T><<<n, 32, sizeof(K14<T>), st>>>(V, rec_k, 0, TL14.words, 1, n, static_cast<T>(D16_X14_H(D16_X14_NS)), wq, wv, qbar, vbar,
                                             taub, flags, prof, wq_add);
 }
 #endif

@@ -15,6 +15,9 @@
 //   rows        MuJoCo's limits (every limited hinge, coupled ones on their master: J = +-coef e_m) then contacts
 //   substep     the solve (core/soft/newton.h), then Euler with explicit damping (MuscleMimic's integrator)
 #include <cassert>
+#if defined(D16_ROM_KNEE_REFSAFE)
+#include <cstdlib>   // rom_knee14's std::abort
+#endif
 #include <cmath>
 #include <vector>
 
@@ -34,7 +37,11 @@ struct Body14 {
 struct DofEnt { int body; double coef; };
 struct Limit14 { int dof, qadr; double coef, range[2], solref[2], solimp[5], margin, diagA; };
 struct Spring14 { int dof, qadr; double k, rest; };
+#if defined(D16_ROM_KNEE_REFSAFE)   // X14_ROM_KNEE="refsafe": the spring's knee (rom_knee14, set when the law is read)
+struct BallRom14 { int qadr, dadr; double lo[3], hi[3], d_lim[3], exp_a, exp_w, beta, knee; };
+#else
 struct BallRom14 { int qadr, dadr; double lo[3], hi[3], d_lim[3], exp_a, exp_w, beta; };
+#endif
 
 struct Model14 {
   int nq = 0, nv = 0;
@@ -275,6 +282,24 @@ template <class S> void bias(const Model14& m, const std::vector<BodyState<S>>& 
 
 // the previous DiffNeuSim engine's ball_rom (its ball limit and passive force): intrinsic Z-X'-Y'' angles of the
 // ball's local rotation, an exponential spring past each bound, a damper gated by srelu', mapped back by E' (theta_dot = E w)
+#if defined(D16_ROM_KNEE_REFSAFE)
+// X14_ROM_KNEE="refsafe" (kp14.cuh's limexp and rom_knee): linear past the knee x / w = min(12, ln(w / (4 a iw h^2))) in place of 12,
+// iw the ball body's rotational invweight0, h the timestep: the spring's explicit step at omega h = 1/2 (MuJoCo's refsafe bound)
+inline double rom_knee14(const Model14& m, const BallRom14& r) {
+  int body = -1;
+  for (size_t b = 1; b < m.bodies.size(); ++b)
+    if (m.bodies[b].jtype == kBall && m.bodies[b].dadr == r.dadr) body = static_cast<int>(b);
+  if (body <= 0) std::abort();   // a ball_rom without its ball body: the law file is broken
+  const double k = std::log(r.exp_w / (4.0 * r.exp_a * m.bodies[body].invweight0[1] * m.timestep * m.timestep));
+  return k < 12.0 ? k : 12.0;
+}
+template <class S> inline S limexp(S x, double a, double w, double xc) {
+  const S u = x / S(w);
+  using std::exp;
+  if (u <= S(xc)) return S(a) * exp(u);
+  return S(a) * S(std::exp(xc)) * (S(1) + (u - S(xc)));
+}
+#else
 template <class S> inline S limexp(S x, double a, double w) {
   const double xc = 12;
   const S u = x / S(w);
@@ -282,6 +307,7 @@ template <class S> inline S limexp(S x, double a, double w) {
   if (u <= S(xc)) return S(a) * exp(u);
   return S(a) * S(std::exp(xc)) * (S(1) + (u - S(xc)));
 }
+#endif
 template <class S> inline S srelu_d(S x, double b) { using std::sqrt; return S(0.5) * (S(1) + x / sqrt(x * x + S(b * b))); }
 
 template <class S> void ball_rom_force(const BallRom14& r, const S* qpos, const S* qvel, S* tau) {
@@ -299,7 +325,11 @@ template <class S> void ball_rom_force(const BallRom14& r, const S* qpos, const 
   for (int k = 0; k < 3; ++k) {
     const S thd = E[3 * k] * om[0] + E[3 * k + 1] * om[1] + E[3 * k + 2] * om[2];
     const S dlo = S(r.lo[k]) - th[k], dhi = th[k] - S(r.hi[k]);
+#if defined(D16_ROM_KNEE_REFSAFE)
+    const S spring = limexp(dlo, r.exp_a, r.exp_w, r.knee) - limexp(dhi, r.exp_a, r.exp_w, r.knee);
+#else
     const S spring = limexp(dlo, r.exp_a, r.exp_w) - limexp(dhi, r.exp_a, r.exp_w);
+#endif
     const S eng = srelu_d(dlo, r.beta) + srelu_d(dhi, r.beta);
     sk[k] = spring - S(r.d_lim[k]) * thd * eng;
   }

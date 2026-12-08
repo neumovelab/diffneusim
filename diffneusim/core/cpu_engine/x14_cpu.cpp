@@ -157,7 +157,7 @@ template <class T> double run(void* h, int n, const void* q, const void* v, cons
   std::vector<int> nefc(N), order(N), nbig(1), niter(N), kflags(N), nls(N), nfact(N), stats(N * size_t(nsub) * kStatW);
   std::vector<uint32_t> flags(N);
   std::vector<long long> cycles(N);
-  CpuLaunch14<T> L{M, n, C(u), T(MD::TIMESTEP), dt_iters, tau.data(), hand.data(), nefc.data(), niter.data(), kflags.data(), flags.data(), stats.data()};
+  CpuLaunch14<T> L{M, n, C(u), T(D16_X14_H(MD)), dt_iters, tau.data(), hand.data(), nefc.data(), niter.data(), kflags.data(), flags.data(), stats.data()};
   if (rec_a) { if (steps != 1) std::abort(); L.rec_a = static_cast<T*>(rec_a); }   // one control step's substeps
   X14Bufs<T> B{};
   B.n = n; B.q = in_q.data(); B.v = in_v.data(); B.w = in_w.data(); B.lce = in_l.data(); B.a = in_a.data();
@@ -257,6 +257,14 @@ void x14cpu_hand_layout(int* o) {
 }
 // sizes: nq, nv, nm, hand words, nr fast, nrk big
 void x14cpu_sizes(int* o) { o[0] = NQ; o[1] = NV; o[2] = NM; o[3] = HL.words; o[4] = NR; o[5] = NRK; }
+// the Newton solve's iteration cap this library runs (x14_engine_kernels.cuh kNewtonIters) and the law's own
+int x14cpu_newton_iterations() { return kNewtonIters; }
+int x14cpu_law_iterations() { return MD::ITERATIONS; }
+// the substep this library runs (body14.cuh D16_X14_H / D16_X14_N: the law's, or X14_TIMESTEP / X14_NSUB's) and the law's own
+double x14cpu_timestep() { return static_cast<double>(D16_X14_H(MD)); }
+int x14cpu_nsub() { return D16_X14_N(MD); }
+double x14cpu_law_timestep() { return MD::TIMESTEP; }
+int x14cpu_law_nsub() { return MD::NSUB; }
 #ifdef D16_X14_MILLARD
 // present only in a Millard build (build.sh TAG OUT -DD16_X14_MILLARD): x14cpu.py runs a Millard case only on a library that has it, and a
 // Geyer case only on one that does not (the Geyer build's symbols are unchanged)

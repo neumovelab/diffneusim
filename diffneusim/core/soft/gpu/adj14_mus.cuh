@@ -63,7 +63,7 @@ void adj14_control_step_mus(int n, cudaStream_t st, const T* V, const js::soft::
 #endif
                             const T* rec, const T* a0, const T* u, const T* lce_out, const T* wq, const T* wv, const T* wlce,
                             const T* wact, T* qbar, T* vbar, T* lcebar, T* actbar, T* ubar, int* flags, const Adj14MusScratch<T>& s) {
-  constexpr int NSUB = D16_X14_NS::NSUB, W = TL14.words;
+  constexpr int NSUB = D16_X14_N(D16_X14_NS), W = TL14.words;
   static_assert(TL14.words == D16_BODY_TAPE_WORDS, "adj14_mus: the 14x record");
   const size_t nv = static_cast<size_t>(n) * D16_X14_NS::NV;
   cudaMemsetAsync(s.zq, 0, sizeof(T) * nv, st);
@@ -81,12 +81,12 @@ void adj14_control_step_mus(int n, cudaStream_t st, const T* V, const js::soft::
                                        k < NSUB - 1 ? static_cast<long long>(W) : static_cast<long long>(kAdj14NM), a0, kAdj14NM, u,
                                        kAdj14NM, k, ubar, kAdj14NM};
 #if defined(D16_BODY_MUS_SPLIT)   // narrow writes qmus, wide continues it
-    js::soft::gpu::launch_muscle_adj_taped_cls<T, D16_X14_NS::NQ, D16_X14_NS::NV, kAdj14NM>(mc, bl, tp, static_cast<T>(D16_X14_NS::TIMESTEP), n,
+    js::soft::gpu::launch_muscle_adj_taped_cls<T, D16_X14_NS::NQ, D16_X14_NS::NV, kAdj14NM>(mc, bl, tp, static_cast<T>(D16_X14_H(D16_X14_NS)), n,
                                                                                           s.taub, lnb, anb, s.qm[o], lb_out, ab_out, st);
     (void)t; (void)sl;   // the full tables: the reset's k_mus_equil only
 #else
     js::soft::gpu::launch_muscle_adj_taped<T, D16_BODY_NS, D16_BODY_MKD, D16_BODY_NSLOT, D16_X14_NS::NQ, D16_X14_NS::NV, kAdj14NM>(
-        t, sl, bl, tp, static_cast<T>(D16_X14_NS::TIMESTEP), n, s.taub, lnb, anb, s.qm[o], lb_out, ab_out, st);
+        t, sl, bl, tp, static_cast<T>(D16_X14_H(D16_X14_NS)), n, s.taub, lnb, anb, s.qm[o], lb_out, ab_out, st);
 #endif
     wadd = X14ADJ_PLANT == 51 ? s.zq : s.qm[o];   // (51: planted, the muscle path's q cotangent dropped)
     wq_k = s.qb[o]; wv_k = vb_out; lnb = lb_out; anb = ab_out;

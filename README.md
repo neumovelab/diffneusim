@@ -141,6 +141,7 @@ activations in [0, 1], `dt` the frame step in seconds. From the shell: `python -
 `python -m diffneusim.viz.viewer PATH`; `--sim` runs a shipped muscle body live on the CPU build of the engine (a C++ compiler is
 needed once to build it).
 
+
 ### Extension interface (C++ / CUDA)
 
 A CUDA extension outside the engine (the fused reward node of diffneusim-experiments, whose reward and observation headers ship with that
@@ -207,6 +208,7 @@ explicitly. The process variables stay environment variables: `OMP_NUM_THREADS`,
 `-ftrivial-auto-var-init=pattern`; with a compiler that lacks it (GCC < 12), build without it through the option
 `DN_CPU_NO_VARINIT=1` (or the viewer's `--cpu-no-varinit`); no environment variable is read for it. diffneusim-experiments's walking
 check builds without it, as the paper's reads were built.
+
 **An option set is the option the engine runs.** A value set through `diffneusim.options.set` is never replaced: setting another
 value for it is refused, and a `dn.Options` field left `None` (the default) keeps the set value, so `options.set(ENGINE14_KFIB="8")`
 followed by `Model.load(body)` runs 8 fibre iterations. A setting the model file carries (its option block) is refused when set
@@ -218,6 +220,15 @@ loaded in the process, for a job to assert what it runs (`tests/test_option_inte
 **Contact capacity.** A substep holds at most 64 contacts and 255 constraint rows (a condim-3 contact is 4 rows). Past either, the
 substep overflows: the forward holds that world's state and the adjoint refuses the window (`Tape.reset` raises), so a run stops
 rather than train on a wrong gradient (`Tape(..., on_adjoint_flag="drop_world")` drops such a world's gradient instead).
+
+**The Newton cap.** The contact solve of a 14x body stops at its law's iteration cap (6 for the `n6t12` floors, 4 for the plain
+`mmfloor` floors), or earlier at its tolerance. The cap is a setting of the model, as MuJoCo reads `iterations` from `<option>`: a
+`.dnmodel` may carry `"option": {"iterations": N}`, and `Model.load` builds the engine with that cap. The option block is how a run
+sets the cap: `X14_ITERATIONS` set directly is refused at `Model.load` unless the model's option block carries the same value, so a
+run's cap cannot differ from its model file. A model without it, every shipped model, runs its law's own cap, bit
+for bit as before. `Model.load` takes a shipped body's name, its `.dnmodel`, or a copy of that file that differs only in its option
+block (the engine is built for the shipped bodies). The loaded build reports the cap it runs, and a build whose cap is not the one asked
+for is refused; `m.iterations` is the cap. A solve that stops at its cap is counted per step (`tape.capped`); its gradient is kept.
 
 **The control step's substeps.** `"option": {"timestep": h, "nsub": N}` (both or neither) runs each control step as N substeps of h
 seconds in place of the law's 5 of 2 ms, a separate build (`m.timestep`, `m.nsub`; the same rules: from the model file only, refused

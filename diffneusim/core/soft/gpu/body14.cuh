@@ -45,3 +45,20 @@
 #error "a body header must define every D16_BODY_ value and D16_X14_NS (the generated body_<tag>.cuh)"
 #endif
 #endif
+// The control step's substep: the law's (D16_X14_NS::TIMESTEP, ::NSUB), or the model's substep option's (its option block's timestep and
+// nsub; engine14.py, Model.load): -DD16_X14_TIMESTEP=<seconds> -DD16_X14_NSUB=<substeps>. Every reader of the substep (the rigid step's h,
+// the ROM knee's, the muscle stage's dt check, the adjoint's NSUB and h) takes it through these; without the flags they expand to the
+// law's names, so the preprocessed source is today's, token for token. The reset's dt check keeps the law's timestep.
+#if defined(D16_X14_TIMESTEP)
+#if !defined(D16_X14_NSUB)
+#error "D16_X14_TIMESTEP: with D16_X14_NSUB"
+#endif
+#define D16_X14_H(ns) (D16_X14_TIMESTEP)
+#define D16_X14_N(ns) (D16_X14_NSUB)
+#else
+#if defined(D16_X14_NSUB)
+#error "D16_X14_NSUB: with D16_X14_TIMESTEP"
+#endif
+#define D16_X14_H(ns) ns::TIMESTEP
+#define D16_X14_N(ns) ns::NSUB
+#endif

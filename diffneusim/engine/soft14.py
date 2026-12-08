@@ -3,6 +3,7 @@ Builds the library on first use when it is older than its sources."""
 import ctypes
 import json
 import os
+from diffneusim import options
 from diffneusim.options import OPTIONS as _OPT
 
 import numpy as np
@@ -17,6 +18,7 @@ assert VARIANT in ("mm", "e0"), f"X14_VARIANT={VARIANT!r}: mm or e0"
 from diffneusim.engine import d16_body as BODY  # noqa: E402
 if BODY.PHASE_B and "-DD16_NV_GT64" not in EXTRA:   # a phase B body's CPU library is the D16_NV_GT64 variant, from the body build as on
     EXTRA = EXTRA + ["-DD16_NV_GT64"]                 # the GPU (d16_body.build_flags); no variable needs exporting
+EXTRA = EXTRA + [f for f in options.rom_knee_flags() if f not in EXTRA]   # X14_ROM_KNEE: the same law as the GPU's
 LAW = BODY.LAW if BODY.TAG else ROOT / "models" / "derived" / ("e0_14x_soft_law_f1c2243ae6be449e" + ("_mmfloor" if VARIANT == "mm" else "") + ".json")
 D = ctypes.POINTER(ctypes.c_double)
 I = ctypes.POINTER(ctypes.c_int)
@@ -30,6 +32,7 @@ def build():
         from diffneusim import _cache
         LIB = _cache.build_lib("build-soft", "libsoft14.so", SRC, ["c++", "-std=c++17", "-O2", "-fPIC", "-shared", "-pthread"] + EXTRA
                                + ["-I", str(ROOT / "core"), "-I", str(ROOT / "core" / "include"), str(SRC[0])])
+        options.record_build("libsoft14", EXTRA)   # diffneusim.compiled_options()
     return LIB
 
 
@@ -46,6 +49,8 @@ class Soft14:
         self.L = L = json.load(open(law_path))
         if iterations is not None:
             L["opt"]["iterations"] = int(iterations)
+        if options.substeps() is not None:   # X14_TIMESTEP / X14_NSUB: the same substeps as the GPU engine's (its law is read at run time)
+            L["opt"]["timestep"], L["opt"]["nsub"] = options.substeps()
         B = L["bodies"]
         self.nb, self.nq, self.nv = len(B), L["nq"], L["nv"]
         bint = np.zeros((self.nb, 6), np.int32); bdbl = np.zeros((self.nb, 24))

@@ -91,6 +91,9 @@ void s14_law(void* h, int ng, const int* g_int, const double* g_dbl, int np, con
   std::memcpy(m.gravity, opt_d, 3 * sizeof(double));
   m.timestep = opt_d[3]; m.impratio = opt_d[4]; m.tolerance = opt_d[5]; m.ls_tolerance = opt_d[6];
   m.iterations = opt_i[0]; m.ls_iterations = opt_i[1]; m.nsub = opt_i[2];
+#if defined(D16_ROM_KNEE_REFSAFE)   // X14_ROM_KNEE="refsafe": each ball_rom's knee, from its body's invweight0 and the timestep set above
+  for (X::BallRom14& x : m.roms) x.knee = X::rom_knee14(m, x);
+#endif
 }
 
 // the smooth terms at one state: xpos [nb][3], xquat [nb][4], xipos [nb][3], M [nv][nv], bias, passive, qfrc_smooth,

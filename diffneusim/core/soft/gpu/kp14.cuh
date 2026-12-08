@@ -251,15 +251,45 @@ template <class T> __device__ __forceinline__ void jfn_body(Shared14<T>& s, cons
 }
 
 // the hips' ball_rom (law14.h ball_rom_force, the previous DiffNeuSim engine's ball limit)
+#if defined(D16_ROM_KNEE_REFSAFE)
+// X14_ROM_KNEE="refsafe" (this build's -DD16_ROM_KNEE_REFSAFE; the default "legacy" compiles the #else below, unchanged): limexp turns
+// linear at the knee u = x / w = min(12, ln(w / (4 a iw h^2))), where the spring's explicit step reaches omega h = 1/2 (omega^2 =
+// (a / w) exp(u) iw, iw the ball body's rotational invweight0, h the substep): MuJoCo's refsafe bound for its soft constraints (a time
+// constant of at least two steps). Past u = ln(w / (a iw h^2)) + ln 4 the legacy spring's explicit step diverges (a hip 0.6 rad past
+// its rotation bound reached 8e11 rad/s in one control step); below the knee the arithmetic is the legacy law's. diffneusim/rom.py's
+// tolerance is the same knee in radians. law14.h and passive14_adj.h compute the same knee.
+template <class T> __device__ __forceinline__ T limexp(T x, T a, T w, T knee) {
+  const T u = x / w;
+  if (u <= knee) return a * exp(u);
+  return a * exp(knee) * (T(1) + (u - knee));
+}
+// ball r's body (the ball whose dofs start at the r-th ball_rom's dadr), from the generated tables at compile time
+constexpr int rom_body(int r) {
+  for (int b = 1; b < MD::NB; ++b)
+    if (MD::kJtype[b] == 1 && MD::kDadr[b] == MD::kRomDadr[r]) return b;
+  return -1;
+}
+constexpr int kRomBody0 = rom_body(0), kRomBody1 = rom_body(1);
+static_assert(MD::NROM == 2 && kRomBody0 > 0 && kRomBody1 > 0, "the two hips' ball_rom bodies");
+template <class T> __device__ __forceinline__ T rom_knee(const T* V, const T* rv, int r) {
+  const T iw = ldv(V, MD::O_BIW + 2 * (r == 0 ? kRomBody0 : kRomBody1) + 1), h = T(D16_X14_H(MD));
+  const T k = log(ldv(rv, 10) / (T(4) * ldv(rv, 9) * iw * h * h));
+  return k < T(12) ? k : T(12);   // a ternary: the CPU engine's fiber shim has an int min only
+}
+#else
 template <class T> __device__ __forceinline__ T limexp(T x, T a, T w) {
   const T u = x / w;
   if (u <= T(12)) return a * exp(u);
   return a * exp(T(12)) * (T(1) + (u - T(12)));
 }
+#endif
 template <class T> __device__ __forceinline__ T srelu_d(T x, T b) { return T(0.5) * (T(1) + x / sqrt(x * x + b * b)); }
 template <class T> __device__ void ball_rom(const Shared14<T>& s, const T* V, int r, T* tau) {
   const T* rv = V + MD::O_ROM + 12 * r;
   const int qa = MD::cRomQadr[r], da = MD::cRomDadr[r];
+#if defined(D16_ROM_KNEE_REFSAFE)
+  const T knee = rom_knee<T>(V, rv, r);
+#endif
   T q[4] = {s.qpos[qa], s.qpos[qa + 1], s.qpos[qa + 2], s.qpos[qa + 3]};
   qnorm(q);
   const T w = q[0], x = q[1], y = q[2], z = q[3];
@@ -273,7 +303,11 @@ template <class T> __device__ void ball_rom(const Shared14<T>& s, const T* V, in
   for (int k = 0; k < 3; ++k) {
     const T thd = E[3 * k] * om[0] + E[3 * k + 1] * om[1] + E[3 * k + 2] * om[2];
     const T dlo = ldv(rv, k) - th[k], dhi = th[k] - ldv(rv, 3 + k);
+#if defined(D16_ROM_KNEE_REFSAFE)
+    const T spring = limexp(dlo, ldv(rv, 9), ldv(rv, 10), knee) - limexp(dhi, ldv(rv, 9), ldv(rv, 10), knee);
+#else
     const T spring = limexp(dlo, ldv(rv, 9), ldv(rv, 10)) - limexp(dhi, ldv(rv, 9), ldv(rv, 10));
+#endif
     const T eng = srelu_d(dlo, ldv(rv, 11)) + srelu_d(dhi, ldv(rv, 11));
     sk[k] = spring - ldv(rv, 6 + k) * thd * eng;
   }

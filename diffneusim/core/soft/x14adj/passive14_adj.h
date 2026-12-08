@@ -60,12 +60,35 @@ template <class T, class S> DN_HOST_DEVICE inline void x14_qnorm(S* q) {
 }
 
 // law14.h limexp / srelu_d (kp14's): a exp(x / w) up to x / w = 12, linear past it; srelu' = (1 + x / sqrt(x^2 + b^2)) / 2
+#if defined(D16_ROM_KNEE_REFSAFE)
+// X14_ROM_KNEE="refsafe" (kp14.cuh's limexp and rom_knee): linear past the knee u = min(12, ln(w / (4 a iw h^2))) in place of 12
+template <class T, class S> DN_HOST_DEVICE inline S x14_limexp(S x, T a, T w, T knee) {
+  using js::so3::js_exp;
+  const S u = x / w;
+  if (x14val(u) <= knee) return a * js_exp(u);
+  return a * js_exp(knee) * (T(1) + (u - knee));
+}
+constexpr int x14_rom_body(int r) {
+  for (int b = 1; b < MD::NB; ++b)
+    if (MD::kJtype[b] == 1 && MD::kDadr[b] == MD::kRomDadr[r]) return b;
+  return -1;
+}
+constexpr int kX14RomBody0 = x14_rom_body(0), kX14RomBody1 = x14_rom_body(1);
+static_assert(MD::NROM == 2 && kX14RomBody0 > 0 && kX14RomBody1 > 0, "the two hips' ball_rom bodies");
+template <class T> DN_HOST_DEVICE inline T x14_rom_knee(const T* V, int r) {
+  const T* rv = V + MD::O_ROM + 12 * r;
+  const T iw = V[MD::O_BIW + 2 * (r == 0 ? kX14RomBody0 : kX14RomBody1) + 1], h = T(D16_X14_H(MD));
+  const T k = log(rv[10] / (T(4) * rv[9] * iw * h * h));
+  return k < T(12) ? k : T(12);
+}
+#else
 template <class T, class S> DN_HOST_DEVICE inline S x14_limexp(S x, T a, T w) {
   using js::so3::js_exp;
   const S u = x / w;
   if (x14val(u) <= T(12)) return a * js_exp(u);
   return a * js_exp(T(12)) * (T(1) + (u - T(12)));
 }
+#endif
 template <class T, class S> DN_HOST_DEVICE inline S x14_srelu_d(S x, T b) {
   using js::so3::js_sqrt;
   return T(0.5) * (T(1) + x / js_sqrt(x * x + b * b));
@@ -74,8 +97,13 @@ template <class T, class S> DN_HOST_DEVICE inline S x14_srelu_d(S x, T b) {
 // one ball_rom's generalized force, ADDED into tau[3] (the ball's dofs): rv = V + O_ROM + 12 r, quat (wxyz, not necessarily
 // unit: normalized here), om the ball's body-frame angular velocity. S = T (the forward) or Dual<T, N> (the VJP).
 // kDamp = false drops the velocity term (the planted-bug control only).
+#if defined(D16_ROM_KNEE_REFSAFE)
+template <class T, class S, bool kDamp = true>
+DN_HOST_DEVICE inline void x14_ball_rom_eval(const T* rv, const S* quat, const S* om, S* tau, T knee) {
+#else
 template <class T, class S, bool kDamp = true>
 DN_HOST_DEVICE inline void x14_ball_rom_eval(const T* rv, const S* quat, const S* om, S* tau) {
+#endif
   using js::so3::js_atan2; using js::so3::js_sqrt; using js::so3::js_sin; using js::so3::js_cos;
   S q[4] = {quat[0], quat[1], quat[2], quat[3]};
   x14_qnorm<T>(q);
@@ -89,7 +117,11 @@ DN_HOST_DEVICE inline void x14_ball_rom_eval(const T* rv, const S* quat, const S
   S sk[3];
   for (int k = 0; k < 3; ++k) {
     const S dlo = rv[k] - th[k], dhi = th[k] - rv[3 + k];
+#if defined(D16_ROM_KNEE_REFSAFE)
+    const S spring = x14_limexp(dlo, rv[9], rv[10], knee) - x14_limexp(dhi, rv[9], rv[10], knee);
+#else
     const S spring = x14_limexp(dlo, rv[9], rv[10]) - x14_limexp(dhi, rv[9], rv[10]);
+#endif
     if (kDamp) {
       const S thd = E[3 * k] * om[0] + E[3 * k + 1] * om[1] + E[3 * k + 2] * om[2];
       const S eng = x14_srelu_d(dlo, rv[11]) + x14_srelu_d(dhi, rv[11]);
@@ -111,7 +143,11 @@ template <class T> DN_HOST_DEVICE void passive14_damp_spring(const T* V, const T
 }
 template <class T> DN_HOST_DEVICE void ball_rom14(const T* V, int r, const T* q, const T* v, T* out) {
   const int qa = X14T(RomQadr)[r], da = X14T(RomDadr)[r];
+#if defined(D16_ROM_KNEE_REFSAFE)
+  x14_ball_rom_eval<T, T>(V + MD::O_ROM + 12 * r, q + qa, v + da, out + da, x14_rom_knee(V, r));
+#else
   x14_ball_rom_eval<T, T>(V + MD::O_ROM + 12 * r, q + qa, v + da, out + da);
+#endif
 }
 template <class T> DN_HOST_DEVICE void passive14(const T* V, const T* q, const T* v, T* out) {
   passive14_damp_spring(V, q, v, out);
@@ -144,7 +180,11 @@ DN_HOST_DEVICE void ball_rom14_vjp(const T* V, int r, const T* q, const T* v, co
     for (int j = 0; j < 4; ++j) qd[j].d[k] = T(0.5) * rr[j];
   }
   for (int k = 0; k < 3; ++k) { om[k] = D(v[da + k]); om[k].d[3 + k] = T(1); tau[k] = D(T(0)); }
+#if defined(D16_ROM_KNEE_REFSAFE)
+  x14_ball_rom_eval<T, D, X14ADJ_PLANT != 1>(V + MD::O_ROM + 12 * r, qd, om, tau, x14_rom_knee(V, r));
+#else
   x14_ball_rom_eval<T, D, X14ADJ_PLANT != 1>(V + MD::O_ROM + 12 * r, qd, om, tau);
+#endif
   for (int k = 0; k < 3; ++k) {
     T gq = T(0), gv = T(0);
     for (int i = 0; i < 3; ++i) { gq = gq + lam[da + i] * tau[i].d[k]; gv = gv + lam[da + i] * tau[i].d[3 + k]; }

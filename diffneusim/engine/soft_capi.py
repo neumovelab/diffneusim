@@ -4,7 +4,6 @@ models/derived/unitree_g1_soft_law.json. Builds the library on first use when it
 import ctypes
 import json
 import os
-from diffneusim.options import OPTIONS as _OPT
 import pathlib
 
 import numpy as np
@@ -16,9 +15,9 @@ SRC = [ROOT / "bindings" / "soft_capi.cpp"] + sorted((ROOT / "core" / "soft").gl
 EXTRA = os.environ.get("SOFT_CAPI_EXTRA", "").split()
 LIB = None   # set by build(): the library in the user's build cache (diffneusim._cache), never inside the package
 LAW_PROD = ROOT / "models" / "derived" / "unitree_g1_soft_law.json"
-# D16_G1_LAW: another law file for the same G1 (a floor-only law, for example); soft_engine.py asserts
-# that it differs from the production law in its pairs only. Unset: the production law, as before.
-LAW = pathlib.Path(_OPT["D16_G1_LAW"]) if _OPT.get("D16_G1_LAW") else LAW_PROD
+# the G1's law file, its model: Soft(law_path) and g1_law.CpuLaw / GpuLaw(..., law_path=...) take another one (a floor-only law, for
+# example; the GPU extension serves one that differs from this in its pairs only, soft_engine.load_ext). Unset: this one.
+LAW = LAW_PROD
 
 D = ctypes.POINTER(ctypes.c_double)
 I = ctypes.POINTER(ctypes.c_int)

@@ -20,8 +20,9 @@ from diffneusim.model.dnmodel import model_dims, parse as read_model
 __all__ = ["read_model", "fuse_fixed_bodies", "read_case", "read_law", "model_dims", "bodies", "body_info", "body_of", "body_path",
            "model_option", "resolve_body", "write_model"]
 
-OPTION_KEYS = ("iterations", "timestep", "nsub", "fk_compile", "fk_pointwise", "twist_compile",
-               "rom_knee")   # a .dnmodel's "option" block: the engine settings the model carries, as MuJoCo's <option>
+OPTION_KEYS = ("iterations", "fibre_newton_iters", "timestep", "nsub", "fk_compile", "fk_pointwise", "twist_compile", "rom_knee",
+               "reset_rounds", "reset_schedule", "reset_f32", "floor")   # a .dnmodel's "option" block: the engine settings the model
+                                                                         # carries, as MuJoCo's <option>
 KINEMATICS_KEYS = ("fk_compile", "fk_pointwise", "twist_compile")   # the option block's kinematics switches (booleans; default true)
 # the blocks a copy of a shipped body's model may add (resolve_body): its options
 MODEL_BLOCKS = ("option",)
@@ -76,7 +77,14 @@ def model_option(path):
     eager), for calls whose outputs enter the backward; the paper's values are all false (diffneusim.options.FAST_DEFAULTS). They change
     the kinematics' rounding, not the engine's step. rom_knee: the hips' range spring past its bound, "legacy" (the default, every
     release's law) or "refsafe" (linear past the knee where its explicit step reaches omega h = 1/2, stable far past the bound;
-    diffneusim.rom); Model.load sets X14_ROM_KNEE from it. Another key is refused."""
+    diffneusim.rom); Model.load sets X14_ROM_KNEE from it. fibre_newton_iters: the fibre solve's fixed Newton count in the step and
+    the reset, a positive integer (Model.load sets ENGINE14_KFIB from it; without it 6, every release's). reset_rounds: the reset's
+    fibre equilibrium rounds, a positive integer (without it 8, every release's); reset_schedule instead: the reset's launches of the
+    fibre solve as [[rounds, dt], ...] (rounds a positive integer, dt a positive number of seconds; the first from the seed, the rest in
+    place; a Millard case's: Model.load sets X14_MILLARD_EQUIL_SCHEDULE); reset_f32: true runs that schedule's rounds at a float32
+    engine's own precision (without it, or false, on float64 copies; Model.load sets X14_MILLARD_RESET_F32). floor: the contact floor,
+    one of the body's other floor builds by its suffix (models/BODIES.toml "floors", e.g. "rhlsdef_n6t12"; without it the body's own).
+    Another key is refused."""
     o = read_model(path).get("option", {})
     assert isinstance(o, dict), f"{path}: \"option\" is an object, got {o!r}"
     unknown = sorted(set(o) - set(OPTION_KEYS))
@@ -95,6 +103,18 @@ def model_option(path):
     for k in KINEMATICS_KEYS:
         if k in o:
             assert isinstance(o[k], bool), f"{path}: option {k} is true or false, got {o[k]!r}"
+    for k in ("fibre_newton_iters", "reset_rounds"):
+        if k in o:
+            assert isinstance(o[k], int) and not isinstance(o[k], bool) and o[k] > 0, f"{path}: option {k} is a positive integer, got {o[k]!r}"
+    if "reset_schedule" in o:
+        from diffneusim.options import schedule_option
+        schedule_option(o["reset_schedule"], f"{path}: option reset_schedule")
+        assert "reset_rounds" not in o, f"{path}: options reset_rounds and reset_schedule: the schedule sets the rounds, give one of them"
+    if "reset_f32" in o:
+        assert isinstance(o["reset_f32"], bool), f"{path}: option reset_f32 is true or false, got {o['reset_f32']!r}"
+        assert not o["reset_f32"] or "reset_schedule" in o, f"{path}: option reset_f32 sets the precision of reset_schedule's rounds: give the schedule too"
+    if "floor" in o:
+        assert isinstance(o["floor"], str) and o["floor"], f"{path}: option floor is a floor build's suffix (a string), got {o['floor']!r}"
     return dict(o)
 
 

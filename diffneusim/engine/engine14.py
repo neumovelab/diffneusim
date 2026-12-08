@@ -43,7 +43,7 @@ SIZE_FIELDS = ("nq", "nv", "nm", "nb", "npr", "nsub", "ns", "mkd", "nslot")   # 
 # 1.4e-11 F_max on the case's warm states and 5.4e-6 on the jump clip's cold starts (CPU f64, 8 + 4 rounds). Geyer's reset keeps DT and its
 # 8 damped rounds (by design: not the isometric root; the census needed up to 1,229 rounds for that), so its call is unchanged.
 EQUIL_DT_MILLARD, EQUIL_POLISH_MILLARD = (0.1, 2.0), 4
-# ENGINE14_KFIB=n: the fibre's Newton count for this process (eval-only). Unset: KFIB.
+# ENGINE14_KFIB=n: the fibre's Newton count for this process (the model option fibre_newton_iters, which Model.load sets). Unset: KFIB.
 KFIB_RUN = int(_OPT.get("ENGINE14_KFIB", str(KFIB)))
 assert KFIB_RUN >= 1, KFIB_RUN
 # X14_ROM_KNEE: the hips' ball_rom spring past its bound, "legacy" (the default, every release's law) or "refsafe" (linear past the knee

@@ -56,8 +56,8 @@ class CpuJacLaw:
     outputs: the next state's tangent at the output qpos, its velocities, and the tracked frames with raw quaternions), built from
     the batched JVP, 4 directions per call. For tests and the GPU gate at small n only."""
 
-    def __init__(self, bodies, slots=1):
-        self.cpu = G.CpuLaw(bodies)
+    def __init__(self, bodies, slots=1, law_path=None):
+        self.cpu = G.CpuLaw(bodies, law_path=law_path)   # law_path: the G1's law file (None: the production law)
         self.soft, self.bodies = self.cpu.soft, self.cpu.bodies
         self.J = [None] * slots
 

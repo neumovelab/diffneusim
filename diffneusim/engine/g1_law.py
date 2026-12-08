@@ -127,11 +127,12 @@ class GpuLaw:
     is allocated here once, so step() and adjoint() only launch (graph-capturable). Outputs are views of slot buffers: a caller that
     keeps them past the slot's next use clones them."""
 
-    def __init__(self, n, bodies, slots=1, tape=False, device="cuda", com_dr=False):
+    def __init__(self, n, bodies, slots=1, tape=False, device="cuda", com_dr=False, law_path=None):
         from diffneusim.engine import soft_engine as SE  # noqa: E402
         self.SE = SE
         self.com_dr = bool(com_dr)                    # COMDR: the deck-only macro build
-        self.ext, self.soft = SE.load_ext(True, comdr=self.com_dr)
+        # law_path: the G1's law file (None: the production law); another one differs from it in its contact pairs only (load_ext)
+        self.ext, self.soft = SE.load_ext(True, comdr=self.com_dr, law_path=law_path)
         self.n, self.slots, self.taped = int(n), int(slots), bool(tape)
         K = int(self.ext.tail()[0])
         cc = tuple(torch.cuda.get_device_capability(torch.device(device)))

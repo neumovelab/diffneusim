@@ -9,23 +9,43 @@ that refuse a run which would otherwise go on with a wrong state or gradient.
 ### Settings in the model file
 
 - **The model's option block.** A copy of a shipped body's `.dnmodel` with an `"option"` block, as MuJoCo reads `<option>`, carries
-  the settings that change results. `diffneusim.model.write_model(path, body, option)` writes one and `Model.load(path)` loads it:
+  every setting that changes results; none is set only through an API call or the environment.
+  `diffneusim.model.write_model(path, body, option)` writes one and `Model.load(path)` loads it:
   - `iterations`: the contact solve's Newton iteration cap (without it, the law's own cap, `m.iterations`).
+  - `fibre_newton_iters`: the fibre solve's fixed Newton count in the step and the reset (6, `m.opt`). It was `ENGINE14_KFIB` and
+    `dn.Options(fibre_newton_iters=...)`. The CPU reference (`engine/x14cpu.py`) now runs the same count as the GPU engine.
+  - `reset_rounds` (8), or a Millard case's `reset_schedule` (`[[rounds, dt], ...]`, the reset's launches of the fibre solve) with
+    `reset_f32` (its rounds at a float32 engine's precision instead of on float64 copies): the reset's fibre equilibrium (`m.opt`).
+    They were `dn.Options(reset_rounds=..., millard_schedule=..., millard_f32=...)` and the engine options
+    `X14_MILLARD_EQUIL_SCHEDULE` and `X14_MILLARD_RESET_F32`.
+  - `floor`: the contact floor, one of the body's floor builds (`models/BODIES.toml` `floors`). It was `Model.load(body, floor=...)`.
   - `timestep` and `nsub`: each control step as `nsub` substeps of `timestep` seconds in place of the law's 5 of 2 ms, the control
     step's 10 ms unchanged (`m.timestep`, `m.nsub`). Fewer substeps cost less and change the physics: a training option.
   - `rom_knee`: the hips' range spring past its bound, `"legacy"` (the default, every release's law) or `"refsafe"` (linear past the
     point where its explicit step stops being stable, so a hip far past its range stays bounded, `m.rom_knee`).
   - `fk_compile`, `fk_pointwise` and `twist_compile`: `dn.kinematics(m)`'s compiled forms (true when left out). The paper's eager forms
     are all three false (`diffneusim.options.FAST_DEFAULTS`).
-- Each engine setting is its own build. The loaded build reports what it runs and a mismatch is refused. Setting one of them another
-  way (`diffneusim.options.set`, `dn.Options`) to a value the model file does not carry is refused, so a run's settings are its model
-  file's. `diffneusim.compiled_options()` lists the compiler flags of every engine build in the process.
+- Each engine setting is its own build, or a count the engine is given. The loaded engine reports what it runs (its build's flags,
+  and `Data` reads back the fibre count, the reset schedule and its precision) and a mismatch is refused. Setting one of them another
+  way (`diffneusim.options.set`) to a value the model file does not carry is refused, so a run's settings are its model file's; the
+  former `dn.Options` fields and `Model.load(floor=...)` are refused with the model option that took their place, and `m.opt` is
+  read-only. `diffneusim.compiled_options()` lists the compiler flags of every engine build in the process.
+- **The state's precision** stays a `Data` choice (`dtype`: float32, the fast default, or float64, the reference), as MuJoCo's
+  precision is its build's: `d.dtype` reports it, and `dn.settings(m, d)` returns the run's settings for its log (the model file, its
+  body and build, every option-block key with the value the run uses, the precision).
+- Settings that change no result stay engine options: the tape's budget `X14_TAPE_BUDGET_GB` (it admits or refuses a window; a window
+  under 16 and under 70 GB is bit for bit the same, end state and every gradient), the viewer's float64 live simulation
+  `DN_VIEW_CPU_F64` (its label names the precision) and `DN_CPU_NO_VARINIT`. `X14_VARIANT` selects the bodiless 14x law of the
+  engine's own tests, which no body reads; `Model.load` refuses another value.
 - **The render look is a render option.** The viewer and the offline renderer draw on white by default: a white backdrop, a light
   floor grid, soft shadows and a key light that follows the camera. `RenderOptions(look="studio")` (the viewer's and `to_mp4`'s
   `--look studio`) gives the dark studio look. A record may carry its own backdrop as MuJoCo's skybox (`write_dnrec(...,
   skybox=(rgb1, rgb2))`), and `RenderOptions.background` (`to_mp4 --background r,g,b`) sets one flat colour.
-- `DN_FK_COMPILE`, `DN_FK_POINTWISE`, `DN_TWIST_COMPILE` and `DN_RENDER_LOOK` are no longer engine options: `diffneusim.options.set`
-  and the environment check refuse them and name the model or render option that replaced each.
+- `DN_FK_COMPILE`, `DN_FK_POINTWISE`, `DN_TWIST_COMPILE`, `DN_RENDER_LOOK`, `D16_G1_LAW` and `DN_VIEW_FIBER_INIT_ITERS` are no longer
+  engine options: `diffneusim.options.set` and the environment check refuse them and name what replaced each (the G1's law file is
+  given where the law is made, `g1_law.CpuLaw` / `GpuLaw(..., law_path=...)`, one per process on the GPU; the viewer's live
+  simulation resets with the model's `reset_rounds`). In the environment, an engine option the model file sets is refused with its
+  model option.
 
 ### Checks on by default
 

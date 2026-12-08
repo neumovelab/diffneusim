@@ -65,7 +65,8 @@ k = calls[-1]
 {post}
 print("RESULT " + json.dumps(dict(name=k["name"], flags=k["extra_cuda_cflags"], hashed=hashed[-1],
                                   other={{x: k[x] for x in k if x not in ("name", "extra_cuda_cflags")}}, rom_knee=m.rom_knee,
-                                  kfib=m.opt.fibre_newton_iters, compiled=dn.compiled_options(), options=O.current())))
+                                  kfib=m.opt.fibre_newton_iters, compiled=dn.compiled_options(), options=O.current(),
+                                  settings=dn.settings(m))))
 '''
 
 
@@ -103,10 +104,18 @@ def test_name_hashes_exactly_the_flags_given_to_load(default):
     assert default["name"] == "soft14_engine_" + default["name"].rsplit("_", 1)[1]
 
 
-@pytest.mark.parametrize("case, kw, flag", [
-    ("another body", dict(body="M290C-SRC"), None),
+def _copy_of(tmp_path, body, option, name="opt"):
+    p = str(tmp_path / f"{body}_{name}.dnmodel")
+    return p, f'from diffneusim.model import write_model; write_model({p!r}, {body!r}, {option!r})'
+
+
+@pytest.mark.parametrize("case, option, body, flag", [
+    ("another body", None, "M290C-SRC", None),
 ])
-def test_each_compile_time_option_changes_the_name(default, case, kw, flag):
+def test_each_compile_time_option_changes_the_name(default, tmp_path, case, option, body, flag):
+    kw = dict(body=body)
+    if option is not None:
+        kw["body"], kw["pre"] = _copy_of(tmp_path, body, option)
     r = run(**kw)
     assert r["name"] != default["name"], case
     assert r["hashed"] == r["flags"], case
@@ -154,17 +163,11 @@ def test_rom_knee_outside_the_model_file_is_refused(tmp_path):
     assert r["rom_knee"] == "refsafe"
 
 
-def test_model_load_keeps_an_explicit_option():
-    """an option set explicitly is the one the engine runs: Model.load without opt keeps it"""
-    r = run(pre='O.set(ENGINE14_KFIB="8")')
-    assert r["kfib"] == 8 and r["options"]["ENGINE14_KFIB"] == "8"
-
-
 def test_a_different_value_is_refused():
-    err = run(pre='O.set(ENGINE14_KFIB="8")', opt=', opt=dn.Options(fibre_newton_iters=6)', ok=False)
-    assert "never replaced" in err and "ENGINE14_KFIB" in err
     err = run(pre='O.set(X14_ROM_KNEE="refsafe"); O.set(X14_ROM_KNEE="legacy")', ok=False)
     assert "never replaced" in err
+    err = run(pre='O.set(ENGINE14_KFIB="8"); O.set(ENGINE14_KFIB="6")', ok=False)
+    assert "never replaced" in err and "ENGINE14_KFIB" in err
 
 
 def test_compile_time_change_after_import_is_refused():
@@ -174,6 +177,74 @@ def test_compile_time_change_after_import_is_refused():
     assert "could not take effect" in err and "X14_VARIANT" in err
     run(post='O.set(X14_VARIANT="mm")')   # its default, the value the engine read: no change
 
+
+# ---- 4b. the settings that change results come from the model file only ----
+def test_fibre_count_from_the_model_file(default, tmp_path):
+    """the fibre solve's fixed Newton count from the model file (its only way in): ENGINE14_KFIB, m.opt and the CPU reference's count
+    follow it; the build is the default's (the count is a run-time argument of the kernels)"""
+    p, pre = _copy_of(tmp_path, BODY, {"fibre_newton_iters": 8})
+    r = run(pre=pre, body=p, post="from diffneusim.engine import x14cpu; assert (E.KFIB_RUN, x14cpu.KFIB) == (8, 8), (E.KFIB_RUN, x14cpu.KFIB)")
+    assert r["kfib"] == 8 and r["options"]["ENGINE14_KFIB"] == "8" and r["name"] == default["name"]
+
+
+def test_reset_from_the_model_file(tmp_path):
+    """the reset's schedule and its precision from the model file: on a Millard case X14_MILLARD_EQUIL_SCHEDULE and X14_MILLARD_RESET_F32,
+    m.opt carrying them; m.opt is read-only; the schedule and reset_f32 are a Millard case's"""
+    p, pre = _copy_of(tmp_path, BODY, {"reset_schedule": [[8, 0.002]], "reset_f32": True})
+    r = run(pre=pre, body=p, post="assert (m.opt.reset_schedule, m.opt.reset_f32, m.opt.reset_rounds) == (((8, 0.002),), True, 8), m.opt")
+    assert r["options"]["X14_MILLARD_EQUIL_SCHEDULE"] == "8:0.002" and r["options"]["X14_MILLARD_RESET_F32"] == "1"
+    p, pre = _copy_of(tmp_path, BODY, {"reset_rounds": 4}, "rounds")
+    assert run(pre=pre, body=p, post="assert m.opt.reset_rounds == 4, m.opt")["options"]["X14_MILLARD_RESET_F32"] == "0"
+    err = run(post="m.opt.reset_rounds = 4", ok=False)
+    assert "m.opt.reset_rounds = 4: the model's settings are read-only" in err, err[-2000:]
+    p, pre = _copy_of(tmp_path, "G356-SRC", {"reset_schedule": [[8, 0.1]], "reset_f32": True})
+    err = run(pre=pre, body=p, ok=False)
+    assert "option reset_schedule is a Millard case's" in err, err[-2000:]
+
+
+def test_floor_from_the_model_file(tmp_path):
+    """the contact floor from the model file: its build; Model.load(floor=) may only repeat it; a floor the body has no build of is
+    refused"""
+    p, pre = _copy_of(tmp_path, "G356-SRC", {"floor": "rampsb3l_n6t12"})
+    post = "assert (m.build, m.floor) == ('a944653edd64_mmfloor_rampsb3l_n6t12', 'rampsb3l_n6t12'), (m.build, m.floor)"
+    r = run(pre=pre, body=p, post=post)
+    assert r["options"]["D16_BODY"] == "a944653edd64_mmfloor_rampsb3l_n6t12" and r["settings"]["option"]["floor"] == "rampsb3l_n6t12"
+    run(pre=pre, body=p, opt=', floor="rampsb3l_n6t12"', post=post)
+    p, pre = _copy_of(tmp_path, "G356-SRC", {"floor": "rhlsdef_n6t12"}, "nofloor")
+    err = run(pre=pre, body=p, ok=False)
+    assert "no floor 'rhlsdef_n6t12' among G356-SRC's builds" in err, err[-2000:]
+
+
+def test_settings_outside_the_model_file_are_refused(tmp_path):
+    """each such setting given another way is refused, naming its model option: set directly (diffneusim.options.set) to a value the
+    model file does not carry, as a former Options field, or as Model.load(floor=); the same value as the model's is accepted"""
+    err = run(pre='O.set(ENGINE14_KFIB="8")', ok=False)
+    assert "ENGINE14_KFIB='8' is set, but" in err and "fibre_newton_iters" in err, err[-2000:]
+    p, pre = _copy_of(tmp_path, BODY, {"fibre_newton_iters": 8})
+    assert run(pre=pre + '; O.set(ENGINE14_KFIB="8")', body=p)["kfib"] == 8
+    for name, value, key in (("X14_MILLARD_EQUIL_SCHEDULE", "8:0.002", "reset_schedule"), ("X14_MILLARD_RESET_F32", "1", "reset_f32")):
+        err = run(pre=f"O.set({name}={value!r})", ok=False)
+        assert f"{name}={value!r} is set, but" in err and key in err, (name, err[-2000:])
+    for field, value, key in (("fibre_newton_iters", 8, "fibre_newton_iters"), ("reset_rounds", 4, "reset_rounds"),
+                              ("millard_schedule", ((8, 0.002),), "reset_schedule"), ("millard_f32", True, "reset_f32")):
+        err = run(opt=f", opt=dn.Options({field}={value!r})", ok=False)
+        assert f"Options({field}={value!r})" in err and f"model option {key}" in err, (field, err[-2000:])
+    run(opt=", opt=dn.Options()")   # every field left None: no setting
+    err = run(body="G356-SRC", opt=', floor="rampsb3l_n6t12"', ok=False)
+    assert "Model.load(floor='rampsb3l_n6t12')" in err and "model option floor" in err, err[-2000:]
+    err = run(pre='O.set(X14_VARIANT="e0")', ok=False)
+    assert "X14_VARIANT='e0' is set" in err and "model option floor" in err, err[-2000:]
+
+
+def test_settings_record_every_option(tmp_path):
+    """dn.settings(m): every key of the option block with the value the run uses (the defaults filled in), and the model it came from"""
+    from diffneusim.model import OPTION_KEYS
+    p, pre = _copy_of(tmp_path, BODY, {"fibre_newton_iters": 8, "rom_knee": "refsafe"})
+    s = run(pre=pre, body=p)["settings"]
+    assert sorted(s["option"]) == sorted(OPTION_KEYS) and s["model_file"] == p and s["body"] == BODY and "precision" not in s
+    assert s["option"] == dict(iterations=6, fibre_newton_iters=8, timestep=0.002, nsub=5, fk_compile=True, fk_pointwise=True,
+                               twist_compile=True, rom_knee="refsafe", reset_rounds=8, reset_schedule=None, reset_f32=False,
+                               floor=None), s["option"]
 
 # ---- 5. every option-like name the package names is one the engine reads, or says what else it is ----
 # an option-like name: X14_*, DN_*, D16_*, ENGINE14_*, FULLBODY_*, SOFT14_*, SOFT_CAPI_* in the package's code, docstrings, comments,

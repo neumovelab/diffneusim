@@ -2,9 +2,10 @@
 LiveSim14 has the interface the viewer drives (reset, set_pin, step, finite, q_np, act_np, contact_np and the attributes it reads) and runs a
 shipped muscle body (models/BODIES.toml) on its paper build (the body's tag) and its muscle case, one 2 ms substep per step, u held between
 steps.
-  - The start state is the viewer's pose, v = 0, warm 0, a = A0, and the fibres at k_mus_equil's equilibrium (8 rounds, as the training
-    env's reset).
-  - Precision: f32 (the production engine's) unless DN_VIEW_CPU_F64=1.
+  - The start state is the viewer's pose, v = 0, warm 0, a = A0, and the fibres at k_mus_equil's equilibrium (the model's reset rounds,
+    its option reset_rounds: a shipped body's 8, as the training env's reset).
+  - Precision: f32 (the production engine's) unless DN_VIEW_CPU_F64=1 (a viewer setting, as Data's dtype is the training state's; the
+    label the viewer prints names it).
   - Not wired: the contact-force arrows (ncon = 0 here) and PD actuators (the muscle bodies have none).
   - The CPU engine library is built once per source or compiler change into $XDG_CACHE_HOME/diffneusim/cpu_engine (default
     ~/.cache/diffneusim; needs a C++ compiler, CXX)."""
@@ -68,6 +69,8 @@ class LiveSim14:
         self.has_muscle = True
         self.label = f"{LABEL}, {name}" + (" f64" if self.prec else " f32")
         self.jm = jm
+        from diffneusim.model import model_option
+        self.reset_rounds = int(model_option(dnmodel_path).get("reset_rounds", 8))   # the model's (a shipped body: 8)
         self.dt = self.fixed_dt
         lo_case = np.asarray(self.E.keep[1], np.float64)   # TABLE[1] = lopt, in the case's muscle order
         from diffneusim.viz.dnrec_io import muscle_l_opts
@@ -93,9 +96,8 @@ class LiveSim14:
         self.w = np.zeros((1, self.nv), self.ft)
         self.a = np.full((1, self.nm), self.A0, self.ft)
         self._apply_pin()
-        n = int(_OPT.get("DN_VIEW_FIBER_INIT_ITERS", "8"))
         seed = self.l_opt.reshape(1, -1).copy()
-        self.lce = self.E.equil(self.q, seed, self.a, outer=n) if n > 0 else seed
+        self.lce = self.E.equil(self.q, seed, self.a, outer=self.reset_rounds)
 
     def set_pin(self, q_idx=None, q_val=None, v_idx=None):
         """as LiveSim.set_pin: hold coordinates kinematically and zero their velocity dofs (here in the law's chart; zero is zero in both)"""

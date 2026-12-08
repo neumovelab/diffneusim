@@ -33,21 +33,29 @@ ROWS_ARCHS = {(9, 0)}   # the devices whose production dispatch is the row order
 _EXT = {}
 
 
-def load_ext(fmad=True, verbose=False, init=True, comdr=False):
+_LAW = []   # the law file the extension's model handle holds (the first init): one per process
+
+
+def load_ext(fmad=True, verbose=False, init=True, comdr=False, law_path=None):
     """build (once per flag set) and load the extension; init=False only builds (a CPU prebuild with CUDA hidden). comdr: the
     deck-only COMDR build (-DD16_G1_COMDR: a per-world CoM offset of the anchor body), set only by
-    this argument (no environment variable), its own library name and cache key"""
+    this argument (no environment variable), its own library name and cache key. law_path: the G1's law file, its model (None: the
+    production law, soft_capi.LAW): another one that differs from it in its contact pairs only (a floor-only law, say), which the
+    extension's model handle then holds for the process; a second law in one process is refused"""
+    alt_law = pathlib.Path(law_path).resolve() if law_path is not None else soft_capi.LAW.resolve()
+    assert not init or not _LAW or _LAW[0] == alt_law, (f"one G1 law per process: the extension's model handle holds {_LAW[0]}, and "
+                                                         f"{alt_law} would replace it for every law made (start another process)")
     key = (bool(fmad), bool(comdr))
     if key in _EXT:
         return _EXT[key]
     law = ROOT / "models" / "derived" / "unitree_g1_soft_law.json"
     assert hashlib.sha256(law.read_bytes()).hexdigest()[:12] == MODEL_ID.split("_")[-1], "the law JSON is not the generated header's"
-    if soft_capi.LAW != law:   # D16_G1_LAW: the same G1 with other contact pairs. The header holds no pair or geom
+    if alt_law != law.resolve():   # the same G1 with other contact pairs (law_path). The header holds no pair or geom
         # data and L2 reads the pair table at run time (np <= kV2NP), so this build serves it if everything but the pairs is equal
         import json
-        alt, prod = json.loads(soft_capi.LAW.read_text()), json.loads(law.read_text())
+        alt, prod = json.loads(alt_law.read_text()), json.loads(law.read_text())
         strip = lambda d: {k: v for k, v in d.items() if k not in ("pairs", "derived")}  # noqa: E731
-        assert strip(alt) == strip(prod), f"{soft_capi.LAW} differs from the production law beyond its pairs"
+        assert strip(alt) == strip(prod), f"{alt_law} differs from the production law beyond its pairs"
         assert len(alt["pairs"]) <= len(prod["pairs"]), "more pairs than the compiled capacity"
     # an engine cache: D16_ENGINE_SRC_ROOT names ONE canonical tree per engine source hash, so the
     # sources and include paths torch's JIT keys on are the same for every commit with this engine (built once, reused). Fail fast if its
@@ -85,9 +93,10 @@ def load_ext(fmad=True, verbose=False, init=True, comdr=False):
     # the CPU law's handle is built by soft_capi.cpp INSIDE this extension (the same Model the kernels read)
     soft_capi.LIB = pathlib.Path(ext.__file__)
     soft_capi.build = lambda: None
-    s = soft_capi.Soft()
+    s = soft_capi.Soft(alt_law)
     rb = torch.tensor([g["rbound"] for g in s.L["geoms"]], dtype=torch.float32)
     ext.init(int(s.h.value), rb)
+    _LAW[:1] = [alt_law]
     _EXT[key] = (ext, s)
     return ext, s
 

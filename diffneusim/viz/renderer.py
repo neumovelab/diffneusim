@@ -172,7 +172,15 @@ def _paper_depth(ctx, scene, cam, proj, w, h, fi, bg):
     scene._paper_depth_fbo.use()
     ctx.clear(*bg)
     ground, scene.ground = scene.ground, None             # the body alone: the crease shading never touches the floor
+    # nor the world body's static geoms (terrain boxes). A surface that runs past the depth cap (dist + 0.7 m) creases along
+    # that iso-depth line, the reason the floor is left out: on the stairs it drew a dark line across every tread and the landing
+    world = [g for g in scene.geoms if g["body"] == 0]
+    groups = [g["group"] for g in world]
+    for g in world:
+        g["group"] = -1                                    # (never an enabled group)
     scene.render(fi, cam.view(), proj, cam.eye())
+    for g, grp in zip(world, groups):
+        g["group"] = grp
     scene.ground = ground
     d = np.frombuffer(scene._paper_depth_tex.read(alignment=1), dtype="f4").reshape(h, w)
     z = proj[2, 3] / (proj[2, 2] + (2.0 * d - 1.0))       # ndc = -P22 - P23 / z_eye with z_eye < 0, so the distance in front of the eye is P23 / (P22 + ndc)

@@ -1,5 +1,37 @@
 # Changes
 
+## Unreleased: terrain boxes
+
+Static world boxes (stairs, steps, platforms) for the 14x bodies, differentiable like the floor; bodies without terrain build exactly
+the kernels they did.
+
+- **Colliders** (`core/soft/x14/collide14.h`, MuJoCo's geom type 6, static on the world body): sphere-box (MuJoCo Warp's sphere_box:
+  the clamp to the box, the nearest face for a centre inside), capsule-box (the two end spheres and a closed-form edge witness, slot 2,
+  for a capsule across an edge such as a stair nosing) and ellipsoid-box (MuJoCo's plane-ellipsoid on the box's separating face). Against
+  MuJoCo 3.16's own collision: sphere-box and the capsule's edge contact bitwise, the ellipsoid to its convex solver's tolerance.
+- **Their reverse** (`x14adj/collide14_adj.h` box_contact_vjp, in the rows' adjoint): the clamp branches held; the edge witness's own
+  motion by the implicit function theorem. Against central finite differences, relative error <= 4e-8 per contact; through the engine
+  (float64, a taped window on the stairs) the flat floor's own range.
+- **The reverse holds the forward's contacts.** It recomputes each recorded contact by its pair and slot; the f32 forward and reverse
+  kernels contract FMAs differently, so a decision at a threshold (a margin-0 self pair at distance 0, the edge witness's existence) can
+  flip between them, and the adjoint flagged the world. A terrain build's reverse now computes the recorded slot with no gate
+  (`collide14(..., hold = slot)`, `collide_held`); the forward is unchanged. A terrain build's adjoint flag word also names the
+  failing contact (`1 | slot << 12 | pair << 16`).
+- **Only terrain builds compile the box code** (`D16_BODY_BOXES`, defined by a terrain build's x14 header): every other body's kernels
+  are the original code, registers and stack included. A box broad phase skips the pairs whose geom cannot reach the margin.
+- **Building terrain**: `python -m diffneusim.model.terrain BODY SUFFIX --stairs RISE,RUN,N` (or `--boxes TERRAIN.json`) adds the boxes,
+  each colliding with the feet and shanks' floor geoms with their floor pairs' parameters, and registers the build as one of the body's
+  floors, which a model file selects with its option `floor`: `dn.Model.load(write_model(path, BODY, {"floor": SUFFIX}))`. Shipped:
+  `M356C-SRC` floor `stairs` (3 steps of 0.17 x 0.29 m and a landing).
+- **Throughput** (RTX 5070 Laptop, 1024 worlds, f32, 32-step window, `tests/bench_terrain.py` on the `stairs` floor): rollout +0.1%
+  standing before the stairs and -4.1% on a step, taped forward + backward -0.4% and -1.7%, against the body without terrain; the
+  imitation trainer's epoch +1.9% on the stairs (0.597 s against 0.586 s on the flat floor).
+- **Records and rendering**: `write_record(model, states, out)` carries the boxes of the model's option floor, in the ground's colour. The
+  shadow fit takes each geom's own centre (a box far from the world origin cast no shadow), and the paper look's crease pass leaves the
+  world body's geoms out, as it does the floor (a surface running past its depth cap creased along that depth).
+- **Tests**: `tests/test_terrain.py` (CPU: the generator, the shipped floor, the colliders against MuJoCo and finite differences on the
+  host compiler) and `tests/test_terrain_gpu.py` (CUDA: GPU against the CPU reference, the taped gradient against finite differences).
+
 ## 1.2.0a1: settings in the model file, checks on by default, faster kernels, a white viewer (an alpha)
 
 An alpha of 1.2.0: `pip install --pre diffneusim`, or `pip install diffneusim==1.2.0a1`. Without `--pre`, pip installs 1.1.1. A model

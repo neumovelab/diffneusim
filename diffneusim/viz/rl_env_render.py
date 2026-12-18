@@ -476,7 +476,7 @@ GHOST_RGBA = (0.92, 0.22, 0.20, 0.35)
 
 def render_npz_to_dnrec(env_name, source, out_dnrec, *, kinematic_reference=False,
                         ground_contact=False, scene_name=None, ghost_ref_q=None, caption=None, ground_rgba=None,
-                        dnmodel_path=None):
+                        dnmodel_path=None, terrain=None):
     """Build ONE self-contained v2 `.dnrec` (poses + qvel + muscle + contact + embedded MODEL + full
     state) from an eval rollout. `source` is either an eval-rollout `.npz` PATH or an in-memory DICT of
     the same arrays (q, qd, z, lce, activation, ...), so a record path can produce the `.dnrec` DIRECTLY
@@ -485,7 +485,8 @@ def render_npz_to_dnrec(env_name, source, out_dnrec, *, kinematic_reference=Fals
     `ghost_ref_q` (T,nq): optional phase-synced REFERENCE qpos trajectory. When given (dnmodel envs only),
     a translucent second body-set posed at the reference is appended so the render shows the policy
     (opaque) tracking the clip (ghost). Muscle/contact channels index the FIRST (policy) bodies, so they
-    are unaffected by the appended ghost bodies. The ghost is drawn in GHOST_RGBA (red, alpha 0.35). `caption`
+    are unaffected by the appended ghost bodies. The ghost is drawn in GHOST_RGBA (red, alpha 0.35). `terrain`: a terrain build's
+    static boxes (diffneusim.model.terrain.boxes), drawn as the world body's box geoms in the floor's colour. `caption`
     (optional list[str]) is stamped on the clip's HUD (write_dnrec). `dnmodel_path` builds from that body file instead of
     env_name's table entry (diffneusim.viz.write_record: states from any simulator); env_name then only labels the provenance."""
     if isinstance(source, (str, pathlib.Path)):
@@ -541,6 +542,11 @@ def render_npz_to_dnrec(env_name, source, out_dnrec, *, kinematic_reference=Fals
                 g["rgba"] = list(GHOST_RGBA)                                  # red, translucent -> renderer ghosts it
         pose = np.concatenate([pose, ref_pose], axis=1)                      # (T, 2*nb, 7)
         bodies = bodies + ghost_bodies
+    if terrain:   # the world body (body 0, posed at the origin) carries the terrain's boxes; after the ghost, so it is drawn once
+        assert np.allclose(pose[:, 0, :3], 0.0) and np.allclose(np.abs(pose[:, 0, 3]), 1.0), "body 0 is not the static world body"
+        bodies[0] = dict(bodies[0], geoms=list(bodies[0].get("geoms", [])) + [
+            {"type": "box", "size": [float(x) for x in b["half_size"]], "pos": [float(x) for x in b["center"]], "quat": [1.0, 0.0, 0.0, 0.0],
+             "rgba": [0.85, 0.85, 0.85, 1.0], "group": 0, "terrain": True} for b in terrain])
     write_dnrec(out_dnrec, pose, qvel, mtu_poly, activation, contact, bodies, dt,
                 scene=scene_name or scene, qpos=qpos, lce_source=lce_source, ground_half_extent=ground_half,
                 model=jm, provenance=prov, z=_opt("z"), tau=_opt("tau"), act=_opt("action"), reward=_opt("reward"),

@@ -28,6 +28,16 @@ MuJoCo 3.16.0
   translated functions are cited per function in the source headers;
   core/soft/NOTICE.md lists every derived file and its changes.
 
+MuJoCo Warp
+  https://github.com/google-deepmind/mujoco_warp
+  Copyright 2025 The Newton Developers
+  Apache License, Version 2.0
+  The terrain boxes' sphere-box collider (core/soft/x14/collide14.h
+  sphere_box) follows MuJoCo Warp's sphere_box (_src/collision_primitive_core.py):
+  the clamp to the box, and the nearest face for a centre inside it. Changes:
+  templated C++ (double, dual, float) on this project's contact record. The
+  capsule-box and ellipsoid-box colliders built on it are this project's own.
+
 NablaEngine (at 70d0c8c6c5b6a8d8978d542c4c76f755cca0b820)
   https://github.com/sailab-ai/NablaEngine (formerly
   https://github.com/OamIcs/NablaEngine)

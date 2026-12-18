@@ -4,7 +4,7 @@
 body = "all"
 role = "body table (model, engine build tag, case)"
 path = "BODIES.toml"
-sha256 = "648c5d09c099605d9cad3867f35525db1376eb2d1e03380015e8fb0f24267162"
+sha256 = "0bacef6ebe8fb8acc4138f096a48ff04c756d4cd9cc801120573882cad8f9056"
 
 [[file]]
 body = "G290"
@@ -977,3 +977,9 @@ body = "UNITREE-G1"
 role = "body (with self contacts)"
 path = "unitree_g1_selfcol.dnmodel"
 sha256 = "10fe5c3861f4e278c2765bd3f41aa875f383e949797195edce66c0e470dd4df2"
+
+[[file]]
+body = "M356C-SRC"
+role = "soft-contact law: terrain floor (example staircase; diffneusim.model.terrain)"
+path = "derived/d16_soft_law_a944653edd642082_mmfloor_rampsb3l_n6t12_stairs.json"
+sha256 = "4011e499311623a47aa4b2046c7a3d278f0efeaf4233a1659fad9f6994dbd7a1"

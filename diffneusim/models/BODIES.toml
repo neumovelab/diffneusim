@@ -22,6 +22,7 @@ case = "cases/G290"
 [M356C-SRC]
 model = "fullbody_contact_spinecoupled_fusedhand_ball_lspine_girdle_millard_stickspin_wrapvia_mtp60k25_trunkfix_toepair_n1_src.dnmodel"
 tag = "a944653edd64_mmfloor_rampsb3l_n6t12"
+floors = ["a944653edd64_mmfloor_rampsb3l_n6t12_stairs"]
 case = "cases/M356C-SRC"
 
 [M356R-SRC]

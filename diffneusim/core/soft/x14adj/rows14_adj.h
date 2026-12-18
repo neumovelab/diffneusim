@@ -111,7 +111,8 @@ DN_HOST_DEVICE inline bool r14_contact(const Tree14<T>& s, const T* V, int pr, i
   const T sz1[3] = {V[MD::O_GEOM + 15 * g1], V[MD::O_GEOM + 15 * g1 + 1], V[MD::O_GEOM + 15 * g1 + 2]};
   const T sz2[3] = {V[MD::O_GEOM + 15 * g2], V[MD::O_GEOM + 15 * g2 + 1], V[MD::O_GEOM + 15 * g2 + 2]};
   PreContact<T> all[4];
-  const int n = js::soft::x14::collide14<T, T>(all, margin + gap, t1, G1, sz1, t2, G2, sz2);
+  const int n = js::soft::x14::collide14<T, T>(all, margin + gap, t1, G1, sz1, t2, G2, sz2,
+                                               D16_X14_BOXES ? slot : -1);   // (a terrain build: every pair's gates held)
   int k0 = -1;
   for (int k = 0; k < n; ++k)   // the forward's decision is held: the contact by its slot (its dist < margin test was the forward's)
     if (all[k].slot == slot) k0 = k;
@@ -235,6 +236,11 @@ DN_HOST_DEVICE inline bool r14_contact(const Tree14<T>& s, const T* V, int pr, i
     T Rg[9];
     for (int k = 0; k < 9; ++k) Rg[k] = G2.R[k];
     collide14_plane_ellipsoid_vjp<T>(V, pr, Rg, distb, pbar, xgb[0], rgb[0]);
+#if D16_X14_BOXES
+  } else if (t1 == js::soft::x14::kGeomBox) {   // a static box: geom 2's pose only (the normal's cotangent counts here)
+    const T nbv[3] = {nb.x, nb.y, nb.z};
+    box_contact_vjp<T>(G1, sz1, t2, G2, sz2, slot, distb, pbar, nbv, xgb[0], rgb[0]);
+#endif
   } else {
     struct G14 { int type; T size[3]; } ga{t1, {sz1[0], sz1[1], sz1[2]}}, gb{t2, {sz2[0], sz2[1], sz2[2]}};
     adj::GeomBar<T> ba{V3T{T(0), T(0), T(0)}, V3T{T(0), T(0), T(0)}}, bb{V3T{T(0), T(0), T(0)}, V3T{T(0), T(0), T(0)}};
@@ -295,7 +301,8 @@ DN_HOST_DEVICE inline T rows14_value(const Tree14<T>& s, const T* V, int ncon, c
     const T sz1[3] = {V[MD::O_GEOM + 15 * g1], V[MD::O_GEOM + 15 * g1 + 1], V[MD::O_GEOM + 15 * g1 + 2]};
     const T sz2[3] = {V[MD::O_GEOM + 15 * g2], V[MD::O_GEOM + 15 * g2 + 1], V[MD::O_GEOM + 15 * g2 + 2]};
     PreContact<T> all[4];
-    const int n = js::soft::x14::collide14<T, T>(all, margin + gap, t1, G1, sz1, t2, G2, sz2);
+    const int n = js::soft::x14::collide14<T, T>(all, margin + gap, t1, G1, sz1, t2, G2, sz2,
+                                                 D16_X14_BOXES ? slot : -1);
     int k0 = -1;
     for (int k = 0; k < n; ++k)
       if (all[k].slot == slot) k0 = k;
@@ -386,7 +393,12 @@ DN_HOST_DEVICE inline void rows14_vjp(Tree14<T>& s, Rows14<T>& w, const T* V, in
   for (int c0 = 0; c0 < ncon; c0 += kConBatch14) {   // the contacts by batch; each batch's deposits added in contact order
     const int nb = ncon - c0 < kConBatch14 ? ncon - c0 : kConBatch14;
     X14_FOR(i, nb) {
-      if (!r14_contact(s, V, con_pair[c0 + i], con_slot[c0 + i], w.crow0[c0 + i], zone, w.cb[i], w.dep[i])) w.flags |= 1;
+      if (!r14_contact(s, V, con_pair[c0 + i], con_slot[c0 + i], w.crow0[c0 + i], zone, w.cb[i], w.dep[i]))
+#if D16_X14_BOXES
+        w.flags |= 1 | ((con_slot[c0 + i] & 0xF) << 12) | ((con_pair[c0 + i] & 0x3FF) << 16);   // 1, and which contact: its slot, its pair
+#else
+        w.flags |= 1;
+#endif
     }
     X14_SYNC();
     X14_FOR(k, kMsg)

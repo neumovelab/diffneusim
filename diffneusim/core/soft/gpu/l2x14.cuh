@@ -269,7 +269,11 @@ __device__ void l2x14_world(Shared14<T>& s, const T* __restrict__ V, T* rec, int
     const T imp = impedance<T, T>(imp5, dist, margin);
     tape_put_u(rec, HL.conmeta + c, hand_conmeta(pr, o.cslot[c], condim, row0, nd));
     rec[HL.conmu + c] = mu;
+#if D16_X14_BOXES
+    if (G14(GType, g1) != 0 && G14(GType, g1) != js::soft::x14::kGeomBox && G14(GType, g2) != 0) {   // (static geoms: no min_nu)
+#else
     if (G14(GType, g1) != 0 && G14(GType, g2) != 0) {
+#endif
       const T v = dist + ldv(V, MD::O_GEOM + 15 * g1) + ldv(V, MD::O_GEOM + 15 * g2);
       mn = v < mn ? v : mn;
     }

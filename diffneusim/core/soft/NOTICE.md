@@ -5,6 +5,8 @@ This file is the change record the source headers point to ("See core/soft/NOTIC
 (section 1, and NablaEngine's own NOTICE in section 6).
 
 - **MuJoCo 3.16.0**: https://github.com/google-deepmind/mujoco, tag 3.16.0. Copyright 2021 DeepMind Technologies Limited.
+- **MuJoCo Warp**: https://github.com/google-deepmind/mujoco_warp. Copyright 2025 The Newton Developers (the terrain boxes'
+  sphere-box collider).
 - **NablaEngine** at 70d0c8c6c5b6a8d8978d542c4c76f755cca0b820: https://github.com/sailab-ai/NablaEngine (formerly
   https://github.com/OamIcs/NablaEngine). Copyright 2026 The NablaEngine Authors.
 
@@ -18,7 +20,7 @@ Each header names the upstream functions or files it follows, function by functi
 | `newton.h` | MuJoCo (engine_forward.c, engine_solver.c) | the dense primal Newton solve with its line search, warm start | as above (double only) |
 | `step.h` | MuJoCo (mj_step, implicitfast) | one substep of the soft law and the control step | as above |
 | `x14/law14.h` | MuJoCo | the soft law generalized from the G1's to the muscle bodies' tree (kinematics, Jacobians, rows, step) | transcribed to templated C++; generalized to coupled joints |
-| `x14/collide14.h` | MuJoCo (engine_collision_convex.c, mjc_PlaneConvex, mjc_ellipsoidSupport) | plane-ellipsoid collision | templated C++ (double, float), restricted to an ellipsoid against a plane |
+| `x14/collide14.h` | MuJoCo (engine_collision_convex.c, mjc_PlaneConvex, mjc_ellipsoidSupport); MuJoCo Warp (_src/collision_primitive_core.py: sphere_box, _sphere_box_local) | plane-ellipsoid collision; the static terrain boxes' sphere-box collider | templated C++ (double, float), restricted to an ellipsoid against a plane; sphere-box on this project's contact record. The box's capsule (end spheres and a closed-form edge witness) and ellipsoid (MuJoCo's plane-ellipsoid on the box's separating face) colliders, the broad phase and the reverse's held recompute are this project's own |
 | `gpu/l2v2.cuh` | MuJoCo | the collision and constraint rows on the GPU (the second half of the pre-solve kernel) | templated CUDA device code; one world per 32-thread block, deterministic (no atomics) |
 | `gpu/l3.cuh` | MuJoCo (the primal Newton solve as `newton.h` translates it); NablaEngine (g1_engine/step.py: the exact line search and its cap of 40 steps, the per-contact Hessian coefficients, the support-mask J'f gather, the voted warp-uniform branches of DK_UNIFORM, the reuse of H's factor when no row changed zone, NEWTON_REUSE) | the GPU Newton solve, implicitfast and position update | rewritten as templated CUDA device code (float, double) on this project's hand and rows; MuJoCo's warm start, island scale and stopping tests; register-resident contact metadata; staged J |
 | `gpu/chol_rn.cuh` | NablaEngine (g1_engine/source.py: the register-row Cholesky factor, column broadcast, pivot lookahead, rsqrt with Newton reciprocal, blocked triangular solve) | the shared Cholesky factor and solve | templated on the scalar (double keeps sqrt and division); a pivot under mindiag clamped with a count and its column below zeroed (as MuJoCo's mju_cholFactor does); factor separate from the solve, stored reciprocal pivots; a caller-provided double-buffered column |

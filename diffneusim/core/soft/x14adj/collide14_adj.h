@@ -20,6 +20,7 @@
 #include <cassert>   // JS_DEVICE_ASSERT is assert() outside the device pass
 #include "diffneusim/macros.h"
 #include "../../math/so3.h"
+#include "../x14/collide14.h"   // the static boxes' forward pieces (face choice, the capsule's witness search)
 
 #ifndef D16_X14_NS
 #error "include the generated 14x model header and define D16_X14_NS before collide14_adj.h"
@@ -119,6 +120,131 @@ DN_HOST_DEVICE void collide14_plane_ellipsoid_vjp(const T* V, int pr, const T* R
   const T* pg = V + MD::O_GEOM + 15 * g1;
   const T n[3] = {pg[6 + 2], pg[6 + 5], pg[6 + 8]};
   plane_ellipsoid_vjp(n, R, V + MD::O_GEOM + 15 * g2, dist_bar, pos_bar, xg_bar, rg_bar);
+}
+
+// ---- the static boxes' contacts (core/soft/x14/collide14.h sphere_box / capsule_box / ellipsoid_box; added by this project).
+// The box is static: only geom 2's pose gets a cotangent. The forward's decisions are held: the clamp pattern (or the inside face),
+// the capsule's witness coordinate x (ends: +-L; interior: the edge witness, whose own
+// motion is added in closed form), the ellipsoid's face.
+
+// sphere-box: (dist_bar, pos_bar, normal_bar) -> the sphere centre's cotangent c_bar (+=). Outside: with n = e / |e|, e = l - q,
+//   pos_l = q + n dist / 2, dist = |e| - r:  nbt = R' normal_bar + (dist / 2) R' pos_bar,  lenb = dist_bar + n . R' pos_bar / 2,
+//   e_bar = (nbt - n (n . nbt)) / |e| + n lenb,  q_bar = R' pos_bar,  l_bar_k = clamped_k ? e_bar_k : q_bar_k.
+// Inside (face n = s e_k, depth sb = h_k - s l_k): dist = -(sb + r), pos_l = l + n (sb - r) / 2:  l_bar = n dist_bar + pb - n (n . pb) / 2.
+template <class T, class G>
+DN_HOST_DEVICE void sphere_box_vjp(const G& gb, const T* h, const T* c, T r, T dist_bar, const T* pos_bar, const T* normal_bar,
+                                   T* c_bar) {
+  using js::so3::js_sqrt;
+  const T d[3] = {c[0] - gb.p.x, c[1] - gb.p.y, c[2] - gb.p.z};
+  T l[3], q[3], e[3], pb[3], nb[3];
+  for (int k = 0; k < 3; ++k) {
+    l[k] = gb.R[k] * d[0] + gb.R[3 + k] * d[1] + gb.R[6 + k] * d[2];
+    pb[k] = gb.R[k] * pos_bar[0] + gb.R[3 + k] * pos_bar[1] + gb.R[6 + k] * pos_bar[2];
+    nb[k] = gb.R[k] * normal_bar[0] + gb.R[3 + k] * normal_bar[1] + gb.R[6 + k] * normal_bar[2];
+  }
+  T d2 = T(0);
+  bool clamped[3];
+  for (int k = 0; k < 3; ++k) {
+    clamped[k] = l[k] > h[k] || l[k] < T(0) - h[k];
+    q[k] = l[k] > h[k] ? h[k] : (l[k] < T(0) - h[k] ? T(0) - h[k] : l[k]);
+    e[k] = l[k] - q[k];
+    d2 = d2 + e[k] * e[k];
+  }
+  T lb[3];
+  if (d2 > T(1e-15) * T(1e-15)) {
+    const T len = js_sqrt(d2), inv = T(1) / len, dist = len - r;
+    T n[3];
+    for (int k = 0; k < 3; ++k) n[k] = e[k] * inv;
+    T nbt[3];
+    for (int k = 0; k < 3; ++k) nbt[k] = nb[k] + pb[k] * dist * T(0.5);
+    const T lenb = dist_bar + (n[0] * pb[0] + n[1] * pb[1] + n[2] * pb[2]) * T(0.5);
+    const T nn = n[0] * nbt[0] + n[1] * nbt[1] + n[2] * nbt[2];
+    for (int k = 0; k < 3; ++k) {
+      const T eb = (nbt[k] - n[k] * nn) * inv + n[k] * lenb;
+      lb[k] = clamped[k] ? eb : pb[k];
+    }
+  } else {
+    int kb = 0; T sb = T(0), sg = T(1);
+    for (int k = 0; k < 3; ++k) {
+      const T sp = h[k] - l[k], sm = h[k] + l[k];
+      if (k == 0 || sp < sb) { sb = sp; kb = k; sg = T(1); }
+      if (sm < sb) { sb = sm; kb = k; sg = T(-1); }
+    }
+    T n[3] = {T(0), T(0), T(0)};
+    n[kb] = sg;
+    const T np = n[0] * pb[0] + n[1] * pb[1] + n[2] * pb[2];
+    for (int k = 0; k < 3; ++k) lb[k] = n[k] * dist_bar + pb[k] - n[k] * np * T(0.5);
+  }
+  for (int i = 0; i < 3; ++i) c_bar[i] = c_bar[i] + gb.R[3 * i] * lb[0] + gb.R[3 * i + 1] * lb[1] + gb.R[3 * i + 2] * lb[2];
+}
+
+// the contact (box g1, geom 2 of type t2, slot) -> geom 2's world pose cotangent xg_bar, rg_bar (+=). G1, G2: GeomPose<T>.
+template <class T, class GP>
+DN_HOST_DEVICE void box_contact_vjp(const GP& G1, const T* sz1, int t2, const GP& G2, const T* sz2, int slot, T dist_bar,
+                                    const T* pos_bar, const T* normal_bar, T* xg_bar, T* rg_bar) {
+  namespace x14 = js::soft::x14;
+  if (t2 == 4) {   // the ellipsoid on its face's plane (the face's normal is static: normal_bar does not reach the pose)
+    T sgn;
+    const int k = x14::box_face_of<T, T>(G1, sz1, G2.p, &sgn);
+    js::so3::Vec3<T> n, p1;
+    x14::box_face_plane<T, T>(G1, sz1, k, sgn, n, p1);
+    const T nn[3] = {n.x, n.y, n.z};
+    plane_ellipsoid_vjp(nn, G2.R, sz2, dist_bar, pos_bar, xg_bar, rg_bar);
+    return;
+  }
+  const T z[3] = {G2.R[2], G2.R[5], G2.R[8]};
+  T x = T(0);
+  if (t2 == 3) {
+    const T L = sz2[1];
+    if (slot == 0) x = L;
+    else if (slot == 1) x = T(0) - L;
+    else   // the same held witness as the reverse's recompute (collide14 hold)
+      x14::capsule_box_witness_held<T, T>(G1, sz1, G2.p, js::so3::Vec3<T>{z[0], z[1], z[2]}, L, &x);
+  }
+  const T c[3] = {G2.p.x + z[0] * x, G2.p.y + z[1] * x, G2.p.z + z[2] * x};
+  T cb[3] = {T(0), T(0), T(0)};
+  sphere_box_vjp<T>(G1, sz1, c, sz2[0], dist_bar, pos_bar, normal_bar, cb);
+  for (int i = 0; i < 3; ++i) xg_bar[i] = xg_bar[i] + cb[i];
+  if (t2 == 3) {   // c = p + z x: z_bar = x c_bar, and z turns with the geom: rg_bar += z x z_bar
+    T zb[3] = {cb[0] * x, cb[1] * x, cb[2] * x};
+    if (slot == 2) {
+      // the interior witness moves with the pose: at the minimizer of f(x) = |e(l(x))| (outside the box, forward's fx > 0),
+      // f_x = n . P al = 0 (al = R' z, P the clamped axes, n = e / |e|), so dx = -(df_x) / f_xx with f_xx = |P al|^2 / |e|,
+      // df_x = (P al / |e|) . dl + n . d al, dl = R' (dp + x dz), d al = R' dz. x_bar = z . c_bar.
+      const T d[3] = {c[0] - G1.p.x, c[1] - G1.p.y, c[2] - G1.p.z};
+      T l[3], al[3], e[3], pal[3];
+      for (int k = 0; k < 3; ++k) {
+        l[k] = G1.R[k] * d[0] + G1.R[3 + k] * d[1] + G1.R[6 + k] * d[2];
+        al[k] = G1.R[k] * z[0] + G1.R[3 + k] * z[1] + G1.R[6 + k] * z[2];
+      }
+      T e2 = T(0), pa2 = T(0);
+      for (int k = 0; k < 3; ++k) {
+        const bool cl = l[k] > sz1[k] || l[k] < T(0) - sz1[k];
+        const T q = l[k] > sz1[k] ? sz1[k] : (l[k] < T(0) - sz1[k] ? T(0) - sz1[k] : l[k]);
+        e[k] = l[k] - q;
+        pal[k] = cl ? al[k] : T(0);
+        e2 = e2 + e[k] * e[k];
+        pa2 = pa2 + pal[k] * pal[k];
+      }
+      using js::so3::js_sqrt;
+      const T len = js_sqrt(e2);
+      const T fxx = len > T(0) ? pa2 / len : T(0);
+      if (fxx > T(1e-12)) {
+        const T xb = z[0] * cb[0] + z[1] * cb[1] + z[2] * cb[2];
+        const T s = (T(0) - xb) / fxx;
+        T gw[3], nw[3];
+        for (int i = 0; i < 3; ++i) {
+          gw[i] = (G1.R[3 * i] * pal[0] + G1.R[3 * i + 1] * pal[1] + G1.R[3 * i + 2] * pal[2]) / len;
+          nw[i] = (G1.R[3 * i] * e[0] + G1.R[3 * i + 1] * e[1] + G1.R[3 * i + 2] * e[2]) / len;
+          xg_bar[i] = xg_bar[i] + s * gw[i];
+          zb[i] = zb[i] + s * (x * gw[i] + nw[i]);
+        }
+      }
+    }
+    T t[3];
+    x14_cross(z, zb, t);
+    for (int i = 0; i < 3; ++i) rg_bar[i] = rg_bar[i] + t[i];
+  }
 }
 
 // a geom rigidly attached to body b (geom centre xg, body origin xb): its pose cotangent (xg_bar, rg_bar) to the body's (+=)

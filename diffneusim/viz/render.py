@@ -370,6 +370,14 @@ class _Mesh:
         self.depth_vao.render()
 
 
+def _rotate_rows(q: np.ndarray, v) -> np.ndarray:
+    """rotate the vector v by each unit quaternion row q[k] = (w, x, y, z): (K, 3)"""
+    v = np.asarray(v, dtype=np.float64)
+    u, w = q[:, 1:4], q[:, 0:1]
+    t = 2.0 * np.cross(u, v)
+    return v + w * t + np.cross(u, t)
+
+
 def _mat_gl(m: np.ndarray) -> tuple:
     """numpy row-major 4x4 -> column-major tuple for moderngl uniform write."""
     return tuple(m.T.astype("f4").reshape(-1))
@@ -477,7 +485,7 @@ class Scene:
                 reach = float(np.max(np.linalg.norm(mesh_cpu[0] * scale, axis=1)))
                 self.geoms.append(dict(
                     body=bi, mesh=mesh, scale=scale, reach=reach,
-                    group=group, collider=g.get("collider", ""),
+                    group=group, collider=g.get("collider", ""), terrain=bool(g.get("terrain")),
                     local_pos=np.array(g.get("pos", [0, 0, 0]), dtype=np.float32),
                     local_quat=np.array(g.get("quat", [1, 0, 0, 0]), dtype=np.float32),
                     rgba=np.array(g.get("rgba", [0.8, 0.8, 0.85, 1]), dtype=np.float32),
@@ -504,6 +512,9 @@ class Scene:
             if self.paper and np.allclose(self.ground_rgba[:3], RECORD_FLOOR, atol=1e-3):
                 self.ground_rgba[:3] = PAPER_FLOOR
             self.ground = _Mesh(ctx, self.lit_prog, *M.ground_quad(self.ground_half), lit=True)
+            for gd in self.geoms:                       # a terrain build's boxes (rl_env_render terrain=): the floor's colour
+                if gd["terrain"]:
+                    gd["rgba"][:3] = self.ground_rgba[:3]
 
         # overlay meshes (built once)
         self.arrow = _Mesh(ctx, self.lit_prog, *M.arrow(), lit=True)
@@ -615,7 +626,9 @@ class Scene:
                 continue
             bi = g["body"]
             reach = g["reach"]
-            c = poses[:, bi, 0:3].astype(np.float64)        # (3) body origins
+            # the geom's own centre (its body's origin + its rotated local offset): a world box 2 m from the origin (a terrain step)
+            # fell outside the light frustum and cast no shadow when the fit took the body origin alone
+            c = poses[:, bi, 0:3].astype(np.float64) + _rotate_rows(poses[:, bi, 3:7].astype(np.float64), g["local_pos"])
             # keep only frames where this geom is near/above the floor (a body deep
             # under the floor casts nothing useful and would distort the fit).
             near = c[:, 2] > (floor - (reach + 1.0))

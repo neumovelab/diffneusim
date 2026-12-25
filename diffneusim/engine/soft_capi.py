@@ -10,7 +10,7 @@ import numpy as np
 
 from diffneusim._paths import ROOT as ROOT  # the package directory
 SRC = [ROOT / "bindings" / "soft_capi.cpp"] + sorted((ROOT / "core" / "soft").glob("*.h"))
-# SOFT_CAPI_EXTRA: extra compiler flags (e.g. -ffp-contract=off for a no-FMA corpus); the flags are part of the build's content tag,
+# SOFT_CAPI_EXTRA: extra compiler flags (e.g. -O0 -g for a debugger); the flags are part of the build's content tag,
 # so such a build never replaces or is mistaken for the default one
 EXTRA = os.environ.get("SOFT_CAPI_EXTRA", "").split()
 LIB = None   # set by build(): the library in the user's build cache (diffneusim._cache), never inside the package

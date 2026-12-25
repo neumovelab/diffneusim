@@ -1,4 +1,5 @@
 // A C ABI over core/soft/x14/obj14.h (the GPU path's object substep, host-compiled) for tests/test_obj14.py.
+#include "soft/jvp.h"
 #include "soft/x14/obj14.h"
 
 namespace O = js::soft::obj14;
@@ -30,6 +31,16 @@ void obj_tangent_map(const double* pk, const int* iters, const double* q, const 
   O::Params o = params(pk);
   o.iterations = iters[0]; o.ls_iterations = iters[1];
   O::tangent_map<double>(o, q, v, warm, Jt);
+}
+// d q' / d w [4 x 3] of the quaternion's integration over h at the angular velocity w: obj14.h's, then the CPU tangent reference's (jvp.h)
+void quat_tangents(const double* q, const double* w, double h, double* J_obj, double* J_ref) {
+  using S = js::diff::Dual<double, 3>;
+  S a[4], b[4], v[3];
+  for (int k = 0; k < 4; ++k) a[k] = b[k] = S(q[k]);
+  for (int k = 0; k < 3; ++k) v[k] = js::diff::dual_seed<double, 3>(w[k], k);
+  O::quat_integrate_s(a, v, h);
+  js::soft::quat_integrate_t(b, v, h);
+  for (int i = 0; i < 4; ++i) for (int k = 0; k < 3; ++k) { J_obj[3 * i + k] = a[i].d[k]; J_ref[3 * i + k] = b[i].d[k]; }
 }
 // the smooth terms at (q, v): acc [6] (qacc_smooth), qfrc [6] (gravity, the gyroscopic term, the air forces, the rolling resistance)
 void obj_smooth(const double* pk, const double* q, const double* v, double* acc, double* qfrc) {

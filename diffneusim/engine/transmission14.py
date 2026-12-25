@@ -194,7 +194,7 @@ def _cpu_lib(m):
     SOFT = ROOT / "core" / "soft"
     h = BODY.HEADER if BODY.EXTERNAL else (SOFT / "gpu" / "generated" / f"body_{BODY.TAG}.cuh")
     assert h.is_file(), f"transmission: missing body header {h}"
-    flags = ["-std=c++17", "-O2", "-fPIC", "-shared", f'-DD16_BODY_HEADER="soft/gpu/generated/{h.name}"']
+    flags = [*_cache.HOST_FLAGS, "-std=c++17", "-O2", "-fPIC", "-shared", f'-DD16_BODY_HEADER="soft/gpu/generated/{h.name}"']
     if BODY.PHASE_B:
         flags.append("-DD16_NV_GT64")
     base_src = [

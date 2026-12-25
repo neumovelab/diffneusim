@@ -73,6 +73,8 @@ new is an option of the model file, an argument or a new function, except the it
   reset and the viewer's live simulation now run the GPU engine's launches.
 - With the `timestep` option, joint limits and contacts whose time constant lies under 4 ms take MuJoCo's bound at that timestep instead of
   the law's 2 ms.
+- The CPU law, the CPU engine and the CPU's muscle-tendon queries are compiled with `-ffp-contract=off`. Where the compiler fused multiplies
+  and adds by default (GCC for arm64 or x86-64-v3), their last digits change; they no longer depend on that default.
 
 ### Fixes
 
@@ -80,6 +82,7 @@ new is an option of the model file, an argument or a new function, except the it
 - The reset schedule of a Geyer body, `X14_EQUIL_SCHEDULE`, can be set.
 - Several processes that build a CPU library for the first time at once keep the first finished build. Each used to rename its own over the last,
   which, with the build cache on a network file system, ended a process on another machine with a bus error.
+- The CPU tangent reference (`control_step_jvp`) lost the derivative of a free or ball joint's orientation where the joint does not turn.
 
 ### Static world boxes
 

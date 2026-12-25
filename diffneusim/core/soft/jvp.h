@@ -55,6 +55,8 @@ template <class S> void quat_integrate_t(S* quat, const S* vel, double h) {
     const S s = js_sin(S(0.5) * angle);
     qrot[0] = js_cos(S(0.5) * angle); qrot[1] = a.x * s; qrot[2] = a.y * s; qrot[3] = a.z * s;
   }
+  if (n < kMinVal)   // normalize3's axis is fixed there: the tangent of exp(h w / 2) = (1, h w / 2), as x14/obj14.h's quat_integrate_s
+    for (int k = 0; k < 3; ++k) { S t = S(0.5 * h) * vel[k]; t.v = qrot[1 + k].v; qrot[1 + k] = t; }
   quat_normalize(quat);
   S r[4];
   quat_mul(quat, qrot, r);

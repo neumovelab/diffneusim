@@ -137,9 +137,10 @@ view("run.dnrec", shot="frame.png")        # or one frame, headless
 
 `q` (T, nq) and `qd` (T, nv) follow the body file's joint order, `lce` and `activation` (T, muscles) are fibre lengths in metres and
 activations in [0, 1], `dt` the frame step in seconds. From the shell: `python -m diffneusim.viz write BODY STATES.npz OUT.dnrec`,
-`python -m diffneusim.viz view PATH [--shot PNG]`, `python -m diffneusim.viz bodies`. The interactive viewer with all its options:
-`python -m diffneusim.viz.viewer PATH`; `--sim` runs a shipped muscle body live on the CPU build of the engine (a C++ compiler is
-needed once to build it).
+`python -m diffneusim.viz view PATH [--shot PNG]`, `python -m diffneusim.viz bodies`.
+The standalone viewer accepts a file path or a body name from the table above. For example,
+`python -m diffneusim.viz.viewer M356C-SRC --sim --hang` runs the shipped body live with its floating base suspended.
+The CPU engine needs a C++ compiler on first use. Run `python -m diffneusim.viz.viewer --list` to see the available names.
 
 ### Extension interface (C++ / CUDA)
 

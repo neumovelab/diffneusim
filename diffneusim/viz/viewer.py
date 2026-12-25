@@ -84,6 +84,7 @@ import time
 import numpy as np
 
 from diffneusim._paths import ROOT as ROOT  # the package directory
+from diffneusim.model import bodies
 
 
 def discover_models():
@@ -128,8 +129,10 @@ def _wrap_at_underscores(text, font, maxw, indent="    "):
 
 
 def resolve_model(sel, models):
-    """Resolve a CLI selector to a model path: a registered NAME, an explicit .dnmodel/.dnrec PATH, or
-    None. None -> the canonical coupled full-body if registered, else the first model."""
+    """Resolve a CLI selector: a shipped body name, registered model stem, or explicit file path.
+
+    With no selector, use the canonical coupled full-body if registered, or the first model.
+    """
     by_name = dict(models)
     if sel is None:
         return by_name.get("fullbody_contact_spinecoupled_lspine_girdle_osimeq") or (models[0][1] if models else None)
@@ -139,6 +142,9 @@ def resolve_model(sel, models):
         return by_name[sel]
     if pathlib.Path(sel).stem in by_name:
         return by_name[pathlib.Path(sel).stem]
+    body = bodies().get(sel)
+    if body is not None:
+        return str(body)
     raise SystemExit(f"unknown model {sel!r}; run with --list to see the registry, or pass a file path")
 
 from diffneusim.viz.dnrec_io import com_track, fk_poses, load_dnmodel, load_record, motion_half_extent, render_bodies_from_visual_geoms, write_dnrec, RECORD_SUFFIXES, MODEL_SUFFIXES  # noqa: E402
@@ -1971,12 +1977,12 @@ def _run_window(init_path, pose_override, width, height, start_frame, selftest_o
 def main():
     ap = argparse.ArgumentParser(description="Interactive .dnmodel / .dnrec viewer.")
     ap.add_argument("path", nargs="?", default=None,
-                    help="a .dnmodel/.dnrec file OR a registered model NAME (see --list); omit to open the "
-                         "default model and pick another in-viewer (Model row in the panel)")
+                    help="a .dnmodel/.dnrec path, shipped body name, or registered model stem (see --list); "
+                         "omit to open the default model")
     ap.add_argument("--model", default=None,
-                    help="registered model NAME to open (same as the positional arg; --list shows names)")
+                    help="same selector as the positional argument")
     ap.add_argument("--list", action="store_true", dest="list_models",
-                    help="print the model registry (models/*.dnmodel) and exit")
+                    help="list shipped body names and registered model stems and exit")
     ap.add_argument("--pose", default=None,
                     help=".dnmodel only: pose/trajectory file (.txt/.npy/.npz) to view (overrides the *_qk.txt sibling)")
     ap.add_argument("--ref", default=None, metavar="PATH",
@@ -2015,6 +2021,9 @@ def main():
 
     models = discover_models()
     if args.list_models:
+        print("shipped body names:")
+        for name in sorted(bodies()):
+            print(f"  {name}")
         print("registered models (models/*.dnmodel):")
         for name, _p in models:
             print(f"  {name}")

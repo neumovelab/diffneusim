@@ -69,7 +69,7 @@ MuJoCo is used at three points, and each pins its own version because the bytes 
 | body build | converts the MyoFullBody MJCF into the shipped `.dnmodel` bodies | `mujoco==3.10.0` | no extra: `pip install mujoco==3.10.0` yourself, only to rebuild a body | the shipped bodies were built with it; a rebuild under 3.16 changes Geyer bodies in the last bits (neck / head inertia, 3.3e-5 relative), so the converter stays on 3.10.0 and the bodies ship as pinned bytes |
 | law export | exports each body's soft-contact law parameters for the engine | `mujoco==3.16.0` or `mujoco-neumove 3.16.0+neumove1.0` | no extra: `pip install mujoco==3.16.0` yourself, only to re-export a law | both give byte-identical exports (27 of 27 fields checked) |
 | sim2sim | replays trained policies (G1, and the 356-muscle body) in MuJoCo | `mujoco-neumove 3.16.0+neumove1.0` | diffneusim-experiments's `[sim2sim]` extra | the transfer check in the paper (Table S3) ran on it |
-| MJCF compiler | compiles a body from an MJCF file (`diffneusim.model.mjcf`, below) | `mujoco==3.16.0` | no extra: `pip install mujoco==3.16.0` yourself, only to compile a body | the law export's version: the compiler reproduces a shipped law from the MJCF it was exported from (`tests/test_mjcf_compiler.py`) |
+| MJCF compiler | compiles a body from an MJCF file (`diffneusim.model.mjcf`, below), or from an OpenSim file by way of one (`diffneusim.model.osim`) | `mujoco==3.16.0` | no extra: `pip install mujoco==3.16.0` yourself, only to compile a body | the law export's version: the compiler reproduces a shipped law from the MJCF it was exported from (`tests/test_mjcf_compiler.py`) |
 
 None of the three is needed to train: the engine reads the shipped bodies and laws directly, and `diffneusim` itself has no MuJoCo
 extra.
@@ -119,6 +119,35 @@ point: `[site.<site>]`, a quartic or a curve in several pieces per axis in one j
 sets (`[millard.<set>]`, baked by `diffneusim.model.millard` from OpenSim's curve factories, or given as tables baked elsewhere for a
 muscle model with other curves, with their fibre lower bound and damping floor) and a muscle's length as a polynomial of the joint coordinates its path crosses (`[path_poly.<muscle>]`, Legendre polynomials on a fitted box, held at the box's ends; MuJoCo's analogue is the fixed tendon, and the muscle's sites are then drawn but do not enter its dynamics). What the engine cannot run is refused with its reason; the module's docstring lists every rule. The `.dnmodel` also carries the MJCF's geoms as MuJoCo compiled them (its meshes
 written as STL files beside it), so `diffneusim.viz.write_record` and `to_mp4` draw the body.
+
+**A body from OpenSim.** `diffneusim.model.osim.compile("model.osim")` makes a body directory of an OpenSim 4.x model file, without
+OpenSim:
+
+```python
+from diffneusim.model import osim
+out = osim.compile("Rajagopal2016.osim")            # into the folder Rajagopal2016; no other argument is needed
+m = diffneusim.Model.load(out["body_dir"])
+print(osim.summary(out["report"]))
+```
+
+or `python -m diffneusim.model.osim Rajagopal2016.osim`.
+
+It reads the file's bodies, joints, coordinates and couplers, Millard2012EquilibriumMuscle, Thelen2003Muscle and DeGrooteFregly2016Muscle
+with their curves, minimum activation and elastic or rigid tendons, contact spheres on a level floor, coordinate actuators and meshes,
+writes them as an MJCF file with its extension table (both plain text, beside the body) and compiles that. `qpos` holds OpenSim's
+coordinates under their names. A joint whose centre and secondary turns move with its angle along splines, as most OpenSim knees do, moves
+exactly so, on the CPU and the GPU and in the gradient, without coordinates of its own (`approx_joints="fixed_hinge"` puts the nearest
+fixed hinge there instead). A muscle's path through points, moving and conditional ones too, is OpenSim's at every pose. So a model
+without wrap objects, such as `gait2392`, is imported without any approximated path. A muscle over wrap cylinders, spheres and ellipsoids,
+or from the ground, gets a polynomial path fitted to OpenSim's length and moment arms within 0.5 mm of length and 3 mm of moment arm, over
+the coordinates' ranges in the file or, where OpenSim's path jumps from one side of a wrap to the other, over the largest part of them
+around the default pose that is free of it. Past that part a path's length holds and has no moment arm. Nothing is approximated in
+silence: a path fitted over part of a range is a warning, and the error of every approximation, and what OpenSim has and the engine does
+not, is printed and kept in `<name>_import.json`. The options are for models and motions that need them: `ranges=`
+(`--range hip_flexion_r=-30:60`) sets what the paths are fitted over, and then each is within the tolerance there or refused with its worst pose;
+`limits=` makes the file's ranges stops; `contact=` gives the contacts' softness, which a model with contacts needs. Where a conditional
+point comes onto its path, OpenSim's length may jump (in `gait2392` by up to 23 mm with the other joints at their default), and so does
+the engine's; the import prints the largest jump. Torus wraps are not read yet.
 
 ## Stepping and gradients
 

@@ -1,6 +1,87 @@
 # Changes
 
-## Unreleased: terrain boxes
+## 1.2.0a2: bodies from MJCF, free objects, sensors, a faster muscle stage (an alpha)
+
+The second alpha of 1.2.0: `pip install --pre diffneusim`, or `pip install diffneusim==1.2.0a2`. Without `--pre`, pip installs 1.1.1.
+On the GPU, a shipped body without an option block steps and differentiates as in 1.2.0a1, bit for bit (`tests/bitwise.py`). What is
+new is an option of the model file, an argument or a new function, except the items under "What changes for existing code".
+
+### Bodies from MJCF
+
+- **The compiler.** `diffneusim.model.mjcf.compile(xml, out_dir)` writes a body's law, its `.dnmodel` and, for a body with muscles, its
+  muscle case, as a body directory `Model.load` reads. MuJoCo 3.16.0 compiles the file and the compiler reads the compiled model; what
+  MJCF cannot hold comes from an extension table beside it (README, "A body from MJCF"). It reproduces a shipped law from the MJCF it
+  was exported from. What the engine cannot run is refused with its reason.
+- **More kinds of bodies.** Slide joints; a root that is a hinge, a slide, a ball or a chain of them instead of a free joint; 0 to 31 ball
+  joints, each with or without a range-of-motion spring; up to eight limbs under one body; a body without joint limits.
+- **Joints on curves.** A hinge or slide that follows another joint may follow it along a curve: MuJoCo's quartic joint equality, or a
+  spline in several pieces (`[joint.<driven joint>.curve]`). It has no coordinate of its own and is exact in the dynamics, the contacts, the
+  muscles and the gradient, so a knee whose centre rolls and slides with its angle needs no constraint. Refused with their reason: a
+  curve on the root's first joint, more than 64 degrees of freedom, free objects beside such a body, and armature, damping, a spring or
+  a limit on a joint whose curve bends.
+- **Torque actuators.** `<motor>` and first-order filtered motors beside the muscles: `m.nu`, `m.ctrl_names`, `m.ctrl_range`, `d.mact`.
+  The gradient reaches their controls and their activation.
+- **Muscle paths with moving and conditional points.** A site may move along a spline of a joint's coordinate, and be on its muscle's path
+  over an interval of a joint's coordinate only (`curve` and `active` in `[site.<site>]`). Lengths, moment arms and the gradient are
+  those of the points on the path at each pose. A muscle's length may instead be a polynomial of the joints it crosses
+  (`[path_poly.<muscle>]`), and such a muscle may start from the ground.
+- **More muscle and joint laws.** Millard curve sets given as tables; a muscle's minimum activation (`minimum_activation`); a contraction
+  speed that falls with the activation, as Thelen2003Muscle's (`velocity_scale_at_rest`); an interval outside which a moving via point holds
+  its end's offset; a hinge's double exponential limit spring.
+- **Generators.** The programs that write the bodies' generated headers are in the package (`diffneusim.engine.gen14`, `gen_body`,
+  `gen_g1`).
+
+### Free objects
+
+- A model file may declare rigid bodies beside the body: a sphere with contacts, a box without (`diffneusim.objects`,
+  `docs/free-objects.md`). They are stepped alone or coupled to the body, forward and reverse.
+- Each contact pair has its law, `"impact"` (Newton's restitution with Coulomb friction, solved to its fixed point) or `"soft"`
+  (MuJoCo's soft contact, with a pyramidal or an elliptic cone), and its own parameters. Impacts within a substep fire in the order of
+  their touches (`docs/impact-rounds.md`).
+- Air drag, Magnus lift, angular damping and the floor's rolling resistance, forward and reverse.
+- `impact_iterations`, `impact_tolerance` and `impact_merge_tol` set the impact solve; the last drops contacts whose rows the others
+  already span. `Data(m, n, object_contact=True)` reads the impulses an object took from each body.
+- Not yet: contacts of a box, object-object pairs on the GPU, and objects in a body with torque actuators.
+
+### Reading and setting a run
+
+- **Sensors** declared in the model file, as MuJoCo's `<sensor>`: `d.sensordata`, and the sixth output of `dn.diff.step`, with their
+  gradient.
+- **A world's state** as MuJoCo's `mj_getState` / `mj_setState`: `dn.get_state`, `dn.set_state`, `dn.diff.set_state`, `dn.State`.
+- **Muscle-tendon lengths and moment arms** at any pose: `dn.actuator_length`, `dn.actuator_moment`, `dn.transmission`, dense or sparse.
+- **The per-muscle read** (`muscle_read`): tendon force, fibre force, fibre length and fibre velocity after each step, differentiable.
+- **The timer**, `dn.Data(m, n, timer=True)`: the GPU time of the engine's steps and of their reverse, also under a captured graph.
+- **`dn.reset_imbalance`**: how far each world's fibres are from their equilibrium.
+- **`diffneusim.checks`**: checks to run before a long training (rate, gradient, disk, card memory; `docs/checks.md`).
+
+### Settings in the model file
+
+- `nconmax` and `njmax`: the contact capacity, up to 192 contacts and 1,023 rows.
+- `control_timestep`: the control step's duration, beside `timestep` and `nsub`.
+- `fibre_tolerance` and `fibre_iterations`: the fibre solve to a tolerance, under a cap.
+- `activation_smoothing`: the activation law of OpenSim's DeGrooteFregly2016Muscle. `activation_integrator`: a second-order, bounded step
+  of the activation in place of explicit Euler.
+- `lane_world` (experimental): the GPU's muscle stage with one world per lane. On an RTX 4090 with M356C-SRC at 4,096 worlds the control
+  step took 3.33 ms instead of 4.96 ms, and with its gradient 7.99 ms instead of 11.55 ms. Its float32 results are not the default's bit
+  for bit.
+
+### What changes for existing code
+
+- The CPU engine's calls (`X14Cpu.run`, `run_flags`, `step_rec`, `act`, `act_vjp`): `nsub` and `dt` default to the model's own values
+  instead of 5 and 2 ms.
+- `X14Cpu.equil` without `dt` is refused on a Millard body: its former default stops far from the equilibrium there. The CPU engine's
+  reset and the viewer's live simulation now run the GPU engine's launches.
+- With the `timestep` option, joint limits and contacts whose time constant lies under 4 ms take MuJoCo's bound at that timestep instead of
+  the law's 2 ms.
+
+### Fixes
+
+- A build that was stopped part way no longer blocks every later load of that build.
+- The reset schedule of a Geyer body, `X14_EQUIL_SCHEDULE`, can be set.
+- Several processes that build a CPU library for the first time at once keep the first finished build. Each used to rename its own over the last,
+  which, with the build cache on a network file system, ended a process on another machine with a bus error.
+
+### Static world boxes
 
 Static world boxes (stairs, steps, platforms) for the 14x bodies, differentiable like the floor; bodies without terrain build exactly
 the kernels they did.

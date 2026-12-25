@@ -1,4 +1,4 @@
-"""The renderer's backdrop: white by default (the look "paper"), dark with RenderOptions.look "studio", a record's skybox,
+"""The renderer's backdrop: white by default (the look "academic"), dark with RenderOptions.look "studio", a record's skybox,
 RenderOptions.background over them. Needs the viz extra and an OpenGL context (no GPU compute)."""
 import numpy as np
 import pytest

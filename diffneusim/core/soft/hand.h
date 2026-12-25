@@ -16,7 +16,8 @@
 //                        at support slot s, the sign in the value (J2 - J1 = +lin on b2's chain, -lin on b1's; the shared
 //                        ancestors' terms are equal and are left out); slots past nd are 0
 //   CONDOF   nc kdof / 4 u8 dof of each support slot, 4 per u32 word (0xFF past nd)
-//   CONMETA  nc          u32 per contact: pair (bits 0-8) | slot (9-11) | condim (12-13) | row0 (16-23) | nd (24-28)
+//   CONMETA  nc          u32 per contact: pair (bits 0-8) | slot (9-11) | condim (12-13) | row0 (16-23) | nd (24-28); a
+//                        D16_X14_CAP_EXT build (rows past 255): row0's bits 8-9 in bits 29-30 (0 for a row0 under 256)
 //   CONMU    nc          the contact's friction (the foot override applied)
 //   AREF     nr          efc_aref
 //   EFCD     nr          efc_D = 1 / R
@@ -74,14 +75,25 @@ DN_HOST_DEVICE constexpr HandLayout hand_layout(int nv, int nc, int nr, int kdof
 
 constexpr uint32_t kHandRowLimit = 1, kHandRowFrictionless = 2, kHandRowPyramidal = 3;
 
+#if defined(D16_X14_CAP_EXT)   // the larger capacity's build: row0 up to 1023 (bits 16-23 and 29-30)
+DN_HOST_DEVICE constexpr uint32_t hand_conmeta(int pair, int slot, int condim, int row0, int nd) {
+  return static_cast<uint32_t>(pair) | static_cast<uint32_t>(slot) << 9 | static_cast<uint32_t>(condim) << 12 |
+         (static_cast<uint32_t>(row0) & 255u) << 16 | static_cast<uint32_t>(nd) << 24 | (static_cast<uint32_t>(row0) >> 8) << 29;
+}
+#else
 DN_HOST_DEVICE constexpr uint32_t hand_conmeta(int pair, int slot, int condim, int row0, int nd) {
   return static_cast<uint32_t>(pair) | static_cast<uint32_t>(slot) << 9 | static_cast<uint32_t>(condim) << 12 |
          static_cast<uint32_t>(row0) << 16 | static_cast<uint32_t>(nd) << 24;
 }
+#endif
 DN_HOST_DEVICE constexpr int hand_con_pair(uint32_t m) { return static_cast<int>(m & 511u); }
 DN_HOST_DEVICE constexpr int hand_con_slot(uint32_t m) { return static_cast<int>((m >> 9) & 7u); }
 DN_HOST_DEVICE constexpr int hand_con_condim(uint32_t m) { return static_cast<int>((m >> 12) & 3u); }
+#if defined(D16_X14_CAP_EXT)
+DN_HOST_DEVICE constexpr int hand_con_row0(uint32_t m) { return static_cast<int>(((m >> 16) & 255u) | ((m >> 29) & 3u) << 8); }
+#else
 DN_HOST_DEVICE constexpr int hand_con_row0(uint32_t m) { return static_cast<int>((m >> 16) & 255u); }
+#endif
 DN_HOST_DEVICE constexpr int hand_con_nd(uint32_t m) { return static_cast<int>((m >> 24) & 31u); }
 
 DN_HOST_DEVICE constexpr uint32_t hand_rowmeta(uint32_t type, int index, int k, bool neg) {
@@ -106,6 +118,8 @@ DN_HOST_DEVICE constexpr bool hand_layout_same(const HandLayout& a, const HandLa
 DN_HOST_DEVICE constexpr bool hand_layout_ok(const HandLayout& h, int npair) {
 #if defined(D16_NV_GT64)   // the dof fields are u8 (condof, rowmeta's index); M's split block given
   return npair <= 512 && h.nc <= 255 && h.nr <= 256 && h.kdof <= 31 && h.nv <= 255 && h.ntri > 0;
+#elif defined(D16_X14_CAP_EXT)   // row0 has 10 bits (hand_conmeta); rowmeta's index (8 bits) holds a contact under 256
+  return npair <= 512 && h.nc <= 255 && h.nr <= 1024 && h.kdof <= 31 && h.nv <= 64;
 #else
   return npair <= 512 && h.nc <= 255 && h.nr <= 256 && h.kdof <= 31 && h.nv <= 64;
 #endif

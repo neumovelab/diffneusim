@@ -38,6 +38,9 @@
 #include "../math/so3.h"
 #include "../kin/kinematic_tree.h"
 #include "gpu/model_view.cuh"
+#if defined(D16_BODY_PATH_PIECES)
+#include "curve14.h"
+#endif
 
 // rigid = 2: a third value of the
 // per-muscle rigid table, the rigid closed form with the old engine's fix (DN_GEYER_RIGID_FIX): the fibre damping
@@ -184,6 +187,28 @@ template <class S> DN_HOST_DEVICE S act_sigmoid(S x) {
   if (x >= S(1)) return S(1);
   return x * x * x * (S(3) * x * (S(2) * x - S(5)) + S(10));
 }
+#if defined(D16_X14_ACT_SMOOTHING)
+// The model's activation option (its option block's activation_smoothing b; engine14.py, Model.load): -DD16_X14_ACT_SMOOTHING=<b>
+// replaces the activation rate below with the smooth one of OpenSim's DeGrooteFregly2016Muscle (computeStateVariableDerivatives,
+// OpenSim 4.6), for every muscle of the build:
+//   f = 0.5 tanh(b (u - a)),  z = 0.5 + 1.5 a,  da/dt = [(f + 0.5) / (tau_act z) + (0.5 - f) z / tau_deact] (u - a)
+// with u and z's a clipped to [0, 1] as below. tausmooth is not read. The step around it (explicit Euler, the result clipped to
+// [0, 1]) and its clip gates are the default law's. MuJoCo has no such law: its muscle activation (mju_muscleDynamics) is the default
+// below, whose dynprm[2] (tausmooth) smooths the same switch with a quintic over a window instead of averaging the two rates.
+// Without the option this block is not compiled and the default law's source is unchanged.
+static_assert(D16_X14_ACT_SMOOTHING >= 1.1754943508222875e-38 && D16_X14_ACT_SMOOTHING <= 3.4028234663852886e+38,
+              "D16_X14_ACT_SMOOTHING: the tanh steepness b, a positive number in float32's normal range (the float kernels narrow it)");
+DN_HOST_DEVICE inline float act_tanh(float x) { return tanhf(x); }
+DN_HOST_DEVICE inline double act_tanh(double x) { return tanh(x); }
+template <class S> DN_HOST_DEVICE S muscle_dynamics(S u, S a, S tau_act, S tau_deact, S /*tausmooth*/) {
+  S uc = act_clip01(u), ac = act_clip01(a);
+  S z = S(0.5) + S(1.5) * ac;
+  S dctrl = uc - a;
+  S f = S(0.5) * act_tanh(S(D16_X14_ACT_SMOOTHING) * dctrl);
+  S rate = (f + S(0.5)) / (tau_act * z) + (S(0.5) - f) * z / tau_deact;
+  return rate * dctrl;
+}
+#else
 template <class S> DN_HOST_DEVICE S muscle_dynamics(S u, S a, S tau_act, S tau_deact, S tausmooth) {
   S uc = act_clip01(u), ac = act_clip01(a);
   S ta = tau_act * (S(0.5) + S(1.5) * ac);
@@ -193,9 +218,12 @@ template <class S> DN_HOST_DEVICE S muscle_dynamics(S u, S a, S tau_act, S tau_d
                                  : td + (ta - td) * act_sigmoid(dctrl / tausmooth + S(0.5));
   return dctrl / (tau > S(1e-12) ? tau : S(1e-12));
 }
+#endif
+#if !defined(D16_X14_ACT_INTEGRATOR)   // the explicit Euler step (with the option: the implicit step below)
 template <class S> DN_HOST_DEVICE S activation_step(S u, S a_prev, S dt, S tau_act, S tau_deact, S tausmooth) {
   return act_clip01(a_prev + dt * muscle_dynamics(u, a_prev, tau_act, tau_deact, tausmooth));
 }
+#endif
 // activation_step's VJP, from the previous engine's activation_step_vjp operation for operation, with ONE deliberate change:
 // the clip gates are CLOSED intervals, u in [0, 1] (and a_prev, a_pre), the branch the forward's act_clip01 takes at an exact
 // boundary (x < 0 ? 0 : (x > 1 ? 1 : x) is the identity at 0 and 1). Today's adjoint uses open intervals, so at an exact
@@ -204,6 +232,139 @@ template <class S> DN_HOST_DEVICE S activation_step(S u, S a_prev, S dt, S tau_a
 template <class S> DN_HOST_DEVICE S act_sigmoid_d(S x) {
   return (x > S(0) && x < S(1)) ? S(30) * x * x * (x - S(1)) * (x - S(1)) : S(0);
 }
+#if defined(D16_X14_ACT_INTEGRATOR)
+// The model's activation integrator option (its option block's activation_integrator; engine14.py, Model.load):
+// -DD16_X14_ACT_INTEGRATOR=1 replaces the explicit Euler step above with the implicit exponential midpoint step, for every muscle
+// of the build, with either activation law. Both laws are da/dt = lam(u, a) (uc - a) with lam > 0 (the default law's
+// 1 / max(tau, 1e-12); the smooth law's rate), so with uc held over the step
+//   a_new = uc + (a_prev - uc) exp(-dt lam(u, (a_prev + a_new) / 2))
+// a second-order step whose result lies between a_prev and uc for every dt > 0 (no overshoot, no sign change of a_new - uc).
+// a_new is the root of R(a1) = a1 - uc - (a_prev - uc) exp(-dt lam(u, (a_prev + a1) / 2)), started from the explicit exponential
+// midpoint (lam at the half step's state) and refined by kActNewton Newton steps, each kept in the bracket [a_prev, uc] that
+// holds the root. Four steps bring |R| to float64's rounding from dt / tau_act = 0.005 to 20 (three leave up to 6e-9 at
+// dt >= tau_act). The result is clipped to [0, 1] as the Euler step's is. Its VJP is the implicit function's derivative of the
+// converged root (one rate evaluation at the root's midpoint; the Newton steps are not differentiated). Without the option this
+// block is not compiled and the Euler step's source is unchanged.
+static_assert(D16_X14_ACT_INTEGRATOR == 1, "D16_X14_ACT_INTEGRATOR: 1, the implicit exponential midpoint step (unset: explicit Euler)");
+constexpr int kActNewton = 4;
+DN_HOST_DEVICE inline float act_exp(float x) { return expf(x); }
+DN_HOST_DEVICE inline double act_exp(double x) { return exp(x); }
+#if defined(D16_X14_ACT_SMOOTHING)
+// the smooth law's rate lam(u, a) (muscle_dynamics above, da/dt = lam (uc - a)) and its derivatives in u and a
+template <class S>
+DN_HOST_DEVICE S act_rate(S u, S a, S tau_act, S tau_deact, S /*tausmooth*/, S& dl_du, S& dl_da) {
+  S cu = (u >= S(0) && S(1) >= u) ? S(1) : S(0);
+  S ac = act_clip01(a), ca = (a >= S(0) && S(1) >= a) ? S(1) : S(0);
+  S z = S(0.5) + S(1.5) * ac;
+  S th = act_tanh(S(D16_X14_ACT_SMOOTHING) * (act_clip01(u) - a));
+  S f = S(0.5) * th;
+  S df_dd = S(0.5) * S(D16_X14_ACT_SMOOTHING) * (S(1) - th * th);
+  S dr_df = S(1) / (tau_act * z) - z / tau_deact;
+  S dr_dz = -(f + S(0.5)) / (tau_act * z * z) + (S(0.5) - f) / tau_deact;
+  dl_du = cu * dr_df * df_dd;
+  dl_da = -dr_df * df_dd + dr_dz * S(1.5) * ca;
+  return (f + S(0.5)) / (tau_act * z) + (S(0.5) - f) * z / tau_deact;
+}
+#else
+// the default law's rate lam(u, a) = 1 / max(tau, 1e-12) (muscle_dynamics above) and its derivatives in u and a (0 where floored)
+template <class S>
+DN_HOST_DEVICE S act_rate(S u, S a, S tau_act, S tau_deact, S tausmooth, S& dl_du, S& dl_da) {
+  S cu = (u >= S(0) && S(1) >= u) ? S(1) : S(0);
+  S ac = act_clip01(a), ca = (a >= S(0) && S(1) >= a) ? S(1) : S(0);
+  S denom = S(0.5) + S(1.5) * ac;
+  S ta = tau_act * denom,            dta_da = tau_act * S(1.5) * ca;
+  S td = tau_deact / denom,          dtd_da = -tau_deact * S(1.5) * ca / (denom * denom);
+  S dctrl = act_clip01(u) - a;
+  S tau, dtau_du, dtau_da;
+  if (tausmooth < S(1e-12)) {
+    bool activating = dctrl > S(0);
+    tau = activating ? ta : td;
+    dtau_du = S(0);
+    dtau_da = activating ? dta_da : dtd_da;
+  } else {
+    S z = dctrl / tausmooth + S(0.5);
+    S sig = act_sigmoid(z), sigp = act_sigmoid_d(z);
+    tau = td + (ta - td) * sig;
+    dtau_du = (ta - td) * sigp * (cu / tausmooth);
+    dtau_da = dtd_da + (dta_da - dtd_da) * sig - (ta - td) * sigp / tausmooth;
+  }
+  if (tau > S(1e-12)) {
+    S r = S(1) / tau;
+    dl_du = -dtau_du * r * r;
+    dl_da = -dtau_da * r * r;
+    return r;
+  }
+  dl_du = S(0);
+  dl_da = S(0);
+  return S(1) / S(1e-12);
+}
+#endif
+// the root a_new of R (above), before the clip to [0, 1]; a_prev = uc returns uc (the rate's derivatives are not read there)
+template <class S> DN_HOST_DEVICE S act_root(S u, S a_prev, S dt, S tau_act, S tau_deact, S tausmooth) {
+  S uc = act_clip01(u);
+  S d0 = a_prev - uc;
+  if (d0 == S(0)) return uc;
+  S du, da;
+  S ah = uc + d0 * act_exp(S(-0.5) * dt * act_rate(u, a_prev, tau_act, tau_deact, tausmooth, du, da));
+  S a1 = uc + d0 * act_exp(-dt * act_rate(u, ah, tau_act, tau_deact, tausmooth, du, da));
+  S lo = d0 < S(0) ? a_prev : uc, hi = d0 < S(0) ? uc : a_prev;
+  for (int k = 0; k < kActNewton; ++k) {
+    S e = act_exp(-dt * act_rate(u, S(0.5) * (a_prev + a1), tau_act, tau_deact, tausmooth, du, da));
+    S r = a1 - uc - d0 * e;
+    S dr = S(1) + S(0.5) * dt * d0 * e * da;
+    a1 = a1 - r / dr;
+    a1 = a1 < lo ? lo : (a1 > hi ? hi : a1);
+  }
+  return a1;
+}
+template <class S> DN_HOST_DEVICE S activation_step(S u, S a_prev, S dt, S tau_act, S tau_deact, S tausmooth) {
+  return act_clip01(act_root(u, a_prev, dt, tau_act, tau_deact, tausmooth));
+}
+// the step's VJP at the converged root a1 (recomputed): with e = exp(-dt lam(u, am)), am = (a_prev + a1) / 2, d0 = a_prev - uc,
+//   dR/da1 = 1 + dt d0 e lam_a / 2,  dR/da_prev = -e + dt d0 e lam_a / 2,  dR/du = -cu (1 - e) + dt d0 e lam_u
+// and da1/dx = -(dR/dx) / (dR/da1); at d0 = 0 the d0 terms are 0 (not d0 times a rate derivative that may overflow at a large b).
+// The clip gate on a1 is closed, as the Euler step's. ACCUMULATES into u_bar and a_prev_bar.
+template <class S>
+DN_HOST_DEVICE void activation_step_vjp(S u, S a_prev, S dt, S tau_act, S tau_deact, S tausmooth, S a_new_bar,
+                                              S& u_bar, S& a_prev_bar) {
+  S cu = (u >= S(0) && S(1) >= u) ? S(1) : S(0);
+  S d0 = a_prev - act_clip01(u);
+  S a1 = act_root(u, a_prev, dt, tau_act, tau_deact, tausmooth);
+  S du, da;
+  S e = act_exp(-dt * act_rate(u, S(0.5) * (a_prev + a1), tau_act, tau_deact, tausmooth, du, da));
+  S ka = d0 == S(0) ? S(0) : S(0.5) * dt * d0 * e * da;
+  S ku = d0 == S(0) ? S(0) : dt * d0 * e * du;
+  S r_a1 = S(1) + ka, r_a0 = ka - e, r_u = ku - cu * (S(1) - e);
+  S c = (a1 >= S(0) && S(1) >= a1) ? S(1) : S(0);
+  u_bar      = u_bar + a_new_bar * c * (-r_u / r_a1);
+  a_prev_bar = a_prev_bar + a_new_bar * c * (-r_a0 / r_a1);
+}
+#elif defined(D16_X14_ACT_SMOOTHING)
+// the activation option's VJP (muscle_dynamics above): g = rate (uc - a) with rate(f, z), f = 0.5 tanh(b (uc - a)), z = 0.5 + 1.5 ac;
+// the clip gates and the step's gate are the default law's (closed intervals). ACCUMULATES into u_bar and a_prev_bar.
+template <class S>
+DN_HOST_DEVICE void activation_step_vjp(S u, S a_prev, S dt, S tau_act, S tau_deact, S /*tausmooth*/, S a_new_bar,
+                                              S& u_bar, S& a_prev_bar) {
+  S uc = act_clip01(u),  cu = (u >= S(0) && S(1) >= u) ? S(1) : S(0);
+  S ac = act_clip01(a_prev), ca = (a_prev >= S(0) && S(1) >= a_prev) ? S(1) : S(0);
+  S z = S(0.5) + S(1.5) * ac;
+  S dctrl = uc - a_prev;
+  S th = act_tanh(S(D16_X14_ACT_SMOOTHING) * dctrl);
+  S f = S(0.5) * th;
+  S rate = (f + S(0.5)) / (tau_act * z) + (S(0.5) - f) * z / tau_deact;
+  S df_dd = S(0.5) * S(D16_X14_ACT_SMOOTHING) * (S(1) - th * th);      // df / d(uc - a)
+  S dr_df = S(1) / (tau_act * z) - z / tau_deact;                      // drate / df
+  S dr_dz = -(f + S(0.5)) / (tau_act * z * z) + (S(0.5) - f) / tau_deact;
+  S g = rate * dctrl;
+  S dg_dd = dr_df * (df_dd * dctrl) + rate;                            // dg / d(uc - a) at fixed z (df_dd dctrl first: 0 at u = a)
+  S dg_du = cu * dg_dd;
+  S dg_da = -dg_dd + dr_dz * S(1.5) * ca * dctrl;
+  S a_pre = a_prev + dt * g;
+  S c = (a_pre >= S(0) && S(1) >= a_pre) ? S(1) : S(0);
+  u_bar      = u_bar + a_new_bar * c * dt * dg_du;
+  a_prev_bar = a_prev_bar + a_new_bar * c * (S(1) + dt * dg_da);
+}
+#else
 template <class S>
 DN_HOST_DEVICE void activation_step_vjp(S u, S a_prev, S dt, S tau_act, S tau_deact, S tausmooth, S a_new_bar,
                                               S& u_bar, S& a_prev_bar) {
@@ -235,6 +396,7 @@ DN_HOST_DEVICE void activation_step_vjp(S u, S a_prev, S dt, S tau_act, S tau_de
   u_bar      = u_bar + a_new_bar * c * dt * dg_du;
   a_prev_bar = a_prev_bar + a_new_bar * c * (S(1) + dt * dg_da);
 }
+#endif
 }  // namespace gmath
 
 // hook-2 field ids of the muscle stage (the ModelField, core/soft/gpu/model_view.cuh); the view is ModelView<Policy>
@@ -275,6 +437,20 @@ template <class P> struct MuscleTables {
   const P* body_jaxis;            // [3 nbody] hinge / slide axis in the body frame
   const int* body_cpl_qadr;       // coupled joint: the master's q index; -1 uncoupled
   const P* body_cpl_coef;         // [5 nbody] theta = sum_k c_k q_master^k
+#if defined(D16_BODY_PATH_POLY)
+  // the polynomial paths (section 2p; engine/case_tables.py POLY): per muscle [nm + 1] offsets into the terms and the variables; per
+  // variable its kind (-1 a hinge's angle, 0..2 an angle of its ball's Z-X'-Y'' chart), its coordinate's q index (a ball's quaternion),
+  // its row slot (a ball's first) and its box [2]; per term kPolyNV exponents and its coefficient (m)
+  const int *pp_off = nullptr, *pp_var = nullptr, *pv_kind = nullptr, *pv_q = nullptr, *pv_slot = nullptr, *pp_exp = nullptr;
+  const P *pv_box = nullptr, *pp_coef = nullptr;
+#endif
+#if defined(D16_BODY_PATH_PIECES)
+  // the paths in pieces (section 2v; engine/case_tables.py PIECES): per muscle [nm + 1] offsets into its switches and the place of its
+  // path number 1 in site_off, jent_off and site_mmask, which hold [npath] paths; per switch the coordinate's q index, the value it is
+  // passed from and what passing it adds to the path's number; per slot [nbody + 1] offsets into its joint's curve rows (curve14.h)
+  const int *sw_off = nullptr, *sw_q = nullptr, *sw_add = nullptr, *sw_path = nullptr, *crv_off = nullptr;
+  const P *sw_at = nullptr, *crv = nullptr;
+#endif
 #ifdef JS_MUS_MILLARD
   // Millard 2013 (law == kLawMillard; section 4m). The model's curve sets (core/io/dnmodel.h bake_millard_block: the "millard"
   // block and each "millard_sets" entry) are baked tables, four curves per set in the loader's order (kMCurve*); a muscle reads
@@ -295,6 +471,15 @@ template <class P> struct MuscleTables {
   const P* mc_sinmax = nullptr;   // [nmset] sin(phi_max) of the set's maximum_pennation_angle
   const P* mc_cell = nullptr;     // [knots][8]: cell k's two knots k, k + 1 (y, dy/dx, d2y/dx2 each, then two zero words), one 32-byte
                                   // record per cell, the GPU kernels' knot reads (k_mus_host.cuh mus_millard_cells builds it from mc_knot)
+#if defined(D16_BODY_ACT_LAW) && defined(D16_X14_MILLARD)
+#define JS_MUS_ACT_LAW
+  // The activation's two numbers of a body that has them (its header defines D16_BODY_ACT_LAW; engine/case_tables.py ACT); every other
+  // build is unchanged. act_min: a muscle's smallest activation, which its excitation, its activation and each step's result are held
+  // at or above. act_vrest: the share r of v_max its fibre keeps at no activation, the speed limit being v_max (r + (1 - r) A) (r = 1:
+  // v_max at every activation); Thelen 2003's muscle has r = 1/4.
+  const P* act_min = nullptr;     // [nm] in [0, 1)
+  const P* act_vrest = nullptr;   // [nm] in (0, 1]
+#endif
 #endif
 };
 #ifdef JS_MUS_MILLARD
@@ -327,8 +512,22 @@ DN_HOST_DEVICE GeyerPar<S> muscle_par(const MuscleTables<P>& t, const MV& mv, in
 
 // ---------------------------------------------------------------------------------------------------------------------
 // 1. activation (the same function as today's mtu_activation_step_kernel)
+#if defined(JS_MUS_ACT_LAW)   // the smallest activation: the step below takes u and a_prev held at it, and its result is held there too
+#define JS_MUS_ACT_STEP muscle_activation_step
+#define JS_MUS_ACT_STEP_VJP muscle_activation_step_vjp
+template <class S> DN_HOST_DEVICE S act_at_least(S x, S lo) { return x < lo ? lo : x; }
+template <class S, class P, class MV> DN_HOST_DEVICE S muscle_act_min(const MuscleTables<P>& t, const MV& mv, int m) {
+#if defined(__CUDA_ARCH__)
+  if constexpr (sizeof(P) == 4) return S(__ldg(reinterpret_cast<const float4*>(mv.row(kFieldMuscleAct, t.mus_rec)) + 4 * m).w);
+#endif
+  return S(mv.at(kFieldMuscleAct, t.act_min + m));
+}
+#else
+#define JS_MUS_ACT_STEP muscle_activation
+#define JS_MUS_ACT_STEP_VJP muscle_activation_vjp
+#endif
 template <class S, class P, class MV>
-DN_HOST_DEVICE S muscle_activation(const MuscleTables<P>& t, const MV& mv, int m, S u, S a_prev, S dt) {
+DN_HOST_DEVICE S JS_MUS_ACT_STEP(const MuscleTables<P>& t, const MV& mv, int m, S u, S a_prev, S dt) {
 #if defined(__CUDA_ARCH__)
   if constexpr (sizeof(P) == 4) {   // the record's first 16 bytes (mv.row: the field's run)
     const float4 r = __ldg(reinterpret_cast<const float4*>(mv.row(kFieldMuscleAct, t.mus_rec)) + 4 * m);
@@ -339,9 +538,41 @@ DN_HOST_DEVICE S muscle_activation(const MuscleTables<P>& t, const MV& mv, int m
                                  S(mv.at(kFieldMuscleAct, t.tau_deact + m)),
                                  S(mv.at(kFieldMuscleAct, t.tausmooth + m)));
 }
+#if defined(JS_MUS_ACT_LAW)
+template <class S, class P, class MV>
+DN_HOST_DEVICE S muscle_activation(const MuscleTables<P>& t, const MV& mv, int m, S u, S a_prev, S dt) {
+  const S lo = muscle_act_min<S>(t, mv, m);
+  return act_at_least(muscle_activation_step<S>(t, mv, m, act_at_least(u, lo), act_at_least(a_prev, lo), dt), lo);
+}
+#endif
 
 // ---------------------------------------------------------------------------------------------------------------------
 // 2. the path: site world positions p[0..n) and l_MTU. The same operations as pvia_world / poly_lmtu.
+#if defined(D16_BODY_MSITE_RANGE)
+// A moving site with its fitted interval (site_moving 2): the quartic is the source's geometry on [lo, hi] of its driving
+// coordinate only, held in the site's otherwise unused fixed offset (site_off3 = lo, hi, 0). Outside it the angle is held at the
+// nearer end: the offset is the end's and its derivatives are zero. msite_hold clamps th and returns false outside; at an end
+// exactly, or for a site without an interval (site_moving 1), th is kept and it returns true. th = S(end) carries no tangent, so
+// the adjoint's Dual walk takes no gradient through the clamp. The body header defines the macro only for a case with such a site.
+// MSITE_PLANT (tests only): 1 drops the path's clamp, 2 drops the rows' zero derivative outside the interval, 3 keeps the angle's
+// tangent through the clamp in the Dual walk only (the adjoint's path; the forward's plain values are unchanged).
+#if !defined(MSITE_PLANT)
+#define MSITE_PLANT 0
+#endif
+template <class S> DN_HOST_DEVICE void msite_set(S& th, const S& e, long) { th = e; }
+#if MSITE_PLANT == 3
+template <class S> DN_HOST_DEVICE auto msite_set(S& th, const S& e, int) -> decltype(th.d, void()) { th.v = e.v; }   // a Dual: value only
+#endif
+template <class S, class P, class MV>
+DN_HOST_DEVICE bool msite_hold(const MuscleTables<P>& t, const MV& mv, int s, S& th) {
+  if (t.site_moving[s] != 2) return true;
+  const P* f = t.site_off3 + 3 * s;
+  const S lo = S(mv.at(kFieldMuscleSite, f)), hi = S(mv.at(kFieldMuscleSite, f + 1));
+  if (th < lo) { msite_set(th, lo, 0); return false; }
+  if (th > hi) { msite_set(th, hi, 0); return false; }
+  return true;
+}
+#endif
 template <class S, class P, class MV>
 DN_HOST_DEVICE so3::Vec3<S> muscle_site_world(const MuscleTables<P>& t, const MV& mv, const kin::Pose<S>* pose,
                                                     const S* q, int s) {
@@ -365,6 +596,9 @@ DN_HOST_DEVICE so3::Vec3<S> muscle_site_world(const MuscleTables<P>& t, const MV
   if (moving) {
     const P* c = t.site_coef + 15 * s;
     S th = q[t.site_cdof_q[s]];
+#if defined(D16_BODY_MSITE_RANGE)
+    if (MSITE_PLANT != 1) (void)msite_hold<S>(t, mv, s, th);
+#endif
     S cx = S(mv.at(kFieldMuscleSite, c + 12)), cy = S(mv.at(kFieldMuscleSite, c + 13)),
       cz = S(mv.at(kFieldMuscleSite, c + 14));
     for (int k = 3; k >= 0; --k) {
@@ -378,12 +612,270 @@ DN_HOST_DEVICE so3::Vec3<S> muscle_site_world(const MuscleTables<P>& t, const MV
   return so3::add(pb.p, so3::quat_rotate(pb.q, o));
 }
 
+// D16_PE_ARG(last, extra): the polynomial builds' extra argument or parameter (a PolyEval the path fills and the row reads) after a call's
+// or a declaration's last one, which the macro wraps so that every other build prints that last one alone, with no space left before the
+// closing parenthesis (the token check compares the text); D16_PE_VAR(S, name) is the declaration of the PolyEval, nothing elsewhere
+#if defined(D16_BODY_PATH_POLY)
+#define D16_PE_ARG(last, ...) last, __VA_ARGS__
+#define D16_PE_VAR(S, name) js::soft::PolyEval<S> name;
+#else
+#define D16_PE_ARG(last, ...) last
+#define D16_PE_VAR(S, name)
+#endif
+#if defined(D16_BODY_PATH_POLY)
+// 2p. a polynomial path (the body header's D16_BODY_PATH_POLY: a case with POLY's arrays, from an extension table's [path_poly]; model/
+// mjcf.py). A muscle with terms (pp_off[m + 1] > pp_off[m]) has the length L = sum_t coef[t] prod_i P_e(u_i) of its variables x_i, a
+// hinge's angle or one angle of its ball's intrinsic Z-X'-Y'' chart (law14.h ball_rom_force's, the range springs'), with
+// u_i = (2 x_i - lo_i - hi_i) / (hi_i - lo_i) and P_e Legendre's polynomial ((k + 1) P_k+1 = (2 k + 1) u P_k - k P_k-1). A coordinate
+// outside its box [lo, hi] is held at the nearer end: L is the end's, and its derivative along that coordinate is zero (x = S(end)
+// carries no tangent, so the adjoint's Dual walk takes none through the hold either), as msite_hold holds a moving site; at an end
+// exactly the derivative is kept. The row is dL/dq on the muscle's slots: a hinge's slot takes dL/dx, a ball's three take
+// sum_k dL/dth_k E[k][i], th_dot = E w with w the ball's dofs (its local angular velocity), E ball_rom_force's, taken at the pose's
+// middle angle, so the row is dL/dq inside the boxes and past them (the adjoint rests on that: its length term is the row and its
+// Dual walk's J_r' tau_bar is the row's tangent, a Hessian's product). E grows as 1 / cos(th_1) towards the chart's pole at +-pi/2,
+// so th_1 is held there to +-(pi/2 - 0.1) (kPolyPoleCap), which bounds the row by 1 / sin(0.1) = 10.0 times the angles'
+// derivatives. A ball's outer angles need its middle angle as a variable,
+// whose box (at least 0.1 rad inside the pole) says where the fit's outer angles were defined. The muscle's sites
+// keep their tables (they set its row's dofs and are drawn), but its length and row are the polynomial's; muscle_path does not walk
+// them (n = 0). MuJoCo's analogue is the fixed tendon (<tendon><fixed>), the degree-1 case: a length linear in the joint
+// coordinates.
+// Near the pole the chart's outer angles th_0 and th_2 are atan2 of two numbers of size cos(th_1): their derivative grows as
+// 1 / cos(th_1) and is 0 / 0 at the pole itself, where only th_0 + th_2 or th_0 - th_2 is defined (the values there are atan2's,
+// finite and arbitrary). Their tangent's denominator cos^2(th_1) is floored at sin^2(0.1) (poly_atan2): exact wherever th_1 is
+// within +-(pi/2 - 0.1), the widest box a ball's middle angle may have, and bounded beyond (0 at the pole).
+// So within 0.1 rad of the pole (past every box) the three are, with c = +-(pi/2 - 0.1) of th_1's sign:
+//   the length  P with th_1 at its box's end and th_0, th_2 the pose's held to their boxes;
+//   the row     E(c, th_2)' dP/dth, finite and within 1 / cos(c) times the angles' derivatives, not dL/dq (which grows without bound);
+//   the VJP     the adjoint's formulas applied to that row (length term l_bar r, moment term -F (J_r tau_bar + tau_bar x r), J_r the
+//               row's tangent with th_0's and th_2's atan2 tangents scaled by cos^2(th_1) / sin^2(0.1) and none from th_1): finite
+//               and bounded, and not the derivative of the forward.
+#if !defined(D16_BODY_PATH_POLY_NV) || !defined(D16_BODY_PATH_POLY_DEG)
+#error "D16_BODY_PATH_POLY needs D16_BODY_PATH_POLY_NV and D16_BODY_PATH_POLY_DEG (the body header writes the three together)"
+#endif
+static_assert(D16_BODY_PATH_POLY_NV >= 1 && D16_BODY_PATH_POLY_NV <= 8 && D16_BODY_PATH_POLY_DEG >= 0 && D16_BODY_PATH_POLY_DEG <= 8,
+              "a polynomial path has 1 to 8 variables and total degree 0 to 8 (engine/case_tables.py PATH_POLY_NV, PATH_POLY_DEG)");
+constexpr int kPolyNV = 8;   // a term's exponents' stride (engine/case_tables.py PATH_POLY_NV)
+using gpu::kFieldMusclePoly;   // the boxes' and coefficients' field (core/soft/gpu/model_view.cuh)
+constexpr double kPolyPoleFloor = 0.009966711079379185;   // sin^2(0.1): model/mjcf.py POLY_POLE_MARGIN
+constexpr double kPolyPoleCap = 1.4707963267948966;       // pi/2 - 0.1, the widest box of a ball's middle angle
+// atan2 for the chart's outer angles: the second form, a Dual's, floors the derivative's denominator x^2 + y^2 at kPolyPoleFloor
+template <class S> DN_HOST_DEVICE S poly_atan2(const S& y, const S& x, long) {
+  using so3::js_atan2;
+  return js_atan2(y, x);
+}
+template <class S> DN_HOST_DEVICE auto poly_atan2(const S& y, const S& x, int) -> decltype(y.d, S()) {
+  using so3::js_atan2;
+  S r;
+  r.v = js_atan2(y.v, x.v);
+  const auto r2 = x.v * x.v + y.v * y.v, floor = decltype(y.v)(kPolyPoleFloor);
+  const auto den = decltype(y.v)(1) / (r2 > floor ? r2 : floor);
+  for (int i = 0; i < static_cast<int>(sizeof(y.d) / sizeof(y.d[0])); ++i) r.d[i] = (x.v * y.d[i] - y.v * x.d[i]) * den;
+  return r;
+}
+// the ball's chart: its quaternion qb (w, x, y, z; normalized here) -> the angles th (Z, X', Y'')
+template <class S> DN_HOST_DEVICE void poly_ball_chart(const S* qb, S* th) {
+  using so3::js_sqrt; using so3::js_atan2; using so3::js_sin; using so3::js_cos;
+  const S n = js_sqrt(qb[0] * qb[0] + qb[1] * qb[1] + qb[2] * qb[2] + qb[3] * qb[3]);
+  const S w = qb[0] / n, x = qb[1] / n, y = qb[2] / n, z = qb[3] / n;
+  const S m01 = S(2) * (x * y - w * z), m11 = S(1) - S(2) * (x * x + z * z), m20 = S(2) * (x * z - w * y);
+  const S m21 = S(2) * (y * z + w * x), m22 = S(1) - S(2) * (x * x + y * y);
+  th[0] = poly_atan2<S>(-m01, m11, 0);
+  th[1] = js_atan2(m21, js_sqrt(m01 * m01 + m11 * m11));
+  th[2] = poly_atan2<S>(-m20, m22, 0);
+}
+// the chart's map E (th_dot = E w) at the middle angle a1 and the last a2
+template <class S> DN_HOST_DEVICE void poly_ball_map(const S& a1, const S& a2, S* E) {
+  using so3::js_sin; using so3::js_cos;
+  const S sa = js_sin(a1), ca = js_cos(a1), sr = js_sin(a2), cr = js_cos(a2);
+  E[0] = -sr / ca; E[1] = S(0); E[2] = cr / ca;
+  E[3] = cr;       E[4] = S(0); E[5] = sr;
+  E[6] = sa * sr / ca; E[7] = S(1); E[8] = -sa * cr / ca;
+}
+template <class S> DN_HOST_DEVICE bool poly_hold(S& x, const S& lo, const S& hi) {
+  if (x < lo) { x = lo; return false; }
+  if (x > hi) { x = hi; return false; }
+  return true;
+}
+#if defined(__CUDACC__)
+#define POLY_UNROLL _Pragma("unroll")
+#else
+#define POLY_UNROLL
+#endif
+// a[e] with every index compile-time after unrolling, so a table of a thread's registers stays in registers on the device (a runtime
+// index would put it in local memory)
+template <int N, class S> DN_HOST_DEVICE S poly_pick(const S (&a)[N], int e) {
+  S r = a[0];
+  POLY_UNROLL
+  for (int k = 1; k < N; ++k)
+    if (k == e) r = a[k];
+  return r;
+}
+// one evaluation of muscle m's polynomial: the length, dL/dx per variable (zero for a held one), and per ball variable the ball's last
+// chart angle and its middle angle held to the pole's cap (the row's map E); each ball's chart computed once
+template <class S> struct PolyEval {
+  S L, d[D16_BODY_PATH_POLY_NV], a1[D16_BODY_PATH_POLY_NV], a2[D16_BODY_PATH_POLY_NV];
+};
+template <class S, class P, class MV>
+DN_HOST_DEVICE void path_poly_eval(const MuscleTables<P>& t, const MV& mv, const S* q, int m, bool grad, PolyEval<S>& o) {
+  constexpr int NV = D16_BODY_PATH_POLY_NV, DG = D16_BODY_PATH_POLY_DEG;
+  const int v0 = t.pp_var[m], nv = t.pp_var[m + 1] - v0;
+  assert(nv >= 1 && nv <= NV);
+  S Pv[NV][DG + 1], Pd[NV][DG + 1], ds[NV], g[NV], th[NV][3], x[NV];
+  bool in[NV];
+  int qi[NV], kd[NV];
+  POLY_UNROLL
+  for (int i = 0; i < NV; ++i) {
+    g[i] = S(0);
+    o.d[i] = o.a1[i] = o.a2[i] = S(0);
+    qi[i] = -1;
+    kd[i] = -2;
+    if (i >= nv) continue;
+    const int v = v0 + i, kind = t.pv_kind[v];
+    qi[i] = t.pv_q[v];
+    kd[i] = kind;
+    if (kind < 0) {
+      x[i] = q[qi[i]];
+    } else {
+      bool have = false;   // the same ball's chart from an earlier variable
+      POLY_UNROLL
+      for (int j = 0; j < i; ++j)
+        if (!have && kd[j] >= 0 && qi[j] == qi[i]) {
+          th[i][0] = th[j][0]; th[i][1] = th[j][1]; th[i][2] = th[j][2];
+          have = true;
+        }
+      if (!have) poly_ball_chart<S>(q + qi[i], th[i]);
+      x[i] = poly_pick(th[i], kind);
+    }
+    const S lo = S(mv.at(kFieldMusclePoly, t.pv_box + 2 * v)), hi = S(mv.at(kFieldMusclePoly, t.pv_box + 2 * v + 1));
+    in[i] = poly_hold<S>(x[i], lo, hi);
+    ds[i] = S(2) / (hi - lo);
+    const S u = (S(2) * x[i] - lo - hi) / (hi - lo);
+    Pv[i][0] = S(1);
+    Pd[i][0] = S(0);
+    if (DG >= 1) { Pv[i][DG >= 1 ? 1 : 0] = u; Pd[i][DG >= 1 ? 1 : 0] = S(1); }
+    POLY_UNROLL
+    for (int k = 1; k < DG; ++k) {
+      Pv[i][k + 1] = (S(2 * k + 1) * u * Pv[i][k] - S(k) * Pv[i][k - 1]) / S(k + 1);
+      Pd[i][k + 1] = Pd[i][k - 1] + S(2 * k + 1) * Pv[i][k];
+    }
+  }
+  S L = S(0);
+  for (int tt = t.pp_off[m]; tt < t.pp_off[m + 1]; ++tt) {
+    const int* e = t.pp_exp + kPolyNV * tt;
+    const S c = S(mv.at(kFieldMusclePoly, t.pp_coef + tt));
+    S pv[NV], pre[NV + 1];
+    pre[0] = S(1);
+    POLY_UNROLL
+    for (int i = 0; i < NV; ++i) {
+      pv[i] = i < nv ? poly_pick(Pv[i], e[i]) : S(1);
+      pre[i + 1] = pre[i] * pv[i];
+    }
+    L = L + c * pre[NV];
+    if (!grad) continue;
+    S suf = S(1);
+    POLY_UNROLL
+    for (int i = NV - 1; i >= 0; --i) {
+      if (i >= nv) continue;
+      g[i] = g[i] + c * pre[i] * poly_pick(Pd[i], e[i]) * suf;
+      suf = suf * pv[i];
+    }
+  }
+  o.L = L;
+  if (!grad) return;
+  POLY_UNROLL
+  for (int i = 0; i < NV; ++i) {
+    if (i >= nv) continue;
+    o.d[i] = in[i] ? g[i] * ds[i] : S(0);
+    if (kd[i] < 0) continue;
+    o.a2[i] = th[i][2];
+    o.a1[i] = th[i][1];   // the pose's middle angle, not the one held to its box, so the row stays dL/dq past the box
+    (void)poly_hold<S>(o.a1[i], S(-kPolyPoleCap), S(kPolyPoleCap));
+  }
+}
+// muscle m's polynomial length (muscle_path)
+template <class S, class P, class MV>
+DN_HOST_DEVICE S path_poly(const MuscleTables<P>& t, const MV& mv, const S* q, int m) {
+  PolyEval<S> o;
+  path_poly_eval<S>(t, mv, q, m, false, o);
+  return o.L;
+}
+// muscle m's row from its polynomial (r is zeroed by the caller): dL/dq on its slots. pe: muscle_path's evaluation at the same q, or
+// null and it is made here; a ball's map E is formed once for its variables that follow one another
+template <int KD, class S, class P, class MV>
+DN_HOST_DEVICE void path_poly_row(const MuscleTables<P>& t, const MV& mv, const S* q, int m, S* r, const PolyEval<S>* pe) {
+  constexpr int NV = D16_BODY_PATH_POLY_NV;
+  PolyEval<S> own;
+  if (!pe) {
+    path_poly_eval<S>(t, mv, q, m, true, own);
+    pe = &own;
+  }
+  const int v0 = t.pp_var[m], nv = t.pp_var[m + 1] - v0;
+  S E[9];
+  int qe = -1;   // the ball whose map E holds
+  POLY_UNROLL
+  for (int i = 0; i < NV; ++i) {
+    if (i >= nv) continue;
+    const int v = v0 + i, kind = t.pv_kind[v], slot = t.pv_slot[v];
+    if (kind < 0) {
+      row_add<KD>(r, slot, pe->d[i]);
+      continue;
+    }
+    if (t.pv_q[v] != qe) {
+      poly_ball_map<S>(pe->a1[i], pe->a2[i], E);
+      qe = t.pv_q[v];
+    }
+    for (int j = 0; j < 3; ++j) row_add<KD>(r, slot + j, pe->d[i] * E[3 * kind + j]);
+  }
+}
+#undef POLY_UNROLL
+#endif
+// D16_PP_ELSE(a, b): a in a build with D16_BODY_PATH_PIECES, b in every other; D16_PP(code): that build's code, nothing elsewhere;
+// D16_PP_ARG(last, extra): its extra argument or parameter, as D16_PE_ARG's; D16_PM: the index in site_off, jent_off and site_mmask of the
+// path muscle m has at q (m_p, which D16_PP_AT(t, q, m) declares), m elsewhere
+#if defined(D16_BODY_PATH_PIECES)
+#define D16_PP_ELSE(a, b) a
+#define D16_PP(...) __VA_ARGS__
+#define D16_PP_ARG(last, ...) last, __VA_ARGS__
+#define D16_PP_AT(t, q, m) const int m_p = js::soft::path_at(t, q, m);
+#define D16_PM m_p
+// 2v. a path in pieces (the body header's D16_BODY_PATH_PIECES: a case with PIECES' arrays). A point that is on its muscle's path over
+// part of a coordinate only, and a point whose place is a curve of several polynomials, make a muscle's path another one on each side of a
+// value of that coordinate. The case holds each such path whole, as a list of fixed and moving sites with its own joint entries, all over
+// the muscle's one row of dofs: number 0 at the muscle's own index, the others from sw_path[m] on. A switch adds its step to the number
+// from its value on, so the number is found from q alone and the length, the row and their derivatives are the plain path's. At a
+// switch the length is continuous where the point's own curve is; where a point leaves the path it is as continuous as the source's.
+template <class S, class P> DN_HOST_DEVICE int path_at(const MuscleTables<P>& t, const S* q, int m) {
+  int k = 0;
+  for (int i = t.sw_off[m]; i < t.sw_off[m + 1]; ++i)
+    if (q[t.sw_q[i]] >= t.sw_at[i]) k += t.sw_add[i];
+  return k == 0 ? m : t.sw_path[m] + k - 1;
+}
+// the rate of slot b's joint over its master's coordinate qm, where the joint is on a curve (body_cpl_coef holds every other coupling)
+template <class S, class P> DN_HOST_DEVICE void curve_rate(const int* off, const P* rows, int b, const S& qm, S& rate) {
+  const int n = off[b + 1] - off[b];
+  if (n > 0) rate = curve14<S>(rows + kCurveWords * off[b], n, qm).d1;
+}
+#else
+#define D16_PP_ELSE(a, b) b
+#define D16_PP(...)
+#define D16_PP_ARG(last, ...) last
+#define D16_PP_AT(t, q, m)
+#define D16_PM m
+#endif
 template <int NS, class S, class P, class MV>
 DN_HOST_DEVICE S muscle_path(const MuscleTables<P>& t, const MV& mv, const kin::Pose<S>* pose, const S* q, int m,
-                                   so3::Vec3<S>* p, int& n) {
-  const int s0 = t.site_off[m];
-  n = t.site_off[m + 1] - s0;
+                                   so3::Vec3<S>* p, D16_PE_ARG(int& n, PolyEval<S>* pe = nullptr)) {
+  D16_PP_AT(t, q, m) const int s0 = t.site_off[D16_PM];
+  n = t.site_off[D16_PM + 1] - s0;
   assert(n >= 2 && n <= NS);
+#if defined(D16_BODY_PATH_POLY)
+  if (t.pp_off[m + 1] > t.pp_off[m]) {   // section 2p: the polynomial's length, no polyline; pe: its derivatives too, for the row
+    n = 0;
+    if (!pe) return path_poly<S>(t, mv, q, m);
+    path_poly_eval<S>(t, mv, q, m, true, *pe);
+    return pe->L;
+  }
+#endif
   p[0] = muscle_site_world<S>(t, mv, pose, q, s0);
   S L = S(0);
   JS_MUS_UNROLL
@@ -418,14 +910,17 @@ DN_HOST_DEVICE void muscle_path_grad(const so3::Vec3<S>* p, int n, so3::Vec3<S>*
 // body order, then moving sites in site order.
 template <int NS, int KD, class S, class P, class MV>
 DN_HOST_DEVICE int muscle_row(const MuscleTables<P>& t, const MV& mv, const kin::Pose<S>* pose, const S* q, int m,
-                                    const so3::Vec3<S>* p, const so3::Vec3<S>* g, int n, S* r) {
+                                    const so3::Vec3<S>* p, const so3::Vec3<S>* g, int n, D16_PE_ARG(S* r, const PolyEval<S>* pe = nullptr)) {
   using V = so3::Vec3<S>;
-  const int nd = t.row_off[m + 1] - t.row_off[m];
+  D16_PP_AT(t, q, m) const int nd = t.row_off[m + 1] - t.row_off[m];
   assert(nd <= KD);
   JS_MUS_UNROLL
   for (int k = 0; k < KD; ++k)
     if (k < nd) r[k] = S(0);
-  for (int e = t.jent_off[m]; e < t.jent_off[m + 1]; ++e) {
+#if defined(D16_BODY_PATH_POLY)
+  if (t.pp_off[m + 1] > t.pp_off[m]) { path_poly_row<KD, S>(t, mv, q, m, r, pe); return nd; }   // section 2p: the polynomial's row
+#endif
+  for (int e = t.jent_off[D16_PM]; e < t.jent_off[D16_PM + 1]; ++e) {
     const int b = t.jent_body[e], mask = t.jent_mask[e], slot = t.jent_slot[e];
     const kin::Pose<S>& pb = pose[b];
     const int jt = t.body_jtype[b];
@@ -433,7 +928,7 @@ DN_HOST_DEVICE int muscle_row(const MuscleTables<P>& t, const MV& mv, const kin:
     if (t.body_cpl_qadr[b] >= 0) {   // coupled: theta = poly(q_master), d theta / d q_master
       const P* c = t.body_cpl_coef + 5 * b;
       const S qm = q[t.body_cpl_qadr[b]];
-      scale = S(c[1]) + qm * (S(2) * S(c[2]) + qm * (S(3) * S(c[3]) + qm * S(4) * S(c[4])));
+      scale = S(c[1]) + qm * (S(2) * S(c[2]) + qm * (S(3) * S(c[3]) + qm * S(4) * S(c[4]))); D16_PP(curve_rate<S>(t.crv_off, t.crv, b, qm, scale);)
     }
     if (jt == kMJSlide) {
       V f{S(0), S(0), S(0)};
@@ -461,7 +956,7 @@ DN_HOST_DEVICE int muscle_row(const MuscleTables<P>& t, const MV& mv, const kin:
       row_add<KD>(r, slot + 2, ml.z);
     }
   }
-  const int s0 = t.site_off[m];
+  const int s0 = t.site_off[D16_PM];
   JS_MUS_UNROLL
   for (int j = 0; j < NS; ++j) {
     if (j >= n) continue;
@@ -469,6 +964,9 @@ DN_HOST_DEVICE int muscle_row(const MuscleTables<P>& t, const MV& mv, const kin:
     if (!t.site_moving[s]) continue;
     const P* c = t.site_coef + 15 * s;
     const S th = q[t.site_cdof_q[s]];
+#if defined(D16_BODY_MSITE_RANGE)
+    { S th_h = th; if (!msite_hold<S>(t, mv, s, th_h) && MSITE_PLANT != 2) continue; }   // outside the interval: off' = 0
+#endif
     S dx = S(4) * S(mv.at(kFieldMuscleSite, c + 12)), dy = S(4) * S(mv.at(kFieldMuscleSite, c + 13)),
       dz = S(4) * S(mv.at(kFieldMuscleSite, c + 14));
     for (int k = 3; k >= 1; --k) {
@@ -489,16 +987,19 @@ DN_HOST_DEVICE int muscle_row(const MuscleTables<P>& t, const MV& mv, const kin:
 // muscle_row with different rounding (the parity path keeps muscle_row); the slide branch's sum G(M) is muscle_row's, bitwise.
 template <int NS, int KD, class S, class P, class MV>
 DN_HOST_DEVICE int muscle_row_ms(const MuscleTables<P>& t, const MV& mv, const kin::Pose<S>* pose, const S* q, int m,
-                                       const so3::Vec3<S>* p, const so3::Vec3<S>* g, int n, S* r) {
+                                       const so3::Vec3<S>* p, const so3::Vec3<S>* g, int n, D16_PE_ARG(S* r, const PolyEval<S>* pe = nullptr)) {
   using V = so3::Vec3<S>;
-  const int nd = t.row_off[m + 1] - t.row_off[m];
+  D16_PP_AT(t, q, m) const int nd = t.row_off[m + 1] - t.row_off[m];
   assert(nd <= KD);
   JS_MUS_UNROLL
   for (int k = 0; k < KD; ++k)
     if (k < nd) r[k] = S(0);
+#if defined(D16_BODY_PATH_POLY)
+  if (t.pp_off[m + 1] > t.pp_off[m]) { path_poly_row<KD, S>(t, mv, q, m, r, pe); return nd; }   // section 2p: the polynomial's row
+#endif
   int last = -1;
   V Pm{S(0), S(0), S(0)}, Gm{S(0), S(0), S(0)};
-  for (int e = t.jent_off[m]; e < t.jent_off[m + 1]; ++e) {
+  for (int e = t.jent_off[D16_PM]; e < t.jent_off[D16_PM + 1]; ++e) {
     const int b = t.jent_body[e], mask = t.jent_mask[e], slot = t.jent_slot[e];
     if (mask != last) {
       Pm = V{S(0), S(0), S(0)}; Gm = V{S(0), S(0), S(0)};
@@ -513,7 +1014,7 @@ DN_HOST_DEVICE int muscle_row_ms(const MuscleTables<P>& t, const MV& mv, const k
     if (t.body_cpl_qadr[b] >= 0) {   // coupled: theta = poly(q_master), d theta / d q_master
       const P* c = t.body_cpl_coef + 5 * b;
       const S qm = q[t.body_cpl_qadr[b]];
-      scale = S(c[1]) + qm * (S(2) * S(c[2]) + qm * (S(3) * S(c[3]) + qm * S(4) * S(c[4])));
+      scale = S(c[1]) + qm * (S(2) * S(c[2]) + qm * (S(3) * S(c[3]) + qm * S(4) * S(c[4]))); D16_PP(curve_rate<S>(t.crv_off, t.crv, b, qm, scale);)
     }
     if (jt == kMJSlide) {
       const P* ax = t.body_jaxis + 3 * b;
@@ -534,7 +1035,7 @@ DN_HOST_DEVICE int muscle_row_ms(const MuscleTables<P>& t, const MV& mv, const k
       row_add<KD>(r, slot + 2, ml.z);
     }
   }
-  const int s0 = t.site_off[m];
+  const int s0 = t.site_off[D16_PM];
   JS_MUS_UNROLL
   for (int j = 0; j < NS; ++j) {
     if (j >= n) continue;
@@ -542,6 +1043,9 @@ DN_HOST_DEVICE int muscle_row_ms(const MuscleTables<P>& t, const MV& mv, const k
     if (!t.site_moving[s]) continue;
     const P* c = t.site_coef + 15 * s;
     const S th = q[t.site_cdof_q[s]];
+#if defined(D16_BODY_MSITE_RANGE)
+    { S th_h = th; if (!msite_hold<S>(t, mv, s, th_h) && MSITE_PLANT != 2) continue; }   // outside the interval: off' = 0
+#endif
     S dx = S(4) * S(mv.at(kFieldMuscleSite, c + 12)), dy = S(4) * S(mv.at(kFieldMuscleSite, c + 13)),
       dz = S(4) * S(mv.at(kFieldMuscleSite, c + 14));
     for (int k = 3; k >= 1; --k) {
@@ -707,6 +1211,9 @@ template <class P> DN_HOST_DEVICE inline P mus_ldg(const P* p) {
 template <class S> struct MillardPar {
   S fmax, lopt, lslack, vmax, beta, pen_h, lce_min, pfl_a, pfl_b, sinmax;
   int rigid, set, pfl;   // pfl: the passive curve's index (MuscleTables::pfl_curve)
+#if defined(JS_MUS_ACT_LAW)
+  S vrest;               // MuscleTables::act_vrest
+#endif
 };
 
 template <class S, class P, class MV>
@@ -720,7 +1227,11 @@ DN_HOST_DEVICE MillardPar<S> millard_par(const MuscleTables<P>& t, const MV& mv,
     p.beta = S(b.x); p.pen_h = S(b.y); p.lce_min = S(b.z); p.pfl_a = S(b.w);
     p.pfl_b = S(c.x); p.sinmax = S(c.y);
     const int w = __float_as_int(c.w);
+#if defined(JS_MUS_ACT_LAW)   // the word holds act_vrest (positive), its sign the rigid flag
+    p.rigid = c.z < 0.0f; p.vrest = S(p.rigid ? -c.z : c.z); p.set = w & 0xfff; p.pfl = w >> 12;
+#else
     p.rigid = __float_as_int(c.z); p.set = w & 0xfff; p.pfl = w >> 12;
+#endif
     return p;
   }
 #endif
@@ -737,6 +1248,9 @@ DN_HOST_DEVICE MillardPar<S> millard_par(const MuscleTables<P>& t, const MV& mv,
   p.set = t.mset[m];
   p.pfl = t.pfl_curve[m];
   p.sinmax = S(mus_ldg(t.mc_sinmax + p.set));
+#if defined(JS_MUS_ACT_LAW)
+  p.vrest = S(mv.at(kFieldMuscleCurve, t.act_vrest + m));
+#endif
   return p;
 }
 
@@ -937,7 +1451,11 @@ template <class S, class CV>
 DN_HOST_DEVICE MillardEvalM<S> millard_eval_c(const CV& cv, S l_ce, S l_mtu, S l_ce_prev, S A, S dt, const MillardPar<S>& p) {
   MillardEvalM<S> e;
   e.l0 = l_ce / p.lopt;
+#if defined(JS_MUS_ACT_LAW)   // the speed limit at this activation
+  e.dtv = dt * (p.vmax * p.lopt * (p.vrest + (S(1) - p.vrest) * A));
+#else
   e.dtv = dt * (p.vmax * p.lopt);
+#endif
   e.v0 = (l_ce - l_ce_prev) / e.dtv;
   millard_pennation<S>(l_ce, p, e.cos_phi, e.sin_phi, e.dphi);
   e.l_T = l_mtu - l_ce * e.cos_phi;
@@ -1000,10 +1518,11 @@ DN_HOST_DEVICE S millard_rigid(const MuscleTables<P>& t, S l_mtu, S l_ce_prev, S
 }
 
 // The Newton from the warm start, every iterate projected onto [lce_min, inf) (OpenSim's estimateMuscleFiberState; a fibre
-// pushed below the bound from the bound stays on it). tol 0 runs niter iterations; tol > 0 stops at |R| < tol.
+// pushed below the bound from the bound stays on it). tol 0 runs niter iterations; tol > 0 stops at |R| < tol. R_last (optional): the
+// residual of the last iterate evaluated (with niter iterations run, the one before the last step).
 template <class S, class CV>
 DN_HOST_DEVICE S millard_fiber_c(const CV& cv, S l_mtu, S l_ce_prev, S A, S dt, const MillardPar<S>& p, int niter, S tol, S* F,
-                                 int* iters = nullptr) {
+                                 int* iters = nullptr, S* R_last = nullptr) {
   if (p.rigid) {
     if (iters) *iters = 0;
     return millard_rigid_c<S>(cv, l_mtu, l_ce_prev, A, dt, p, F);
@@ -1013,6 +1532,7 @@ DN_HOST_DEVICE S millard_fiber_c(const CV& cv, S l_mtu, S l_ce_prev, S A, S dt, 
   int it = 0;
   for (; it < niter; ++it) {
     const MillardEvalM<S> e = millard_eval_c<S>(cv, l_ce, l_mtu, l_ce_prev, A, dt, p);
+    if (R_last) *R_last = e.R;
     if (e.R == S(0)) break;
     if (tol > S(0) && e.R < tol && e.R > -tol) break;
     S next = l_ce - e.R / e.dR;
@@ -1023,6 +1543,28 @@ DN_HOST_DEVICE S millard_fiber_c(const CV& cv, S l_mtu, S l_ce_prev, S A, S dt, 
     l_ce = next;
   }
   if (iters) *iters = it;
+  *F = millard_tendon_force_c<S>(cv, l_mtu, l_ce, p);
+  return l_ce;
+}
+// The same Newton continued from the iterate l_ce (a compliant fibre after millard_fiber_c's fixed count, every iteration run) until
+// |R| < tol or nmore more iterations, each the loop above's; *iters grows by the iterations run, and *F is the end's tendon force. The
+// fixed count's call and this one together are that loop run to the tolerance once the fixed count is done.
+template <class S, class CV>
+DN_HOST_DEVICE S millard_fiber_more_c(const CV& cv, S l_mtu, S l_ce, S l_ce_prev, S A, S dt, const MillardPar<S>& p, int nmore, S tol,
+                                      S* F, int* iters) {
+  int it = 0;
+  for (; it < nmore; ++it) {
+    const MillardEvalM<S> e = millard_eval_c<S>(cv, l_ce, l_mtu, l_ce_prev, A, dt, p);
+    if (e.R == S(0)) break;
+    if (e.R < tol && e.R > -tol) break;
+    S next = l_ce - e.R / e.dR;
+    if (next < p.lce_min) {
+      if (l_ce == p.lce_min) break;                  // on the bound and still pushed below it: the fibre is AT its bound
+      next = p.lce_min;
+    }
+    l_ce = next;
+  }
+  *iters += it;
   *F = millard_tendon_force_c<S>(cv, l_mtu, l_ce, p);
   return l_ce;
 }
@@ -1050,6 +1592,13 @@ DN_HOST_DEVICE S millard_force(const MuscleTables<P>& t, S l_mtu, S l_ce, S l_ce
 // millard_fiber_vjp_at: the same VJP given its evaluation e = millard_eval(t, lce, l, lp, A, dt, p), so a caller that also needs the
 // tendon force reads it from e (a compliant muscle's F = F_max e.f_se, millard_tendon_force's operations) instead of evaluating the
 // pennation and the tendon curve again.
+#if defined(JS_MUS_ACT_LAW)
+// d(A f_L f_V + f_PE + beta v0) / dA at the evaluation e: f_L f_V, and the speed limit's part, v0 falling as the limit rises
+template <class S> DN_HOST_DEVICE S millard_dfib_da(const MillardEvalM<S>& e, S A, const MillardPar<S>& p) {
+  const S c = S(1) - p.vrest;
+  return e.f_l * e.f_v - (A * e.f_l * e.d_v + p.beta) * e.v0 * c / (p.vrest + c * A);
+}
+#endif
 template <class S>
 DN_HOST_DEVICE void millard_fiber_vjp_at(const MillardEvalM<S>& e, S lce, S l, S A, const MillardPar<S>& p, S F_bar, S lce_bar,
                                          S& l_bar, S& lp_bar, S& A_bar) {
@@ -1062,7 +1611,11 @@ DN_HOST_DEVICE void millard_fiber_vjp_at(const MillardEvalM<S>& e, S lce, S l, S
     const S d_fib = A * (e.d_l * e.f_v / p.lopt + e.f_l * e.d_v / e.dtv) + e.d_pe / p.lopt + p.beta / e.dtv;
     const S dF_dlce = p.fmax * (d_fib * e.cos_phi + e.fib * e.dcos);
     l_bar = l_bar + F_bar * dF_dlce * dlce;
+#if defined(JS_MUS_ACT_LAW)
+    A_bar = A_bar + F_bar * p.fmax * millard_dfib_da<S>(e, A, p) * e.cos_phi;
+#else
     A_bar = A_bar + F_bar * p.fmax * e.f_l * e.f_v * e.cos_phi;
+#endif
     lp_bar = lp_bar + -F_bar * p.fmax * e.cos_phi * (A * e.f_l * e.d_v + p.beta) / e.dtv;
     return;
   }
@@ -1078,7 +1631,11 @@ DN_HOST_DEVICE void millard_fiber_vjp_at(const MillardEvalM<S>& e, S lce, S l, S
   }
   const S mu = lce_adj / e.dR;
   l_bar = l_bar + (F_bar * sP - mu * e.sn);
+#if defined(JS_MUS_ACT_LAW)
+  A_bar = A_bar + mu * e.cos_phi * millard_dfib_da<S>(e, A, p);
+#else
   A_bar = A_bar + mu * e.cos_phi * e.f_l * e.f_v;
+#endif
   lp_bar = lp_bar + -mu * e.cos_phi * (A * e.f_l * e.d_v + p.beta) / e.dtv;
 }
 template <class S, class P>
@@ -1231,7 +1788,7 @@ DN_HOST_DEVICE void muscle_tau_add(const MuscleTables<P>& t, int m, S F, const S
   for (int k = 0; k < t.row_off[m + 1] - r0; ++k) tau[t.row_dof[r0 + k]] = tau[t.row_dof[r0 + k]] - F * r[k];
 }
 
-// world wrench about the world origin per body: the site force f_j = -F g_j at p_j (call per muscle in model order)
+// world wrench about the world origin per body: the site force f_j = -F g_j at p_j (call per muscle in model order; m: the path's index)
 template <class S, class P>
 DN_HOST_DEVICE void muscle_wrench_add(const MuscleTables<P>& t, int m, S F, const so3::Vec3<S>* p,
                                             const so3::Vec3<S>* g, int n, so3::Vec3<S>* Wf, so3::Vec3<S>* Wn) {
@@ -1249,7 +1806,7 @@ DN_HOST_DEVICE void muscle_wrench_add(const MuscleTables<P>& t, int m, S F, cons
 // caller, which owns the poses.
 
 template <class S, class P, class MV>
-DN_HOST_DEVICE void muscle_activation_vjp(const MuscleTables<P>& t, const MV& mv, int m, S u, S a_prev, S dt,
+DN_HOST_DEVICE void JS_MUS_ACT_STEP_VJP(const MuscleTables<P>& t, const MV& mv, int m, S u, S a_prev, S dt,
                                                 S a_new_bar, S& u_bar, S& a_prev_bar) {
 #if defined(__CUDA_ARCH__)
   if constexpr (sizeof(P) == 4) {
@@ -1262,6 +1819,21 @@ DN_HOST_DEVICE void muscle_activation_vjp(const MuscleTables<P>& t, const MV& mv
                                 S(mv.at(kFieldMuscleAct, t.tau_deact + m)), S(mv.at(kFieldMuscleAct, t.tausmooth + m)),
                                 a_new_bar, u_bar, a_prev_bar);
 }
+#if defined(JS_MUS_ACT_LAW)
+// the held step's VJP: a value held at the smallest activation has no derivative; at exactly that value it has the free one's (the
+// closed gates of activation_step_vjp). ACCUMULATES into u_bar and a_prev_bar.
+template <class S, class P, class MV>
+DN_HOST_DEVICE void muscle_activation_vjp(const MuscleTables<P>& t, const MV& mv, int m, S u, S a_prev, S dt,
+                                                S a_new_bar, S& u_bar, S& a_prev_bar) {
+  const S lo = muscle_act_min<S>(t, mv, m);
+  const S uh = act_at_least(u, lo), ah = act_at_least(a_prev, lo);
+  if (muscle_activation_step<S>(t, mv, m, uh, ah, dt) < lo) return;
+  S ub = S(0), ab = S(0);
+  muscle_activation_step_vjp<S>(t, mv, m, uh, ah, dt, a_new_bar, ub, ab);
+  if (u >= lo) u_bar = u_bar + ub;
+  if (a_prev >= lo) a_prev_bar = a_prev_bar + ab;
+}
+#endif
 
 // The fibre's VJP at the stored root lce (the substep's lce_new). Compliant: R(lce, l, lce_prev, A) = 0 and
 // F = F_max f_p0((l - lce) / l_slack); s = dF/dl at fixed lce; w = (lce_bar - s F_bar) / R_lce; then

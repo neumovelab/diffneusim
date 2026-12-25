@@ -11,6 +11,7 @@
 #include "soft/hand.h"
 #include "soft/tape.h"
 #include "soft/x14/jvp14.h"   // law14.h and its forward-mode derivative (C2 for the 14x)
+#include "soft/x14/impact_vjp14.h"   // the impact phase in reverse
 
 using js::soft::x14::Model14;
 namespace X = js::soft::x14;
@@ -41,6 +42,16 @@ void* s14_new(int nb, int nq, int nv, const int* bint, const double* bdbl, int n
   m->damping.assign(damping, damping + nv);
   m->finalize();
   return m;
+}
+// the curves of coupled joints (after s14_new): per curve its body, its rows in the table and their number; rows [][6] (curve14.h)
+void s14_curves(void* h, int n, const int* body, const int* first, const int* count, const double* rows) {
+  Model14& m = *static_cast<Model14*>(h);
+  for (int i = 0; i < n; ++i) {
+    X::Body14& b = m.bodies[body[i]];
+    if (b.master_qadr < 0 || b.coef != 1.0) throw std::runtime_error("s14_curves: a curve is a coupled joint's, whose coef is 1");
+    const double* r = rows + js::soft::kCurveWords * first[i];
+    b.curve.assign(r, r + js::soft::kCurveWords * count[i]);
+  }
 }
 void s14_free(void* h) { delete static_cast<Model14*>(h); }
 
@@ -96,6 +107,23 @@ void s14_law(void* h, int ng, const int* g_int, const double* g_dbl, int np, con
 #endif
 }
 
+// the hinges' exponential springs (the law's passive.hinge_exp), after s14_law (their knees take its timestep): x_int [n][2] = dof,
+// qadr; x_dbl [n][9] = two terms (sigma, a, w, theta), the dof's invweight0
+void s14_hinge_exp(void* h, int n, const int* x_int, const double* x_dbl) {
+  Model14& m = *static_cast<Model14*>(h);
+  m.hinges.resize(n);
+  for (int k = 0; k < n; ++k) {
+    X::HingeExp14& x = m.hinges[k];
+    x.dof = x_int[2 * k]; x.qadr = x_int[2 * k + 1];
+    const double* d = x_dbl + 9 * k;
+    x.iw = d[8];
+    for (int t = 0; t < 2; ++t) {
+      x.sg[t] = d[4 * t]; x.a[t] = d[4 * t + 1]; x.w[t] = d[4 * t + 2]; x.th[t] = d[4 * t + 3];
+      x.knee[t] = X::exp_knee14(x.a[t], x.w[t], x.iw, m.timestep);
+    }
+  }
+}
+
 // the smooth terms at one state: xpos [nb][3], xquat [nb][4], xipos [nb][3], M [nv][nv], bias, passive, qfrc_smooth,
 // qacc_smooth [nv]; tau_ext [nv] or null
 void s14_smooth(void* h, const double* qpos, const double* qvel, const double* tau_ext, double* xpos, double* xquat, double* xipos,
@@ -118,7 +146,7 @@ int s14_rows(void* h, const double* qpos, const double* qvel, double foot_fricti
              double* pos, double* margin, double* diagA, double* aref, double* R, double* D, int* ncon, int* con_int,
              double* con_dbl) {
   const Model14& m = *static_cast<Model14*>(h);
-  std::vector<js::soft::BodyState<double>> Xs;
+  std::vector<X::Pose14<double>> Xs;
   X::fk(m, qpos, Xs);
   std::vector<js::soft::SoftContact<double>> con;
   X::collide_all14(m.geoms.data(), static_cast<int>(m.geoms.size()), m.pairs.data(), static_cast<int>(m.pairs.size()),
@@ -143,15 +171,325 @@ int s14_rows(void* h, const double* qpos, const double* qvel, double foot_fricti
 
 // the entry point: one substep from (qpos, qvel, warm) with the external
 // generalized force tau_ext [nv] added to qfrc_smooth as k_pre adds it; outputs to qpos1 / qvel1 / warm1 (inputs untouched);
-// stats [6] = ncon, nefc, nlim, niter, warm_used, ran_out. foot_friction < 0: the exported values.
+// stats [9] = ncon, nefc, nlim, niter, warm_used, ran_out, then the impact phase's rounds, the contacts left closing at its cap and the
+// objects solved with the body (all three 0 without objects). foot_friction < 0: the exported values.
+// With objects (s14_objects) the state is the body's then the objects' (nq_all, nv_all; tau_ext stays the body's [nv]); an object
+// touching only the floor takes its own substep after the body's, one touching the body is solved with it (law14.h
+// substep_with_objects, docs/free-objects.md). active [nobj] (null: all) masks them.
+void soft_substep_active(void* h, const double* qpos, const double* qvel, const double* warm, const double* tau_ext, double foot_friction,
+                         const unsigned char* active, double* qpos1, double* qvel1, double* warm1, int* stats) {
+  const Model14& m = *static_cast<Model14*>(h);
+  std::memcpy(qpos1, qpos, m.nq_all() * sizeof(double));
+  std::memcpy(qvel1, qvel, m.nv_all() * sizeof(double));
+  std::memcpy(warm1, warm, m.nv_all() * sizeof(double));
+  // with objects, their pairs decide the islands (an object touching the body is solved with it); without, substep() alone
+  X::Impact14 imp;
+  int ncoupled = 0;
+  const X::Stats14 st = m.objects.empty() ? X::substep(m, qpos1, qvel1, warm1, tau_ext, foot_friction)
+                                          : X::substep_with_objects(m, qpos1, qvel1, warm1, tau_ext, foot_friction, active, &ncoupled, &imp);
+  stats[0] = st.ncon; stats[1] = st.nefc; stats[2] = st.nlim; stats[3] = st.niter; stats[4] = st.warm_used; stats[5] = st.ran_out;
+  stats[6] = imp.rounds; stats[7] = imp.ncapped; stats[8] = ncoupled;
+}
 void soft_substep(void* h, const double* qpos, const double* qvel, const double* warm, const double* tau_ext, double foot_friction,
                   double* qpos1, double* qvel1, double* warm1, int* stats) {
+  soft_substep_active(h, qpos, qvel, warm, tau_ext, foot_friction, nullptr, qpos1, qvel1, warm1, stats);
+}
+
+// the free objects, after the body (s14_new): gtype [nobj] (kObjSphere, kObjBox); per object mass, the three principal moments
+// and the geom's size (sphere: radius; box: half-sizes) [nobj][7]. Replaces any set before.
+void s14_objects(void* h, int nobj, const int* gtype, const double* dbl) {
+  Model14& m = *static_cast<Model14*>(h);
+  m.objects.clear();
+  for (int i = 0; i < nobj; ++i) {
+    X::Object14 o{};
+    o.qadr = m.nq + 7 * i; o.dadr = m.nv + 6 * i; o.gtype = gtype[i];
+    const double* d = dbl + 7 * i;
+    o.mass = d[0];
+    for (int k = 0; k < 3; ++k) { o.inertia[k] = d[1 + k]; o.size[k] = d[4 + k]; }
+    if (!(o.gtype == X::kObjSphere || o.gtype == X::kObjBox) || !(o.mass > 0) || !(o.inertia[0] > 0 && o.inertia[1] > 0 && o.inertia[2] > 0))
+      throw std::runtime_error("s14_objects: a sphere or a box with a positive mass and principal moments");
+    m.objects.push_back(o);
+  }
+  m.floor_geom = -1;   // the objects' floor: the law's first plane geom (mjGEOM_PLANE)
+  for (size_t g = 0; g < m.geoms.size() && m.floor_geom < 0; ++g)
+    if (m.geoms[g].type == 0) m.floor_geom = static_cast<int>(g);
+}
+
+// the objects' pair parameter sets (diffneusim.objects: object_pairs; law14.h ObjPair14), replacing any set before: ints [np][3] =
+// law (0 soft, 1 impact), cone (0 pyramidal, 1 elliptic), condim (1 or 3); dbl [np][20] = friction, solref[2], solreffriction[2], solimp[5],
+// margin, gap, impact[3] (the impact law's: approach speed, restitution, friction), then a floor pair's rolling resistance: on (0 / 1), deceleration,
+// height, eps
+void s14_obj_pairs(void* h, int np, const int* ints, const double* dbl) {
+  Model14& m = *static_cast<Model14*>(h);
+  m.obj_pairs.clear();
+  for (int i = 0; i < np; ++i) {
+    X::ObjPair14 p{};
+    p.law = ints[3 * i]; p.cone = ints[3 * i + 1]; p.condim = ints[3 * i + 2];
+    const double* d = dbl + 20 * i;
+    p.friction = d[0];
+    for (int k = 0; k < 2; ++k) { p.solref[k] = d[1 + k]; p.solreffriction[k] = d[3 + k]; }
+    for (int k = 0; k < 5; ++k) p.solimp[k] = d[5 + k];
+    p.margin = d[10]; p.gap = d[11];
+    for (int k = 0; k < 3; ++k) p.impact[k] = d[12 + k];
+    p.roll_on = d[15] != 0.0 ? 1 : 0; p.roll_decel = d[16]; p.roll_height = d[17]; p.roll_eps = d[18];
+    if (!(p.law == X::kLawSoft || p.law == X::kLawImpact) || !(p.cone == X::kConePyramidal || p.cone == X::kConeElliptic) ||
+        !(p.condim == 1 || p.condim == 3) || (p.cone == X::kConeElliptic && p.condim != 3) || (p.law == X::kLawImpact && p.cone != X::kConeElliptic))
+      throw std::runtime_error("s14_obj_pairs: law soft or impact (impact elliptic), cone pyramidal or elliptic (condim 3), condim 1 or 3");
+    m.obj_pairs.push_back(p);
+  }
+}
+
+// object i's air forces (diffneusim.objects: an object's fluid block; law14.h Object14): a [10] = drag on (0 / 1), its cd, area and
+// minimum speed, lift on, its area, radius, maximum coefficient and minimum height, the angular damping
+void s14_object_air(void* h, int i, const double* a) {
+  Model14& m = *static_cast<Model14*>(h);
+  if (i < 0 || i >= static_cast<int>(m.objects.size())) throw std::runtime_error("s14_object_air: an existing object");
+  X::Object14& o = m.objects[i];
+  o.drag_on = a[0] != 0.0 ? 1 : 0; o.drag_cd = a[1]; o.drag_area = a[2]; o.drag_vmin = a[3];
+  o.lift_on = a[4] != 0.0 ? 1 : 0; o.lift_area = a[5]; o.lift_radius = a[6]; o.lift_cmax = a[7]; o.lift_hmin = a[8];
+  o.ang_damp = a[9];
+}
+
+// the medium's density (the model's option, kg / m^3): the objects' air forces
+void s14_density(void* h, double rho) { static_cast<Model14*>(h)->density = rho; }
+
+// object i's floor pair: its pair set (s14_obj_pairs), -1 for none
+void s14_object_floor(void* h, int i, int pair) {
+  Model14& m = *static_cast<Model14*>(h);
+  if (i < 0 || i >= static_cast<int>(m.objects.size()) || pair < -1 || pair >= static_cast<int>(m.obj_pairs.size()))
+    throw std::runtime_error("s14_object_floor: an existing object and pair set (-1: none)");
+  m.objects[i].floor = pair;
+}
+
+// object i's object-body pairs: the n body geoms (indices into the law's geoms) it may touch and each one's pair set
+void s14_object_pairs(void* h, int i, int n, const int* geoms, const int* pairs) {
+  Model14& m = *static_cast<Model14*>(h);
+  if (i < 0 || i >= static_cast<int>(m.objects.size())) throw std::runtime_error("s14_object_pairs: an existing object");
+  std::vector<int> g(geoms, geoms + n), pr(pairs, pairs + n);
+  for (int k = 0; k < n; ++k)
+    if (g[k] <= 0 || g[k] >= static_cast<int>(m.geoms.size()) || m.geoms[g[k]].body <= 0 || pr[k] < 0 ||
+        pr[k] >= static_cast<int>(m.obj_pairs.size()))
+      throw std::runtime_error("s14_object_pairs: body geoms only (not the world's), each with an existing pair set");
+  m.objects[i].body_geoms = g;
+  m.objects[i].body_pair = pr;
+}
+
+// the pairs of objects: abp [n][3] = a, b (a < b), its pair set; replaces any set before
+void s14_objobj(void* h, int n, const int* abp) {
+  Model14& m = *static_cast<Model14*>(h);
+  m.obj_obj.clear();
+  for (int k = 0; k < n; ++k) {
+    const X::ObjObj14 oo{abp[3 * k], abp[3 * k + 1], abp[3 * k + 2]};
+    if (!(0 <= oo.a && oo.a < oo.b && oo.b < static_cast<int>(m.objects.size())) || oo.pair < 0 || oo.pair >= static_cast<int>(m.obj_pairs.size()))
+      throw std::runtime_error("s14_objobj: existing objects a < b and an existing pair set");
+    m.obj_obj.push_back(oo);
+  }
+}
+
+// the joint island at one state (law14.h build_island; for the checks against MuJoCo): dims [5] = n (its dofs), nefc, nefc of the
+// body, the coupling contacts, the elliptic contacts; rows J [cap][n], aref, D; the coupling contacts con_int [cap][3] = object, the
+// other side (a body geom, or -1 - b for object b), slot and con_dbl [cap][13] = dist, pos 3, frame 9; coupled [nobj] = each object's
+// place in the island (-1: not in it); cones [cap][3] = the elliptic contacts' first row, mu, friction. Returns 0, -1 if over cap.
+// With no coupling contact the island is the body alone (n = nv, the body's rows).
+int s14_island(void* h, const double* qpos, const double* qvel, const unsigned char* active, int cap, int* dims, double* J,
+               double* aref, double* D, int* con_int, double* con_dbl, int* coupled, double* cones) {
   const Model14& m = *static_cast<Model14*>(h);
-  std::memcpy(qpos1, qpos, m.nq * sizeof(double));
-  std::memcpy(qvel1, qvel, m.nv * sizeof(double));
-  std::memcpy(warm1, warm, m.nv * sizeof(double));
-  const X::Stats14 st = X::substep(m, qpos1, qvel1, warm1, tau_ext, foot_friction);
-  stats[0] = st.ncon; stats[1] = st.nefc; stats[2] = st.nlim; stats[3] = st.niter; stats[4] = st.warm_used; stats[5] = st.ran_out;
+  std::vector<std::vector<X::ObjCon14>> obc;
+  const int nc = X::object_body_contacts(m, qpos, active, obc);
+  std::vector<double> warm(m.nv_all(), 0.0);
+  X::Island14 is;
+  X::build_island(m, qpos, qvel, warm.data(), nullptr, -1.0, obc, is, nullptr, X::islands(m, obc).body, true);   // the body's island
+  const int nefc = static_cast<int>(is.aref.size()), ncone = static_cast<int>(is.cone_row0.size());
+  if (nefc > cap || nc > cap) return -1;
+  dims[0] = is.n; dims[1] = nefc; dims[2] = is.nefc_body; dims[3] = nc; dims[4] = ncone;
+  std::memcpy(J, is.J.data(), is.J.size() * sizeof(double));
+  std::memcpy(aref, is.aref.data(), nefc * sizeof(double));
+  std::memcpy(D, is.D.data(), nefc * sizeof(double));
+  int c = 0;
+  for (size_t i = 0; i < obc.size(); ++i)
+    for (const X::ObjCon14& oc : obc[i]) {
+      const auto& ct = oc.c;
+      con_int[3 * c] = static_cast<int>(i); con_int[3 * c + 1] = oc.kind == X::kConBody ? oc.other : -1 - oc.other; con_int[3 * c + 2] = ct.slot;
+      double* d = con_dbl + 13 * c;
+      d[0] = ct.dist; d[1] = ct.pos.x; d[2] = ct.pos.y; d[3] = ct.pos.z;
+      for (int k = 0; k < 3; ++k) { d[4 + 3 * k] = ct.frame[k].x; d[5 + 3 * k] = ct.frame[k].y; d[6 + 3 * k] = ct.frame[k].z; }
+      ++c;
+    }
+  for (size_t i = 0; i < obc.size(); ++i) coupled[i] = -1;
+  for (size_t k = 0; k < is.cpl.size(); ++k) coupled[is.cpl[k]] = static_cast<int>(k);
+  for (int k = 0; k < ncone; ++k) { cones[3 * k] = is.cone_row0[k]; cones[3 * k + 1] = is.cone_mu[k]; cones[3 * k + 2] = is.cone_fric[k]; }
+  return 0;
+}
+
+// The impact phase at one state (law14.h impact_phase): qvel1 [nv_all] the velocity after its rounds; out [5] = fired contacts,
+// sweeps, converged, rounds, contacts left closing at the cap; p [cap] the impulses (3 per fired contact, round by round); JF
+// [cap][nv_all] the fired contacts' frame rows; A [cap * cap] the rounds' J M^-1 J' on the diagonal (3 nfired square); tau [cap / 3]
+// each fired contact's touch time (0: the floor's, an object pair's); round, who [cap / 3] each fired contact's round and other side (a
+// body geom, -1 the floor, -2 - b object b). Returns the fired
+// contacts, -1 if over cap.
+int s14_impact(void* h, const double* qpos, const double* qvel, const unsigned char* active, double* qvel1, int* out, double* p, int cap,
+               double* JF, double* A, double* tau, int* round, int* who, int* lead) {
+  const Model14& m = *static_cast<Model14*>(h);
+  std::vector<std::vector<X::ObjCon14>> obc;
+  X::object_body_contacts(m, qpos, active, obc);
+  std::memcpy(qvel1, qvel, m.nv_all() * sizeof(double));
+  X::Impact14 imp;
+  X::impact_phase(m, qpos, qvel, active, obc, imp);
+  for (size_t k = 0; k < imp.dv.size(); ++k) {   // the velocity after the impact (its dofs: the body's, then 6 per object)
+    const int nv = m.nv;
+    if (static_cast<int>(k) < nv) qvel1[k] += imp.dv[k];
+    else qvel1[m.objects[(k - nv) / 6].dadr + (k - nv) % 6] += imp.dv[k];
+  }
+  if (static_cast<int>(imp.p.size()) > cap) return -1;
+  out[0] = imp.nfired; out[1] = imp.sweeps; out[2] = imp.converged ? 1 : 0; out[3] = imp.rounds; out[4] = imp.ncapped;
+  std::memcpy(p, imp.p.data(), imp.p.size() * sizeof(double));
+  std::memcpy(tau, imp.tau.data(), imp.tau.size() * sizeof(double));
+  std::memcpy(round, imp.round.data(), imp.round.size() * sizeof(int));
+  std::memcpy(who, imp.who.data(), imp.who.size() * sizeof(int));
+  for (size_t f = 0; f < imp.lead.size(); ++f) lead[f] = imp.lead[f];
+  std::memcpy(JF, imp.JF.data(), imp.JF.size() * sizeof(double));
+  std::memcpy(A, imp.A.data(), imp.A.size() * sizeof(double));   // [3 nfired][3 nfired], row-major
+  return imp.nfired;
+}
+
+// an object's body contact's frame rows at its staged geometry (law14.h obj_body_rows at the staged pos for both sides, as the
+// impact phase took every contact before first touch): contact con of object obj in object_body_contacts' order; rows [3][nv_all];
+// dist [1] its staged distance. Returns 0, or -1 if there is no such contact or it is an object pair's.
+int s14_contact_rows(void* h, const double* qpos, const unsigned char* active, int obj, int con, double* rows, double* dist) {
+  const Model14& m = *static_cast<Model14*>(h);
+  std::vector<std::vector<X::ObjCon14>> obc;
+  X::object_body_contacts(m, qpos, active, obc);
+  if (obj < 0 || obj >= static_cast<int>(obc.size()) || con < 0 || con >= static_cast<int>(obc[obj].size())) return -1;
+  const X::ObjCon14& oc = obc[obj][con];
+  if (oc.kind != X::kConBody) return -1;
+  std::vector<X::Pose14<double>> Xs;
+  X::fk(m, qpos, Xs);
+  std::vector<double> jb(3 * static_cast<size_t>(m.nv));
+  const double p[3] = {oc.c.pos.x, oc.c.pos.y, oc.c.pos.z};
+  X::obj_body_rows(m, Xs, qpos, obj, oc.other, oc.c.frame, p, p, rows, jb.data());
+  dist[0] = oc.c.dist;
+  return 0;
+}
+
+// The impact phase's first-touch group tolerance (law14.h Model14::touch_gap, touch14.h kTouchGap by default), for a sensitivity check
+void s14_set_reposition(void* h, int on) { static_cast<Model14*>(h)->impact_reposition = on != 0; }   // (law14.h impact_reposition)
+
+void s14_set_touch_gap(void* h, double dg) {
+  if (!(dg > 0.0)) throw std::runtime_error("s14_set_touch_gap: the tolerance must be positive");
+  static_cast<Model14*>(h)->touch_gap = dg;
+}
+
+// the Schur fraction below which the impact phase drops a dependent contact of a round (law14.h Model14::impact_merge_tol, the build's
+// impact_merge14.h kImpactMergeTol by default; 0: none dropped), for tests that compare the solve with and without it
+void s14_set_impact_merge_tol(void* h, double tol) {
+  if (!(tol >= 0.0 && tol < 1.0)) throw std::runtime_error("s14_set_impact_merge_tol: the fraction must be in [0, 1)");
+  static_cast<Model14*>(h)->impact_merge_tol = tol;
+}
+
+// impact_merge14.h's selection alone, in double or (single != 0) in float, as the device runs it: A [3 nf][3 nf] (not changed), depth [nf],
+// lead (the slot of the round's leader, or -1); returns the kept contacts' bit mask
+unsigned s14_impact_merge_keep(const double* A, int nf, const double* depth, int lead, double tol, int single) {
+  if (nf < 1 || nf > js::soft::x14::kMergeMax) throw std::runtime_error("s14_impact_merge_keep: 1 to 20 contacts");
+  const int n3 = 3 * nf;
+  if (single) {
+    std::vector<float> W(A, A + static_cast<size_t>(n3) * n3), d(depth, depth + nf);
+    return js::soft::x14::impact_merge_keep<float>(W.data(), nf, d.data(), lead, static_cast<float>(tol));
+  }
+  std::vector<double> W(A, A + static_cast<size_t>(n3) * n3), d(depth, depth + nf);
+  return js::soft::x14::impact_merge_keep<double>(W.data(), nf, d.data(), lead, tol);
+}
+
+// the exact Coulomb impulse alone (law14.h coulomb_impulse, impact_phase's tolerance and sweeps): A [3 nf][3 nf], b [3 nf], mu [nf];
+// p [3 nf] out. Returns 1 if it converged, 0 if the sweeps ran out; *sweeps the sweeps taken.
+int s14_coulomb(int nf, const double* A, const double* b, const double* mu, double* p, int* sweeps) {
+  const size_t n3 = 3 * static_cast<size_t>(nf);
+  const std::vector<double> Av(A, A + n3 * n3), bv(b, b + n3), mv(mu, mu + nf);
+  std::vector<double> pv;
+  const int ok = X::coulomb_impulse(Av, bv, mv, pv, 1e-13, 20000, sweeps);
+  std::memcpy(p, pv.data(), n3 * sizeof(double));
+  return ok;
+}
+
+// qpos1 [nq_all] <- qpos moved by dq [nv_all] in its tangent coordinates (law14.h displace: as the integrator moves it by h qvel, h = 1)
+void s14_displace(void* h, const double* qpos, const double* dq, double* qpos1) {
+  const Model14& m = *static_cast<Model14*>(h);
+  std::memcpy(qpos1, qpos, m.nq_all() * sizeof(double));
+  X::displace(m, qpos1, dq);
+}
+
+// t [nv_all] <- the tangent from q0 to q1 to first order (displace's coordinates): positions and hinges q1 - q0, a quaternion's
+// 2 Im(conj(q0) (x) q1)
+void s14_qdiff(void* h, const double* q0, const double* q1, double* t) {
+  const Model14& m = *static_cast<Model14*>(h);
+  auto qd = [](const double* a, const double* b, double* out) {
+    const double ca[4] = {a[0], -a[1], -a[2], -a[3]}, bb[4] = {b[0], b[1], b[2], b[3]};
+    double r[4];
+    js::soft::quat_mul(ca, bb, r);
+    for (int k = 0; k < 3; ++k) out[k] = 2.0 * r[1 + k];
+  };
+  for (int k = 0; k < m.nv_all(); ++k) t[k] = 0.0;
+  for (size_t b = 1; b < m.bodies.size(); ++b) {
+    const X::Body14& bd = m.bodies[b];
+    if (bd.jtype == X::kFree) {
+      for (int k = 0; k < 3; ++k) t[bd.dadr + k] = q1[bd.qadr + k] - q0[bd.qadr + k];
+      qd(q0 + bd.qadr + 3, q1 + bd.qadr + 3, t + bd.dadr + 3);
+    } else if (bd.jtype == X::kBall) {
+      qd(q0 + bd.qadr, q1 + bd.qadr, t + bd.dadr);
+    } else if (bd.master_dadr < 0) {
+      t[bd.dadr] = q1[bd.qadr] - q0[bd.qadr];
+    }
+  }
+  for (size_t i = 0; i < m.objects.size(); ++i) {
+    const int qa = m.objects[i].qadr, o = m.nv + 6 * static_cast<int>(i);
+    for (int k = 0; k < 3; ++k) t[o + k] = q1[qa + k] - q0[qa + k];
+    qd(q0 + qa + 3, q1 + qa + 3, t + o + 3);
+  }
+}
+
+// The impact phase as a state map (substep_with_objects' first step): qpos1 [nq_all] the positions it leaves (displace(qpos, dq) when
+// an event before the substep's start fired and the repositioning is on, else qpos), qvel1 [nv_all] the velocity after its rounds.
+// Returns the fired contacts
+int s14_impact_state(void* h, const double* qpos, const double* qvel, const unsigned char* active, double* qpos1, double* qvel1) {
+  const Model14& m = *static_cast<Model14*>(h);
+  std::vector<std::vector<X::ObjCon14>> obc;
+  X::object_body_contacts(m, qpos, active, obc);
+  X::Impact14 imp;
+  X::impact_phase(m, qpos, qvel, active, obc, imp);
+  std::memcpy(qpos1, qpos, m.nq_all() * sizeof(double));
+  std::memcpy(qvel1, qvel, m.nv_all() * sizeof(double));
+  for (size_t k = 0; k < imp.dv.size(); ++k) {
+    const int nv = m.nv;
+    if (static_cast<int>(k) < nv) qvel1[k] += imp.dv[k];
+    else qvel1[m.objects[(k - nv) / 6].dadr + (k - nv) % 6] += imp.dv[k];
+  }
+  if (imp.moved && m.impact_reposition) X::displace(m, qpos1, imp.dq.data());
+  return imp.nfired;
+}
+
+// the state map's reverse (core/soft/x14/impact_vjp14.h), the selection held: gq1 [nv_all] the cotangent of qpos1 (tangent
+// coordinates at qpos1), gv1 [nv_all] of qvel1; qbar [nv_all] qpos's (tangent coordinates at qpos), vbar [nv_all] qvel's. plant: 0, or
+// a test's control (impact_vjp14.h); kinds [3] (or null): the fired contacts separated, sticking and sliding at their impulses.
+// Returns the fired contacts
+int s14_impact_vjp(void* h, const double* qpos, const double* qvel, const unsigned char* active, const double* gq1, const double* gv1,
+                   double* qbar, double* vbar, int plant, int* kinds) {
+  const Model14& m = *static_cast<Model14*>(h);
+  const int nv = m.nv, n = m.nv_all();
+  std::vector<std::vector<X::ObjCon14>> obc;
+  X::object_body_contacts(m, qpos, active, obc);
+  X::ImpTape14 tp;
+  X::impact_tape14(m, qpos, qvel, active, obc, tp);
+  auto vidx = [&](int k) { return k < nv ? k : m.objects[(k - nv) / 6].dadr + (k - nv) % 6; };   // impact order -> qvel's
+  std::vector<double> gdv(n), qd(n, 0.0), rdq(n, 0.0), qi(n), vi(n);
+  for (int k = 0; k < n; ++k) gdv[k] = gv1[vidx(k)];
+  if (tp.imp.nfired > 0 && tp.imp.moved && m.impact_reposition) X::displace_vjp14(m, tp.imp.dq.data(), gq1, qd.data(), rdq.data());
+  else for (int k = 0; k < n; ++k) qd[k] = gq1[k];
+  if (kinds) kinds[0] = kinds[1] = kinds[2] = 0;
+  X::impact_vjp14(m, qpos, tp, gdv.data(), rdq.data(), qi.data(), vi.data(), plant, kinds);
+  for (int k = 0; k < n; ++k) {
+    qbar[k] = qd[k] + qi[k];
+    vbar[vidx(k)] = gv1[vidx(k)] + vi[k];
+  }
+  return tp.imp.nfired;
 }
 
 }  // extern "C"

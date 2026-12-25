@@ -10,10 +10,11 @@
 // both. Integer fields are stored bitwise: a u32 in a float word, the same u32 zero-extended in a double word (decode by
 // reinterpreting, never by value). Records and their large blocks start on 32-word boundaries; padding words are zero.
 //
-//   hdr      1         ncon | nefc << 8 | nlim << 16 | niter << 24 (u8 each)
+//   hdr      1         ncon | nefc << 8 | nlim << 16 | niter << 24 (u8 each; a wide layout: the low 8 bits of ncon and nefc)
 //   flags    1         kTape* bits below
 //   min_nu   1         T: the smallest core distance (dist + both radii) of a sphere / capsule self contact, +inf without one
-//   reserved 1         0
+//   reserved 1         0; a wide layout (maxcon or maxrows over 255, tape_wide): ncon >> 8 | (nefc >> 8) << 8, so a record whose
+//                      counts fit 8 bits is the same bytes in either form
 //   clamp    nv/32     bit d: dof d's actuator force at or past its range (implicitfast leaves its kd out of L_Q)
 //   zone     rows/32   bit r: row r (limits first, then contacts in contact order, 4 pyramid rows each) QUADRATIC at a*
 //   con      con/2     u16 per contact in row order, low half first: pair | slot << 9; kTapeConNone past ncon
@@ -41,8 +42,10 @@
 //
 // Flags (NablaEngine's bit where the meaning is the same): kTapeOverflow (a capacity was exceeded: the record is not valid),
 // kTapeNonconv (the iterations ran out before a stopping test held), kTapeSingular (min_nu < kTapeSingularNu), kTapeWarm (the
-// warm start was kept), kTapeStalled (the line search returned alpha 0). NablaEngine's REFACT has no counterpart: our solve
-// always refactors H at the final zones (newton.h), so L_H is never an incremental factor.
+// warm start was kept), kTapeStalled (the line search returned alpha 0), kTapeImpactCap (the impact phase's sweeps reached the cap without
+// meeting tolerance; set beside kTapeOverflow so readers can distinguish a capped impact from a contact or row overflow).
+// NablaEngine's REFACT has no counterpart: our solve always refactors H at the final zones (newton.h), so L_H is never an
+// incremental factor.
 //
 // The writer is one function for both sides: tape_pack(rec, layout, in, lane, nlanes) writes every word of the record, lane
 // strided (GPU: lane 0..31 of the world's warp, nlanes 32, coalesced; CPU: lane 0, nlanes 1). Each word has exactly one
@@ -60,7 +63,7 @@
 namespace js::soft {
 
 constexpr uint32_t kTapeOverflow = 1u << 0, kTapeNonconv = 1u << 9, kTapeSingular = 1u << 10, kTapeWarm = 1u << 12,
-                   kTapeStalled = 1u << 13, kTapePose = 1u << 14, kTapeMus = 1u << 15;
+                   kTapeStalled = 1u << 13, kTapePose = 1u << 14, kTapeMus = 1u << 15, kTapeImpactCap = 1u << 16;
 constexpr double kTapeSingularNu = 5e-3;   // m (NablaEngine's SINGULAR_NU)
 constexpr uint32_t kTapeConNone = 0xFFFFu;
 constexpr int kTapeAlign = 32;
@@ -126,14 +129,22 @@ DN_HOST_DEVICE constexpr TapeLayout tape_layout(int nq, int nv, int maxcon, int 
   return t;
 }
 
-// the field widths the packing assumes (pair 9 bits, slot 7, the u8 counts, clamp <= 2 words)
+// a wide layout: a capacity past the hdr's u8 counts, whose high bits go to the reserved word (tape_pack_range; tape_ncon / tape_nefc)
+DN_HOST_DEVICE constexpr bool tape_wide(const TapeLayout& t) { return t.maxcon > 255 || t.maxrows > 255; }
+
+// the field widths the packing assumes (pair 9 bits, slot 7, the counts: u8, or 16 bits in a wide layout's hdr + reserved,
+// clamp <= 2 words)
 DN_HOST_DEVICE constexpr bool tape_layout_ok(const TapeLayout& t, int npair) {
 #if defined(D16_NV_GT64)   // the dofs are u8 fields nowhere in the record past the clamp mask's words; the factors' split words given
-  return t.nv <= 255 && t.ntri > 0 && npair <= 512 && t.maxcon <= 255 && t.maxrows <= 255;
+  return t.nv <= 255 && t.ntri > 0 && npair <= 512 && t.maxcon <= 255 && t.maxrows <= 1023;
 #else
-  return t.nv <= 64 && npair <= 512 && t.maxcon <= 255 && t.maxrows <= 255;
+  return t.nv <= 64 && npair <= 512 && t.maxcon <= 255 && t.maxrows <= 1023;
 #endif
 }
+
+// a record's counts from its hdr and reserved words (the reserved word is 0 in a narrow layout)
+DN_HOST_DEVICE constexpr int tape_ncon(uint32_t hdr, uint32_t res) { return static_cast<int>((hdr & 255u) | (res & 255u) << 8); }
+DN_HOST_DEVICE constexpr int tape_nefc(uint32_t hdr, uint32_t res) { return static_cast<int>(((hdr >> 8) & 255u) | ((res >> 8) & 255u) << 8); }
 
 // One substep's record content, as the producer holds it (S: its scalar; the record's T may be narrower: rounded on store)
 template <class S> struct TapeIn {
@@ -214,13 +225,18 @@ DN_HOST_DEVICE inline void tape_pack_range(T* rec, const TapeLayout& t, const Ta
   auto hi = [&](int b) { return b < w1 ? b : w1; };
   // scalars and bit words (each word one writer)
   for (int w = lo(0) + lane; w < hi(t.qpos); w += nlanes) {
-    if (w == t.hdr) {
+    if (w == t.hdr && tape_wide(t)) {   // (a constant in a kernel's layout: the narrow form below compiles as it did)
+      tape_put_u(rec, w, (static_cast<uint32_t>(in.ncon) & 255u) | (static_cast<uint32_t>(in.nefc) & 255u) << 8 |
+                             static_cast<uint32_t>(in.nlim) << 16 | static_cast<uint32_t>(in.niter) << 24);
+    } else if (w == t.hdr) {
       tape_put_u(rec, w, static_cast<uint32_t>(in.ncon) | static_cast<uint32_t>(in.nefc) << 8 |
                              static_cast<uint32_t>(in.nlim) << 16 | static_cast<uint32_t>(in.niter) << 24);
     } else if (w == t.flags) {
       tape_put_u(rec, w, in.flags | (t.npose > 0 ? kTapePose : 0u) | (t.nmus > 0 ? kTapeMus : 0u));
     } else if (w == t.min_nu) {
       tape_st(rec + w, in.min_nu >= S(1e30) ? static_cast<T>(INFINITY) : static_cast<T>(in.min_nu));
+    } else if (w == t.reserved && tape_wide(t)) {
+      tape_put_u(rec, w, static_cast<uint32_t>(in.ncon) >> 8 | (static_cast<uint32_t>(in.nefc) >> 8) << 8);
     } else if (w == t.reserved) {
       tape_put_u(rec, w, 0u);
     } else if (w < t.zone) {   // clamp

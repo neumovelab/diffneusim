@@ -20,6 +20,12 @@
 #if !defined(D16_NV_GT64) || !defined(D16_BODY_UP_SWEEP)
 #error "sweep14.h: the fused level sweep is a phase B body's UP (D16_BODY_UP_SWEEP, built with -DD16_NV_GT64)"
 #endif
+#if defined(D16_BODY_SLIDE)   // its UPSEG copies predate tree14_up's slide channel
+#error "sweep14.h: the fused level sweep has no slide channel (mirror tree14_up's slide edits into the UPSEG copies first)"
+#endif
+#if defined(D16_BODY_NOFREE_ROOT)   // its UPSEG copies of the root blocks are the free root's
+#error "sweep14.h: the fused level sweep has the free root's blocks only (mirror tree14_up's non-free root blocks first)"
+#endif
 #ifndef X14ADJ_PLANT
 #define X14ADJ_PLANT 0
 #endif

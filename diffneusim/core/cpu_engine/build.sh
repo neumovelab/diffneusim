@@ -1,12 +1,19 @@
 #!/bin/bash
-# Build the CPU engine prototype (x14_cpu.cpp) for the host: core/cpu_engine/build.sh [mm|e0|<body tag>] OUT_DIR [--no-varinit] [extra flags]
+# Build the CPU engine prototype (x14_cpu.cpp) for the host: core/cpu_engine/build.sh [mm|e0|<body tag>] OUT_DIR [--no-varinit] [--header-root DIR] [extra flags]
 # (diffneusim.engine.cpu_lib.build runs it into the user's build cache)
 # (a body tag, e.g. 3e0cfe8916ca_mmfloor: core/soft/gpu/generated/body_<tag>.cuh, as engine14's load_ext(body=...) builds it)
 # k_mus_host_tables.inc is k_mus_host.cuh's host part VERBATIM (every line before its first launcher, which uses <<<>>>), closed by the
 # namespace's brace: the muscle tables are built by the header's own code, never by a copy. Prints the library's path.
 set -euo pipefail
 V=${1:-mm}; O=${2:?OUT_DIR}; shift 2 || true
-NOVI=0; if [ "${1:-}" = --no-varinit ]; then NOVI=1; shift; fi
+NOVI=0; HROOT=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --no-varinit) NOVI=1; shift ;;
+    --header-root) HROOT=${2:?--header-root DIR}; shift 2 ;;
+    *) break ;;
+  esac
+done
 R=$(cd "$(dirname "$0")/../.." && pwd)   # the package directory (this script is <package>/core/cpu_engine/build.sh)
 H=$R/core/soft/gpu/k_mus_host.cuh
 mkdir -p "$O"
@@ -21,8 +28,13 @@ e=$(awk -v s="$s" 'NR > s && /^#endif/ { print NR; exit }' "$A")
 [ -n "$s" ] && [ -n "$e" ] || { echo "build.sh: adj14.cuh's TL14 block not found"; exit 1; }
 { sed -n "${s},${e}p" "$A"; echo "}  // namespace d16::adj14 (closed by build.sh)"; } > "$O/adj14_tl14.inc"
 F=(); [ "$V" = mm ] && F+=(-DD16_X14_MMFLOOR)
+HINC=(); [ -n "$HROOT" ] && HINC=(-I "$HROOT")
 if [ "$V" != mm ] && [ "$V" != e0 ]; then
-  BH=$R/core/soft/gpu/generated/body_$V.cuh
+  if [ -n "$HROOT" ]; then
+    BH=$HROOT/soft/gpu/generated/body_$V.cuh
+  else
+    BH=$R/core/soft/gpu/generated/body_$V.cuh
+  fi
   [ -f "$BH" ] || { echo "build.sh: no body header $BH"; exit 1; }
   F+=("-DD16_BODY_HEADER=\"soft/gpu/generated/body_$V.cuh\"")
   grep -q '^#define D16_BODY_NV \(6[5-9]\|[7-9][0-9]\|[1-9][0-9][0-9]\)' "$BH" && F+=(-DD16_NV_GT64)
@@ -39,6 +51,6 @@ elif ! echo 'int main() { return 0; }' | ${CXX:-c++} -x c++ -ftrivial-auto-var-i
   echo "build.sh: ${CXX:-c++} lacks -ftrivial-auto-var-init=pattern (GCC >= 12 or clang): set CXX to such a compiler, or build without it (the option DN_CPU_NO_VARINIT=1, or the viewer's --cpu-no-varinit)" >&2
   exit 1
 fi
-${CXX:-c++} -std=c++17 -O2 -fPIC -shared ${VI[@]+"${VI[@]}"} ${F[@]+"${F[@]}"} "$@" -I "$R/core/cpu_engine/fiber" -I "$O" -I "$R/core" -I "$R/core/include" \
+${CXX:-c++} -std=c++17 -O2 -fPIC -shared ${VI[@]+"${VI[@]}"} ${F[@]+"${F[@]}"} "$@" -I "$R/core/cpu_engine/fiber" -I "$O" ${HINC[@]+"${HINC[@]}"} -I "$R/core" -I "$R/core/include" \
   -I "$R/core/soft/gpu" "$R/core/cpu_engine/x14_cpu.cpp" -o "$O/libx14cpu_$V.so"
 echo "$O/libx14cpu_$V.so"

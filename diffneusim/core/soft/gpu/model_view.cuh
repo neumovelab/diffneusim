@@ -16,6 +16,9 @@ enum ModelField : int {
   kFieldJointImp, kFieldJointInvw,
   // the muscles (appended, so the ids above keep their values)
   kFieldMuscleFmax, kFieldMuscleLopt, kFieldMuscleLslack, kFieldMuscleVmax, kFieldMuscleCurve, kFieldMuscleAct, kFieldMuscleSite,
+#if defined(D16_BODY_PATH_POLY)
+  kFieldMusclePoly,   // a polynomial path's boxes and coefficients (core/soft/muscle.h section 2p)
+#endif
   kFieldCount
 };
 

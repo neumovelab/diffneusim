@@ -15,10 +15,48 @@
 #define X14ADJ_PLANT 0
 #endif
 #endif
+#if defined(D16_BODY_FAN4)   // a body whose gather has 3 or 4 descendants at a body in a round (the x14 header sets it, gen14.py): 4 to the packed word
+#if defined(D16_NV_GT64)
+#error "D16_BODY_FAN4 is the 14x shapes' gather word; a phase B body reads its own descendant words (MD::FANIN)"
+#endif
+// X14ADJ_PLANT 94 (the gates' planted-bug build only): the gather and the children's add read three of the four descendants
+#ifndef X14ADJ_PLANT
+#define X14ADJ_PLANT 0
+#endif
+#if defined(D16_BODY_FAN8)   // 5 to 8 descendants (the header sets it beside D16_BODY_FAN4): an 8-byte word
+#define X14_FAN 8
+#define X14_FAN_PLANT 5   // (X14ADJ_PLANT 94: five are read)
+#else
+#define X14_FAN 4
+#define X14_FAN_PLANT X14_FAN - 1
+#endif
+#else
+#define X14_FAN 2
+#endif
+#if defined(D16_BODY_FAN8)   // the packed descendant word: a signed byte per descendant, -1 past the last
+#define X14_DW long long
+#define X14_UDW unsigned long long
+#define X14_DW_NONE 0xFFFFFFFFFFFFFFFFull
+#define X14_DW_BYTE 0xFFull
+#else
+#define X14_DW int
+#define X14_UDW unsigned
+#define X14_DW_NONE 0xFFFFFFFFu
+#define X14_DW_BYTE 0xFFu
+#endif
 
 namespace d16::x14adj {
 
-#if defined(D16_NV_LE32)   // a body with at most 32 scan bodies: one slot, part-filled, and the rounds its depth needs
+#if defined(D16_BODY_SCAN_SLOTS)   // a body its dof class's slots below do not hold (the x14 header sets its count, gen14.py): the last slot part-filled
+#if defined(D16_NV_GT64)
+#error "D16_BODY_SCAN_SLOTS is for a body of nv <= 64; a phase B body has its own slots"
+#endif
+#define X14_NSD D16_BODY_SCAN_SLOTS
+constexpr int nr_of_depth(int nlev) { int r = 0; while ((1 << r) <= nlev) ++r; return r; }
+constexpr int kNR = nr_of_depth(NLEV), kNScan = NB - 2;
+static_assert(kNScan > 32 * (X14_NSD - 1) && kNScan <= 32 * X14_NSD && (1 << kNR) > NLEV, "the scan's slots and rounds cover this tree");
+static_assert(NB <= 128, "a descendant is one signed byte");
+#elif defined(D16_NV_LE32)   // a body with at most 32 scan bodies: one slot, part-filled, and the rounds its depth needs
 #define X14_NSD 1
 constexpr int nr_of_depth(int nlev) { int r = 0; while ((1 << r) <= nlev) ++r; return r; }
 constexpr int kNR = nr_of_depth(NLEV), kNScan = NB - 2;
@@ -35,6 +73,9 @@ static_assert(NB <= 128, "a descendant is one signed byte");
 #define X14_NSD 2
 constexpr int kNR = 6, kNScan = NB - 2;
 static_assert(kNScan == 64 && (1 << kNR) > NLEV, "the scan's slots and rounds cover the 14x tree");
+#endif
+#if defined(D16_BODY_FAN4)
+static_assert(NB <= 128, "a descendant is one signed byte (body ids below 128)");
 #endif
 #if defined(__CUDA_ARCH__)
 constexpr int kNS = X14_NSD;
@@ -54,7 +95,7 @@ inline int t14_anc_host(int r, int b) {
 inline void t14_anc_table(int* out) {
   for (int r = 0; r < kNR; ++r)
     for (int sl = 0; sl < X14_NSD; ++sl)
-#if defined(D16_NV_LE32) || defined(D16_NV_GT64)
+#if defined(D16_NV_LE32) || defined(D16_NV_GT64) || defined(D16_BODY_SCAN_SLOTS)
       for (int l = 0; l < 32; ++l) out[(r * X14_NSD + sl) * 32 + l] = 2 + l + 32 * sl < NB ? t14_anc_host(r, 2 + l + 32 * sl) : -1;
 #else
       for (int l = 0; l < 32; ++l) out[(r * X14_NSD + sl) * 32 + l] = t14_anc_host(r, 2 + l + 32 * sl);
@@ -72,7 +113,9 @@ template <class T> DN_HOST_DEVICE inline void t14_anc_load(int (&A)[kNR][kNS], i
     for (int sl = 0; sl < kNS; ++sl) A[r][sl] = t14_anc_host(r, 2 + sl);
 #endif
 }
-#if defined(__CUDA_ARCH__) && defined(D16_NV_LE32)   // the lanes past the last body sit out
+#if defined(__CUDA_ARCH__) && defined(D16_BODY_SCAN_SLOTS)   // unrolled over the slots, the lanes past the last body sit out
+#define X14_SLOTS(sl, b) _Pragma("unroll") for (int sl = 0, b = 2 + lane; sl < kNS; ++sl, b += 32) if (b < NB)
+#elif defined(__CUDA_ARCH__) && defined(D16_NV_LE32)   // the lanes past the last body sit out
 #define X14_SLOTS(sl, b) for (int sl = 0, b = 2 + lane; sl < kNS && b < NB; ++sl, b += 32)
 #elif defined(__CUDA_ARCH__) && defined(D16_NV_GT64)   // unrolled over the 4 slots (the per-slot arrays stay in registers), the lanes past the last body sit out
 #define X14_SLOTS(sl, b) _Pragma("unroll") for (int sl = 0, b = 2 + lane; sl < kNS; ++sl, b += 32) if (b < NB)
@@ -106,7 +149,7 @@ DN_HOST_DEVICE inline void t14_scan(T (*const (&x)[NC])[3], const int (&A)[kNR][
 }
 
 #if defined(__CUDACC__)
-static __device__ int gDesc14[kNR][X14_NSD][32];
+static __device__ X14_DW gDesc14[kNR][X14_NSD][32];
 static __device__ int gKid14[4];
 #endif
 inline int t14_desc_host(int r, int b, int j) {   // the j-th c in 2..65 (body order) whose 2^r-th ancestor is b
@@ -115,13 +158,13 @@ inline int t14_desc_host(int r, int b, int j) {   // the j-th c in 2..65 (body o
     if (t14_anc_host(r, c) == b) { if (n == j) return c; ++n; }
   return -1;
 }
-inline int t14_desc_pack(int r, int b) {
-  unsigned pk = 0xFFFFFFFFu;
-  for (int j = 0; j < 2; ++j) {
+inline X14_DW t14_desc_pack(int r, int b) {
+  X14_UDW pk = X14_DW_NONE;
+  for (int j = 0; j < X14_FAN; ++j) {
     const int c = t14_desc_host(r, b, j);
-    if (c >= 0) pk = (pk & ~(0xFFu << (8 * j))) | (static_cast<unsigned>(c) << (8 * j));
+    if (c >= 0) pk = (pk & ~(X14_DW_BYTE << (8 * j))) | (static_cast<X14_UDW>(c) << (8 * j));
   }
-  return static_cast<int>(pk);
+  return static_cast<X14_DW>(pk);
 }
 inline int t14_kid1_host(int j) {   // the root's children in body order
   int n = 0;
@@ -130,13 +173,19 @@ inline int t14_kid1_host(int j) {   // the root's children in body order
   return -1;
 }
 #if !defined(D16_NV_GT64)   // (a phase B body's launcher calls t14_upload_tables below; a caller of the 2-per-lane table stops at compile time)
-// the launcher's tables: [kNR][2][32] packed descendants (fan-in asserted <= 2), the root's children [4]
-inline void t14_desc_table(int* out, int* kids) {
+// the launcher's tables: [kNR][2][32] packed descendants (fan-in asserted <= 2, <= 4 or 8 under D16_BODY_FAN4 or FAN8), the root's children [4]
+inline void t14_desc_table(X14_DW* out, int* kids) {
   for (int r = 0; r < kNR; ++r)
     for (int sl = 0; sl < X14_NSD; ++sl)
       for (int l = 0; l < 32; ++l) {
         const int b = 2 + l + 32 * sl;
+#if defined(D16_BODY_FAN8)
+        assert(t14_desc_host(r, b, 8) < 0 && "tree14: the gather's fan-in over 2..65 exceeds 8");
+#elif defined(D16_BODY_FAN4)
+        assert(t14_desc_host(r, b, 4) < 0 && "tree14: the gather's fan-in over 2..65 exceeds 4");
+#else
         assert(t14_desc_host(r, b, 2) < 0 && "tree14: the gather's fan-in over 2..65 exceeds 2");
+#endif
         out[(r * X14_NSD + sl) * 32 + l] = t14_desc_pack(r, b);
       }
   assert(t14_kid1_host(4) < 0 && "tree14: the root has more than 4 children");
@@ -194,7 +243,7 @@ static inline void t14_upload_tables() {
 }
 #endif
 #endif
-template <class T> DN_HOST_DEVICE inline void t14_desc_load(int (&D)[kNR][kNS], int lane) {
+template <class T> DN_HOST_DEVICE inline void t14_desc_load(X14_DW (&D)[kNR][kNS], int lane) {
   (void)lane;
 #if defined(D16_NV_GT64)   // the gather reads the descendant words itself (t14_desc_word); D is not read
   for (int r = 0; r < kNR; ++r)
@@ -209,7 +258,7 @@ template <class T> DN_HOST_DEVICE inline void t14_desc_load(int (&D)[kNR][kNS], 
     for (int sl = 0; sl < kNS; ++sl) D[r][sl] = t14_desc_pack(r, 2 + sl);
 #endif
 }
-DN_HOST_DEVICE inline int t14_dj(int pk, int j) { return static_cast<signed char>((pk >> (8 * j)) & 0xFF); }
+DN_HOST_DEVICE inline int t14_dj(X14_DW pk, int j) { return static_cast<signed char>((pk >> (8 * j)) & 0xFF); }
 DN_HOST_DEVICE inline int t14_kid1(int j) {
 #if defined(__CUDA_ARCH__)
   return gKid14[j];
@@ -288,9 +337,10 @@ DN_HOST_DEVICE inline void t14_kids_add(T (*acc)[KS], int o, const T (*tmp)[3], 
     }
 }
 #else
-// subtree sums over 2..65 of the words o[w] .. o[w] + 2, in place
+// subtree sums over 2..65 of the words o[w] .. o[w] + 2, in place (each body adds its 2^r-th descendants: up to 2 in a word's low bytes, up to 4
+// under D16_BODY_FAN4, 8 under D16_BODY_FAN8)
 template <class T, int NW, int KS>
-DN_HOST_DEVICE inline void t14_gather(T (*acc)[KS], const int (&o)[NW], const int (&D)[kNR][kNS], int lane) {
+DN_HOST_DEVICE inline void t14_gather(T (*acc)[KS], const int (&o)[NW], const X14_DW (&D)[kNR][kNS], int lane) {
   (void)lane;
 #if defined(__CUDA_ARCH__)
 #pragma unroll
@@ -300,7 +350,11 @@ DN_HOST_DEVICE inline void t14_gather(T (*acc)[KS], const int (&o)[NW], const in
     X14_SLOTS(sl, b) {
       (void)b;
       for (int w = 0; w < 3 * NW; ++w) t[sl][w] = T(0);
+#if defined(D16_BODY_FAN4)
+      for (int j = 0; j < (X14ADJ_PLANT == 94 ? X14_FAN_PLANT : X14_FAN); ++j) {
+#else
       for (int j = 0; j < 2; ++j) {
+#endif
         const int c = t14_dj(D[r][sl], j);
         if (c >= 0)
           for (int w = 0; w < NW; ++w)
@@ -318,10 +372,14 @@ DN_HOST_DEVICE inline void t14_gather(T (*acc)[KS], const int (&o)[NW], const in
 }
 // the children's contributions tmp[c] into acc[p][o .. o + 2]: bodies 2..65 by the round-0 descendants, the root on one lane
 template <class T, int KS>
-DN_HOST_DEVICE inline void t14_kids_add(T (*acc)[KS], int o, const T (*tmp)[3], const int (&D)[kNR][kNS], int lane) {
+DN_HOST_DEVICE inline void t14_kids_add(T (*acc)[KS], int o, const T (*tmp)[3], const X14_DW (&D)[kNR][kNS], int lane) {
   (void)lane;
   X14_SLOTS(sl, b) {
+#if defined(D16_BODY_FAN4)
+    for (int j = 0; j < (X14ADJ_PLANT == 94 ? X14_FAN_PLANT : X14_FAN); ++j) {
+#else
     for (int j = 0; j < 2; ++j) {
+#endif
       const int c = t14_dj(D[0][sl], j);
       if (c >= 0)
         for (int k = 0; k < 3; ++k) acc[b][o + k] = acc[b][o + k] + tmp[c][k];

@@ -69,7 +69,7 @@ def load_ext(fmad=True, verbose=False, init=True, comdr=False, law_path=None):
                 f"D16_ENGINE_SRC_ROOT={src}: its {d}/ differs from this tree's"
     from diffneusim.engine import torch_req
     torch_req.check()   # a torch whose headers need C++20 stops here with the install line, not in the compiler
-    from torch.utils.cpp_extension import load
+    from diffneusim.engine.ext_load import load   # torch's load, its build lock waited on with a bound (ext_load.py)
     # the gate build (f64 correctness, -fmad=false) keeps the device asserts (JS_DEVICE_ASSERT, -DJS_DEVICE_ASSERTS); production drops them
     flags = ["-O3", "-std=c++17", "-lineinfo"] + ([] if fmad else ["-fmad=false", "-DJS_DEVICE_ASSERTS"]) + \
         os.environ.get("D16_ENGINE_EXTRA", "").split()

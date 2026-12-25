@@ -192,16 +192,23 @@ def fuse_fixed_bodies(jm):
                 path = []
                 for v in mu["path"]:
                     ob = v["body"]
+                    on = {"active": v["active"]} if "active" in v else {}   # on a coordinate, frame-free
+                    v = {k: x for k, x in v.items() if k != "active"}
                     if "off" in v:
                         assert set(v) == {"body", "off"}, (mi, sorted(v))
                         kb, x = point(ob, v["off"])
-                        path.append({"body": kb, "off": x})
+                        path.append({"body": kb, "off": x, **on})
+                    elif "curve" in v:
+                        assert set(v) == {"body", "cdof", "curve"} and all(len(r) == 6 for r in v["curve"]), (mi, sorted(v))
+                        kb = point(ob, [0.0, 0.0, 0.0])[0]
+                        path.append({"body": kb, "cdof": v["cdof"], "curve": [[r[0], point(ob, r[1])[1], *(vector(ob, c) for c in r[2:])]
+                                                                              for r in v["curve"]], **on})
                     else:
-                        assert set(v) == {"body", "cdof", "coef"}, (mi, sorted(v))
+                        assert set(v) in ({"body", "cdof", "coef"}, {"body", "cdof", "coef", "range"}), (mi, sorted(v))
                         assert len(v["coef"]) == 5
                         kb, c0 = point(ob, v["coef"][0])          # the constant term is a point
                         coef = [c0] + [vector(ob, c) for c in v["coef"][1:]]   # higher terms are vectors
-                        path.append({"body": kb, "cdof": v["cdof"], "coef": coef})
+                        path.append({"body": kb, "cdof": v["cdof"], "coef": coef, **({"range": v["range"]} if "range" in v else {}), **on})   # the interval is on the coordinate, frame-free
                 nm["path"] = path
             if "wrap" in mu:
                 wraps = []

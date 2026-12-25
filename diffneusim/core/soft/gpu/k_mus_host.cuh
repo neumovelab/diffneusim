@@ -18,6 +18,9 @@
 #if defined(D16_BODY_MUS_SPLIT)
 #include "mus_classes.h"   // the muscle split's host derivation (no CUDA dependency)
 #endif
+#if defined(D16_BODY_PATH_POLY) || defined(D16_BODY_PATH_PIECES)
+#include <cmath>
+#endif
 
 namespace js::soft::gpu {
 
@@ -111,7 +114,166 @@ template <class T> std::vector<T> mus_millard_cells(int nk, const T* knot) {
   return c;
 }
 #endif
+#if defined(D16_BODY_PATH_POLY)
+// The polynomial paths' eight arrays (case_tables.POLY, in this order: pp_off [nm + 1], pp_var [nm + 1], pv_kind, pv_q, pv_slot [nvar],
+// pv_box [nvar][2], pp_exp [nterm][kPolyNV], pp_coef [nterm]; muscle.h section 2p), checked on the host (the kernels trust them):
+// nvar = pp_var[nm], nterm = pp_off[nm]; the arrays' dtypes and sizes are the caller's to check against them. Returns null, or what is
+// wrong with at the muscle, variable or term. The box limits are compared in T, so a box at a limit passes in float32 as in float64
+template <class T>
+inline const char* mus_poly_check(int nm, int nq, const int* row_off, const int* off, const int* var, const int* kind, const int* qv,
+                                  const int* slot, const T* box, const int* ex, const T* coef, int& at) {
+  auto bad = [&at](const char* what, int i) { at = i; return what; };
+  const T mid_max = static_cast<T>(1.4707963267948966), pi = static_cast<T>(3.141592653589793);
+  if (off[0] != 0 || var[0] != 0) return bad("the offsets start at 0", 0);
+  for (int m = 0; m < nm; ++m)   // every offset first: the loops below index up to them
+    if (off[m + 1] < off[m] || var[m + 1] < var[m]) return bad("the offsets ascend", m);
+  for (int m = 0; m < nm; ++m) {
+    const int nt = off[m + 1] - off[m], nv = var[m + 1] - var[m], nd = row_off[m + 1] - row_off[m];
+    if ((nt > 0) != (nv > 0) || nv > D16_BODY_PATH_POLY_NV) return bad("a muscle with terms has 1 to D16_BODY_PATH_POLY_NV variables", m);
+    for (int v = var[m]; v < var[m + 1]; ++v) {
+      const int k = kind[v];
+      const T lo = box[2 * v], hi = box[2 * v + 1];
+      if (k < -1 || k > 2) return bad("a variable's kind is -1 (a hinge) or a ball's angle 0..2", v);
+      if (qv[v] < 0 || qv[v] + (k < 0 ? 1 : 4) > nq) return bad("a variable's q index", v);
+      if (slot[v] < 0 || slot[v] + (k < 0 ? 1 : 3) > nd) return bad("a variable's row slot", v);
+      if (!(std::isfinite(lo) && std::isfinite(hi) && lo < hi)) return bad("a variable has a finite box with lo < hi", v);
+      if (k == 1 && !(lo >= -mid_max && hi <= mid_max))
+        return bad("a ball's middle angle's box keeps 0.1 rad inside +-pi/2 (model/mjcf.py POLY_POLE_MARGIN)", v);
+      if ((k == 0 || k == 2) && !(lo >= -pi && hi <= pi)) return bad("a ball's angle 0 or 2 has its box inside [-pi, pi]", v);
+      for (int w = var[m]; w < v; ++w)
+        if (qv[w] == qv[v] && kind[w] == k) return bad("a variable is given twice", v);
+      bool mid = k < 0;
+      for (int w = var[m]; w < var[m + 1]; ++w) mid = mid || (qv[w] == qv[v] && kind[w] == 1);
+      if (!mid) return bad("a ball's angle 0 or 2 needs its middle angle as a variable", v);
+    }
+    for (int tt = off[m]; tt < off[m + 1]; ++tt) {
+      int deg = 0;
+      for (int i = 0; i < kPolyNV; ++i) {
+        const int e = ex[kPolyNV * tt + i];
+        if (e < 0 || e > D16_BODY_PATH_POLY_DEG || (i >= nv && e != 0))
+          return bad("a term's exponents are 0 to D16_BODY_PATH_POLY_DEG, and 0 past the muscle's variables", tt);
+        deg += e;
+      }
+      if (deg > D16_BODY_PATH_POLY_DEG) return bad("a term's total degree exceeds D16_BODY_PATH_POLY_DEG", tt);
+      if (!std::isfinite(coef[tt])) return bad("a term's coefficient is finite", tt);
+    }
+  }
+  return nullptr;
+}
+// mus_poly_check on mus_upload_tables' argument array (the eight arrays at a[52 ..], a Millard build's a[63 ..])
+template <class T>
+inline const char* mus_poly_check_tables(int nm, int nq, void* const* a, int& at) {
+#ifdef D16_X14_MILLARD
+  constexpr int pa = 63;
+#else
+  constexpr int pa = 52;
+#endif
+  return mus_poly_check<T>(nm, nq, static_cast<const int*>(a[17]), static_cast<const int*>(a[pa]), static_cast<const int*>(a[pa + 1]),
+                           static_cast<const int*>(a[pa + 2]), static_cast<const int*>(a[pa + 3]), static_cast<const int*>(a[pa + 4]),
+                           static_cast<const T*>(a[pa + 5]), static_cast<const int*>(a[pa + 6]), static_cast<const T*>(a[pa + 7]), at);
+}
+#endif
 
+#if defined(JS_MUS_ACT_LAW)
+// The activation's two arrays (case_tables.ACT: act_min, act_vrest [nm]): their place in mus_upload_tables' a, after the polynomial
+// paths' where the build has them, and the check of their values (case_tables.check_act_law refuses a bad case first, with a message)
+#if defined(D16_BODY_PATH_POLY)
+constexpr int kMusActTab = 71;
+#else
+constexpr int kMusActTab = 63;
+#endif
+template <class T> void mus_act_check(int nm, const T* act_min, const T* act_vrest) {
+  for (int m = 0; m < nm; ++m)
+    if (!(act_min[m] >= T(0) && act_min[m] < T(1) && act_vrest[m] > T(0) && act_vrest[m] <= T(1))) {
+      std::fprintf(stderr, "mus_act_check: muscle %d act_min %g (in [0, 1)), act_vrest %g (in (0, 1])\n", m, static_cast<double>(act_min[m]),
+                   static_cast<double>(act_vrest[m]));
+      std::abort();
+    }
+}
+#endif
+#if defined(D16_BODY_PATH_PIECES)
+// The paths in pieces' seven arrays (case_tables.PIECES, in this order: sw_off [nm + 1], sw_q, sw_at, sw_add [nsw], sw_path [nm],
+// crv_off [nslot + 1], crv [nrow][6]; muscle.h section 2v): their place in mus_upload_tables' a, after every other array the build has
+constexpr int kMusPiecesTab = 52
+#ifdef D16_X14_MILLARD
+    + 11
+#endif
+#if defined(D16_BODY_PATH_POLY)
+    + 8
+#endif
+#if defined(JS_MUS_ACT_LAW)
+    + 2
+#endif
+    ;
+constexpr int kMusPieces = 7;
+// the paths in all: the muscles' own and what their switches add
+inline int mus_npath(int nm, const int* sw_off, const int* sw_add) {
+  int n = nm;
+  for (int i = 0; i < sw_off[nm]; ++i) n += sw_add[i];
+  return n;
+}
+// checked on the host (the kernels trust them; the arrays' dtypes and sizes are the caller's to check): returns null, or what is wrong
+// with at the muscle, switch, path or slot. The other tables: site_off, jent_off [npath + 1], cpl_qadr [nslot]; NS the build's sites a path
+template <class T>
+inline const char* mus_pieces_check(int nm, int nq, int nslot, int NS, const int* site_off, const int* jent_off, const int* cpl_qadr,
+                                    const int* sw_off, const int* sw_q, const T* sw_at, const int* sw_add, const int* sw_path,
+                                    const int* crv_off, const T* crv, int& at) {
+  auto bad = [&at](const char* what, int i) { at = i; return what; };
+  if (sw_off[0] != 0 || crv_off[0] != 0) return bad("the offsets start at 0", 0);
+  for (int m = 0; m < nm; ++m)   // every offset first: the loops below index up to them
+    if (sw_off[m + 1] < sw_off[m]) return bad("the switches' offsets ascend", m);
+  int n = nm;
+  for (int m = 0; m < nm; ++m) {
+    if (sw_path[m] != n) return bad("a muscle's further paths follow the muscles before it", m);
+    for (int i = sw_off[m]; i < sw_off[m + 1]; ++i) {
+      if (sw_q[i] < 0 || sw_q[i] >= nq) return bad("a switch's q index", i);
+      if (!std::isfinite(sw_at[i]) || sw_add[i] < 1) return bad("a switch has a finite value and a step above 0", i);
+      n += sw_add[i];
+    }
+  }
+  if (site_off[0] != 0 || jent_off[0] != 0) return bad("the paths' offsets start at 0", 0);
+  for (int p = 0; p < n; ++p) {
+    if (site_off[p + 1] - site_off[p] < 2 || site_off[p + 1] - site_off[p] > NS) return bad("a path has 2 to D16_BODY_NS sites", p);
+    if (jent_off[p + 1] < jent_off[p]) return bad("the paths' joint entries ascend", p);
+  }
+  for (int s = 0; s < nslot; ++s) {
+    if (crv_off[s + 1] < crv_off[s]) return bad("the curves' offsets ascend", s);
+    if (crv_off[s + 1] > crv_off[s] && cpl_qadr[s] < 0) return bad("a joint on a curve follows a coordinate", s);
+    for (int r = crv_off[s]; r < crv_off[s + 1]; ++r)
+      for (int k = 0; k < js::soft::kCurveWords; ++k)
+        if (!std::isfinite(crv[js::soft::kCurveWords * r + k]) || (k == 0 && r > crv_off[s] + 1 && !(crv[js::soft::kCurveWords * r] > crv[js::soft::kCurveWords * (r - 1)])))
+          return bad("a curve's rows are finite and their starts rise from the second on", s);
+  }
+  return nullptr;
+}
+// mus_pieces_check on mus_upload_tables' argument array
+template <class T> inline const char* mus_pieces_check_tables(int nm, int nq, int nslot, int NS, void* const* a, int& at) {
+  void* const* b = a + kMusPiecesTab;
+  return mus_pieces_check<T>(nm, nq, nslot, NS, static_cast<const int*>(a[16]), static_cast<const int*>(a[19]), static_cast<const int*>(a[31]),
+                             static_cast<const int*>(b[0]), static_cast<const int*>(b[1]), static_cast<const T*>(b[2]), static_cast<const int*>(b[3]),
+                             static_cast<const int*>(b[4]), static_cast<const int*>(b[5]), static_cast<const T*>(b[6]), at);
+}
+// mus_ball_list over every path of a muscle: the balls any of them crosses, each once (a ball has one place in the muscle's row)
+inline void mus_ball_list_paths(int nm, const int* jent_off, const int* jent_body, const int* jent_slot, const int* body_jtype,
+                                const int* vadr, std::vector<int>& off, std::vector<int>& sv, const int* sw_off, const int* sw_add, const int* sw_path) {
+  std::vector<int> joff(1, 0), jb, js;   // the muscles' entries on a ball, joined
+  for (int m = 0; m < nm; ++m) {
+    int more = 0;
+    for (int i = sw_off[m]; i < sw_off[m + 1]; ++i) more += sw_add[i];
+    const size_t first = jb.size();
+    for (int k = 0; k <= more; ++k) {
+      const int p = k == 0 ? m : sw_path[m] + k - 1;
+      for (int e = jent_off[p]; e < jent_off[p + 1]; ++e) {
+        bool seen = body_jtype[jent_body[e]] != js::soft::kMJBall;
+        for (size_t i = first; i < jb.size(); ++i) seen = seen || jb[i] == jent_body[e];
+        if (!seen) { jb.push_back(jent_body[e]); js.push_back(jent_slot[e]); }
+      }
+    }
+    joff.push_back(static_cast<int>(jb.size()));
+  }
+  mus_ball_list(nm, joff.data(), jb.data(), js.data(), body_jtype, vadr, off, sv);
+}
+#endif
 // The muscles' records for the GPU kernels (MuscleTables::mus_rec, muscle.h muscle_activation / millard_par): per muscle 16 values,
 // tau_act, tau_deact, tausmooth, 0, then (mil, a Millard case's arrays, else zeros) fmax, lopt, lslack, vmax, beta, pen_h, lce_min, pfl_a,
 // pfl_b, sin(phi_max) of the muscle's set, and the words rigid and set | passive curve << 12 (their bits stored in a T). A set past 12 bits
@@ -121,6 +283,9 @@ template <class T> struct MusRecSrc {
   const int* rigid;
   const T *pen_h = nullptr, *lce_min = nullptr, *pfl_a = nullptr, *pfl_b = nullptr, *sinmax = nullptr;   // a Millard case's (else null)
   const int *mset = nullptr, *pfl = nullptr;
+#if defined(JS_MUS_ACT_LAW)
+  const T *act_min = nullptr, *act_vrest = nullptr;   // the activation's two numbers (case_tables.ACT)
+#endif
 };
 template <class T> void mus_rec_word(T* d, int w) {
   if constexpr (sizeof(T) == 4) std::memcpy(d, &w, 4);
@@ -139,7 +304,11 @@ template <class T> std::vector<T> mus_muscle_recs(int nm, const MusRecSrc<T>& a)
     o[4] = a.fmax[m]; o[5] = a.lopt[m]; o[6] = a.lslack[m]; o[7] = a.vmax[m];
     o[8] = a.beta[m]; o[9] = a.pen_h[m]; o[10] = a.lce_min[m]; o[11] = a.pfl_a[m];
     o[12] = a.pfl_b[m]; o[13] = a.sinmax[a.mset[m]];
+#if defined(JS_MUS_ACT_LAW)   // word 3 the smallest activation, word 14 act_vrest with the rigid flag as its sign
+    o[3] = a.act_min[m]; o[14] = a.rigid[m] ? -a.act_vrest[m] : a.act_vrest[m];
+#else
     mus_rec_word(o + 14, a.rigid[m]);
+#endif
     mus_rec_word(o + 15, a.mset[m] | (a.pfl[m] << 12));
   }
   return r;
@@ -175,12 +344,28 @@ inline std::vector<int> mus_site_mmask(int nm, const int* site_off, const int* s
 template <class T, int NQ, int NV>
 void mus_upload_tables(MusPool& P, const int* dm, void* const* a, MuscleTables<T>& t, MusSlots<T>& sl, MusBall& bl) {
   const int nm = dm[kMusNM], nsite = dm[kMusNSITE], ns = dm[kMusNSLOT];
+#if defined(D16_BODY_PATH_PIECES)
+  void* const* pt = a + kMusPiecesTab;   // the bindings check first and refuse in their own way; a caller that did not stops here
+  const int *sw_off = static_cast<const int*>(pt[0]), *sw_add = static_cast<const int*>(pt[3]), *sw_path = static_cast<const int*>(pt[4]);
+  {
+    int at = 0;
+    if (const char* why = mus_pieces_check_tables<T>(nm, NQ, ns, 31, a, at)) {
+      std::fprintf(stderr, "mus_pieces_check: %s (%d)\n", why, at);
+      std::abort();
+    }
+    const size_t nsw = static_cast<size_t>(sw_off[nm]), nrow = static_cast<size_t>(static_cast<const int*>(pt[5])[ns]);
+    t.sw_off = P.up<int>(pt[0], nm + 1); t.sw_q = P.up<int>(pt[1], nsw); t.sw_at = P.up<T>(pt[2], nsw); t.sw_add = P.up<int>(pt[3], nsw);
+    t.sw_path = P.up<int>(pt[4], nm); t.crv_off = P.up<int>(pt[5], ns + 1); t.crv = P.up<T>(pt[6], js::soft::kCurveWords * nrow);
+    sl.crv_off = t.crv_off; sl.crv = t.crv;
+  }
+  const int npath = mus_npath(nm, sw_off, sw_add);
+#endif
   t.nm = nm; t.nsite = nsite; t.nv = NV; t.nq = NQ; t.nbody = ns;
   const T** vals[15] = {&t.fmax, &t.lopt, &t.lslack, &t.vmax, &t.W, &t.C, &t.N, &t.K, &t.eref, &t.pe_rest, &t.pe_eps, &t.beta,
                         &t.tau_act, &t.tau_deact, &t.tausmooth};
   for (int i = 0; i < 15; ++i) *vals[i] = P.up<T>(a[i], nm);
-  t.rigid = P.up<int>(a[15], nm); t.site_off = P.up<int>(a[16], nm + 1); t.row_off = P.up<int>(a[17], nm + 1);
-  t.row_dof = P.up<int>(a[18], dm[kMusNNZ]); t.jent_off = P.up<int>(a[19], nm + 1); t.jent_body = P.up<int>(a[20], dm[kMusNJE]);
+  t.rigid = P.up<int>(a[15], nm); t.site_off = P.up<int>(a[16], D16_PP_ELSE(npath, nm) + 1); t.row_off = P.up<int>(a[17], nm + 1);
+  t.row_dof = P.up<int>(a[18], dm[kMusNNZ]); t.jent_off = P.up<int>(a[19], D16_PP_ELSE(npath, nm) + 1); t.jent_body = P.up<int>(a[20], dm[kMusNJE]);
   t.jent_mask = P.up<int>(a[21], dm[kMusNJE]); t.jent_slot = P.up<int>(a[22], dm[kMusNJE]);
   t.site_body = P.up<int>(a[23], nsite); t.site_off3 = P.up<T>(a[24], 3 * nsite); t.site_moving = P.up<int>(a[25], nsite);
   t.site_cdof_q = P.up<int>(a[26], nsite); t.site_slot = P.up<int>(a[27], nsite); t.site_coef = P.up<T>(a[28], 15 * nsite);
@@ -188,7 +373,7 @@ void mus_upload_tables(MusPool& P, const int* dm, void* const* a, MuscleTables<T
   t.body_cpl_coef = P.up<T>(a[32], 5 * ns);
   {
     const std::vector<T> sr = mus_site_recs<T>(nsite, static_cast<const int*>(a[23]), static_cast<const int*>(a[25]), static_cast<const T*>(a[24]));
-    const std::vector<int> mm = mus_site_mmask(nm, static_cast<const int*>(a[16]), static_cast<const int*>(a[25]));
+    const std::vector<int> mm = mus_site_mmask(D16_PP_ELSE(npath, nm), static_cast<const int*>(a[16]), static_cast<const int*>(a[25]));
     t.site_rec = P.up<T>(sr.data(), sr.size()); t.site_mmask = P.up<int>(mm.data(), mm.size());
   }
   sl.nslot = ns; sl.nlev = dm[kMusNLEV]; sl.nround = dm[kMusNROUND]; sl.nseed = dm[kMusNSEED];
@@ -205,7 +390,7 @@ void mus_upload_tables(MusPool& P, const int* dm, void* const* a, MuscleTables<T
   const int* bcq = static_cast<const int*>(a[31]); const T* bcc = static_cast<const T*>(a[32]);
 #if defined(D16_BODY_ROW_CF)   // the records carry the entries' codes (mus_row_cf.h), not their masks
   std::vector<int> rcode;
-  mus_row_codes(nm, static_cast<const int*>(a[16]), static_cast<const int*>(a[19]), jm, rcode);
+  mus_row_codes(D16_PP_ELSE(npath, nm), static_cast<const int*>(a[16]), static_cast<const int*>(a[19]), jm, rcode);
   jm = rcode.data();
 #endif
   std::vector<int> ri(4 * static_cast<size_t>(nje)); std::vector<T> rf(8 * static_cast<size_t>(nje), T(0));
@@ -217,7 +402,7 @@ void mus_upload_tables(MusPool& P, const int* dm, void* const* a, MuscleTables<T
   }
   sl.erec_i = reinterpret_cast<const int4*>(P.up<int>(ri.data(), ri.size())); sl.erec_f = P.up<T>(rf.data(), rf.size());
   std::vector<int> boff, bsv;   // the ball term's lists (MusBall)
-  mus_ball_list(nm, static_cast<const int*>(a[19]), jb, js, bj, static_cast<const int*>(a[37]), boff, bsv);
+  D16_PP_ELSE(mus_ball_list_paths, mus_ball_list)(nm, static_cast<const int*>(a[19]), jb, js, bj, static_cast<const int*>(a[37]), boff, D16_PP_ARG(bsv, sw_off, sw_add, sw_path));
   bl.off = P.up<int>(boff.data(), boff.size()); bl.sv = P.up<int>(bsv.data(), bsv.size());
   MusRecSrc<T> rs{static_cast<const T*>(a[12]), static_cast<const T*>(a[13]), static_cast<const T*>(a[14]), static_cast<const T*>(a[0]),
                   static_cast<const T*>(a[1]), static_cast<const T*>(a[2]), static_cast<const T*>(a[3]), static_cast<const T*>(a[11]),
@@ -236,6 +421,33 @@ void mus_upload_tables(MusPool& P, const int* dm, void* const* a, MuscleTables<T
     rs.pen_h = static_cast<const T*>(a[54]); rs.lce_min = static_cast<const T*>(a[55]); rs.pfl_a = static_cast<const T*>(a[56]);
     rs.pfl_b = static_cast<const T*>(a[57]); rs.sinmax = static_cast<const T*>(a[61]);
     rs.mset = static_cast<const int*>(a[53]); rs.pfl = static_cast<const int*>(a[62]);
+  }
+#endif
+#if defined(JS_MUS_ACT_LAW)
+  {   // the activation's two arrays, the last (case_tables.law_names)
+    rs.act_min = static_cast<const T*>(a[kMusActTab]); rs.act_vrest = static_cast<const T*>(a[kMusActTab + 1]);
+    mus_act_check<T>(nm, rs.act_min, rs.act_vrest);
+    t.act_min = P.up<T>(rs.act_min, nm); t.act_vrest = P.up<T>(rs.act_vrest, nm);
+  }
+#endif
+#if defined(D16_BODY_PATH_POLY)
+  {   // the polynomial paths' eight arrays after the law's (case_tables.law_names): a[52 ..], a Millard build's a[63 ..]
+#ifdef D16_X14_MILLARD
+    constexpr int pa = 63;
+#else
+    constexpr int pa = 52;
+#endif
+    const int* off = static_cast<const int*>(a[pa]);
+    const int* var = static_cast<const int*>(a[pa + 1]);
+    int at = 0;   // the bindings check first and refuse in their own way; a caller that did not stops here
+    if (const char* why = mus_poly_check_tables<T>(nm, NQ, a, at)) {
+      std::fprintf(stderr, "mus_poly_check: %s (%d)\n", why, at);
+      std::abort();
+    }
+    const size_t nvar = static_cast<size_t>(var[nm]), nterm = static_cast<size_t>(off[nm]);
+    t.pp_off = P.up<int>(a[pa], nm + 1); t.pp_var = P.up<int>(a[pa + 1], nm + 1); t.pv_kind = P.up<int>(a[pa + 2], nvar);
+    t.pv_q = P.up<int>(a[pa + 3], nvar); t.pv_slot = P.up<int>(a[pa + 4], nvar); t.pv_box = P.up<T>(a[pa + 5], 2 * nvar);
+    t.pp_exp = P.up<int>(a[pa + 6], kPolyNV * nterm); t.pp_coef = P.up<T>(a[pa + 7], nterm);
   }
 #endif
   {
@@ -277,6 +489,22 @@ constexpr bool kMusFill = true;   // the 12-round partition (mus_classes.h mus_c
 #else
 constexpr bool kMusFill = false;
 #endif
+// A class's site records (mus_class_upload): mus_site_recs' records for the class's own sites, whose class slots o.site_body holds, and
+// for a site of the other class (o.site_body -1 there, mus_classes.h) a record no kernel may use: body 0, not moving, NaN offsets. The
+// class kernels reach sites only through their own muscles (k_mus.cuh: m = sl.perm[mi] for mi under the class's count; muscle_path:
+// site_off[m] .. site_off[m + 1] - 1), so those records are never read; if one were, the site's world position, the muscle's length
+// and the state would turn NaN, which the step's divergence check flags, rather than another site's offset taking its place. Any
+// other negative body still aborts in mus_site_recs.
+template <class T> std::vector<T> mus_class_site_recs(int nsite, const int* class_body, const int* site_moving, const T* off3) {
+  std::vector<int> body(class_body, class_body + nsite), moving(site_moving, site_moving + nsite);
+  for (int s = 0; s < nsite; ++s)
+    if (body[s] == -1) { body[s] = 0; moving[s] = 0; }
+  std::vector<T> r = mus_site_recs<T>(nsite, body.data(), moving.data(), off3);
+  for (int s = 0; s < nsite; ++s)
+    if (class_body[s] == -1)
+      for (int k = 0; k < 3; ++k) r[4 * static_cast<size_t>(s) + k] = static_cast<T>(std::nan(""));
+  return r;
+}
 template <class T> struct MusClasses {
   MuscleTables<T> t[2];
   MusSlots<T> sl[2];
@@ -304,8 +532,8 @@ void mus_class_upload(MusPool& P, const int* dm, void* const* a, const MuscleTab
     ct = t;
     ct.nbody = o.nslot;
     ct.site_body = P.up<int>(o.site_body.data(), o.site_body.size()); ct.jent_body = P.up<int>(o.jent_body.data(), o.jent_body.size());
-    {   // the class's site records: its sites' class slots (site_mmask is the full tables')
-      const std::vector<T> sr = mus_site_recs<T>(dm[kMusNSITE], o.site_body.data(), static_cast<const int*>(a[25]), static_cast<const T*>(a[24]));
+    {   // the class's site records: its sites' class slots, the other class's sites unusable (site_mmask is the full tables')
+      const std::vector<T> sr = mus_class_site_recs<T>(dm[kMusNSITE], o.site_body.data(), static_cast<const int*>(a[25]), static_cast<const T*>(a[24]));
       ct.site_rec = P.up<T>(sr.data(), sr.size());
     }
     ct.body_jtype = P.up<int>(o.jtype.data(), o.jtype.size()); ct.body_jaxis = P.up<T>(o.axis.data(), o.axis.size());

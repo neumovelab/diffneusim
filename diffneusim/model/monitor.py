@@ -14,6 +14,8 @@ import re
 
 import torch
 
+from diffneusim.model import joint_curve
+
 
 def _load_jsonc(path: str | pathlib.Path) -> dict:
     text = re.sub(r"^\s*//.*$", "", pathlib.Path(path).read_text(), flags=re.MULTILINE)
@@ -291,9 +293,12 @@ class DnModelMonitor:
         joint = body["joint"]
         coupled = body.get("coupled")
         if coupled is not None:   # driven ("mimic") joint: angle = poly(q[master_qadr]); mirrors the engine FK
-            mq = int(coupled["master_qadr"]); c = coupled["coef"]
-            qm = q[mq]                                                 # (n_env,)  master coord
-            theta = c[0] + qm * (c[1] + qm * (c[2] + qm * (c[3] + qm * c[4])))   # Horner: Σ c_k q_m^k
+            qm = q[int(coupled["master_qadr"])]                        # (n_env,)  master coord
+            if "curve" in coupled:
+                theta = joint_curve.coupled(coupled, qm)
+            else:
+                c = coupled["coef"]
+                theta = c[0] + qm * (c[1] + qm * (c[2] + qm * (c[3] + qm * c[4])))   # Horner: Σ c_k q_m^k
             axis = self.body_axis[i].to(dtype=dtype, device=device)
             if joint in ("hinge", "revolute"):
                 return base_p, _quat_normalize(_quat_mul(base_q, _quat_axis_angle(axis, theta)))
@@ -470,9 +475,12 @@ class DnModelMonitor:
         joint = body["joint"]
         coupled = body.get("coupled")
         if coupled is not None:
-            mq = int(coupled["master_qadr"]); c = coupled["coef"]
-            qm_ = q[mq]
-            theta = c[0] + qm_ * (c[1] + qm_ * (c[2] + qm_ * (c[3] + qm_ * c[4])))
+            qm_ = q[int(coupled["master_qadr"])]
+            if "curve" in coupled:
+                theta = joint_curve.coupled(coupled, qm_)
+            else:
+                c = coupled["coef"]
+                theta = c[0] + qm_ * (c[1] + qm_ * (c[2] + qm_ * (c[3] + qm_ * c[4])))
             axM, axA = ax[i]
             if joint in ("hinge", "revolute"):
                 return base_p, _quat_normalize(_spin(base_q, axM, theta))
@@ -736,9 +744,12 @@ class DnModelMonitor:
             R = quat[f]
             coupled = body.get("coupled")
             if coupled is not None:
-                c = coupled["coef"]
-                qm = q[int(coupled["master_qadr"])]
-                rate = (c[1] + qm * (2.0 * c[2] + qm * (3.0 * c[3] + qm * 4.0 * c[4]))) * qd[int(coupled["master_vadr"])]
+                qm, qdm = q[int(coupled["master_qadr"])], qd[int(coupled["master_vadr"])]
+                if "curve" in coupled:
+                    rate = joint_curve.coupled(coupled, qm, 1) * qdm
+                else:
+                    c = coupled["coef"]
+                    rate = (c[1] + qm * (2.0 * c[2] + qm * (3.0 * c[3] + qm * 4.0 * c[4]))) * qdm
             else:
                 rate = None
             if jt in ("free", "freejoint"):

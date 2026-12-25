@@ -61,8 +61,10 @@ def _ball_quats(R, q):
 
 
 def excess(R, q):
-    """[n] the largest angle (rad) by which any ball of q [n, nq] is past one of its bounds; 0 inside every range"""
+    """[n] the largest angle (rad) by which any ball of q [n, nq] is past one of its bounds; 0 inside every range (or with no ball_rom)"""
     assert q.dim() == 2, f"q is [n, nq], got {tuple(q.shape)}"
+    if not R:
+        return torch.zeros(q.shape[0], dtype=torch.float64, device=q.device)
     th = angles(_ball_quats(R, q))
     lo, hi = _bounds(R, q)
     return torch.clamp(torch.maximum(lo - th, th - hi), min=0.0).amax(dim=(1, 2))
@@ -73,6 +75,8 @@ def project(R, q):
     a new tensor"""
     assert q.dim() == 2, f"q is [n, nq], got {tuple(q.shape)}"
     out = q.clone()
+    if not R:
+        return out
     qb = _ball_quats(R, q)
     th = angles(qb)
     lo, hi = _bounds(R, q)
@@ -86,5 +90,7 @@ def project(R, q):
 
 def tolerance(R, h):
     """the excess (rad) past which a state is refused: the smallest, over the balls, x at which the spring's explicit step reaches
-    omega h = 1/2 (omega^2 = k iw, k = (a / w) exp(x / w)): x = w ln(w / (4 a iw h^2)), MuJoCo's refsafe bound"""
+    omega h = 1/2 (omega^2 = k iw, k = (a / w) exp(x / w)): x = w ln(w / (4 a iw h^2)), MuJoCo's refsafe bound (inf when R is empty)"""
+    if not R:
+        return math.inf
     return min(r["w"] * math.log(r["w"] / (4.0 * r["a"] * r["iw"] * h * h)) for r in R)

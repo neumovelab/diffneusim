@@ -9,7 +9,12 @@ The DiffNeuSim source code is licensed under the Apache License, Version 2.0
   restrictive of those (MoBL-ARMS, BSD 3-Clause, non-commercial) applies to
   every shipped body (section 2);
 - the Unitree G1 meshes and MJCF are BSD 3-Clause (Unitree Robotics)
-  (section 4).
+  (section 4);
+- the person of the viewer's realistic look (diffneusim/viz/human.npz) is made
+  from CC0 1.0 assets of the MakeHuman project (section 1);
+- four parts of that look's shaders are adapted from MIT-licensed code
+  (XeGTAO, Unreal Engine Sky Atmosphere Rendering Technique, PCG3D and BREATH,
+  in diffneusim/viz/realistic.py, sky.py and person.py; section 1).
 
 The full text of every licence named below is in LICENSES/, except the Apache
 License's, which is in LICENSE.
@@ -99,6 +104,106 @@ NablaEngine (at 70d0c8c6c5b6a8d8978d542c4c76f755cca0b820)
   NablaEngine's own NOTICE (it credits MuJoCo Warp and MuJoCo Menagerie) is
   reproduced in section 6, and its THIRD_PARTY_NOTICES.md is copied in
   LICENSES/.
+
+The viewer's realistic look (diffneusim/viz/) takes shading formulas from five
+of the projects below (Filament to Khronos PBR Neutral), rewritten in GLSL
+where the source is HLSL, its person from MakeHuman's CC0 assets, and the way
+that person's clothes are sewn from BREATH. All its other textures, its skies
+and its grounds are computed by the package. No photograph of a place or of
+skin is shipped: a 360-degree photo or a skin picture a user loads is the
+user's own file.
+
+The viewer's controls (diffneusim/viz/gui.py, imgui_gl.py) are drawn with
+imgui-bundle (https://github.com/pthom/imgui_bundle, MIT License, Copyright
+(c) 2021-2023 Pascal Thomet), which brings Dear ImGui (MIT License, Copyright
+(c) 2014-2026 Omar Cornut) and ImPlot (MIT License, Copyright (c) 2020 Evan
+Pezent). The gui extra installs it from PyPI with its own licence texts; no
+part of it is in this package.
+
+Filament (at 3cd45c525741b83078ae0559b2ec213b70f60462)
+  https://github.com/google/filament
+  Copyright 2023 The Android Open Source Project
+  Copyright (C) 2015 The Android Open Source Project (the split-sum table,
+  libs/ibl/src/CubemapIBL.cpp)
+  Apache License, Version 2.0
+  viz/realistic.py: the GGX distribution and height-correlated visibility
+  terms, for even surfaces and for surfaces with a grain (ggx, ggx_fibre), the
+  clear coat layer, the split-sum table with its energy compensation
+  (dfg_table, shade), wrapped diffuse light, the widening of highlights where
+  normals differ within a pixel, and the specular occlusion term.
+  viz/person.py: the fuzz lobe of cloth and skin (the Charlie distribution
+  with Neubelt and Pettineo's visibility) with its energy scaling, and again
+  the widening of highlights and the specular occlusion term.
+  Changes: condensed, renamed and merged into other functions; the table is
+  computed with numpy from another sample sequence, the fuzz lobe's share of
+  it by plain integration.
+
+XeGTAO (at a5b1686c7ea37788eeb3576b5be47f7c03db532c)
+  https://github.com/GameTechDev/XeGTAO
+  Copyright (C) 2016-2021, Intel Corporation
+  MIT License (LICENSES/MIT-XeGTAO.txt)
+  viz/realistic.py: the ambient occlusion (nearby) follows its main pass: the
+  horizon search in slices, the distance falloff and the inner integral.
+  Changes: GLSL, other sample patterns, no depth pyramid.
+
+Unreal Engine Sky Atmosphere Rendering Technique (at
+183ead5bdacc701b3b626347a680a2f3cd3d4fbd)
+  https://github.com/sebh/UnrealEngineSkyAtmosphere
+  Copyright (c) 2020 Epic Games, Inc.
+  MIT License (LICENSES/MIT-UnrealEngineSkyAtmosphere.txt)
+  viz/sky.py: the air's coefficients and density profiles, the transmittance
+  table and the multiple-scattering term. Changes: GLSL, other table layouts,
+  one bake over the whole sky.
+
+PCG3D (at 1fb719e274fcb81a4bcbb10ba01d4f0021d1aaef)
+  https://github.com/markjarzynski/PCG3D
+  Copyright 2020 Mark Jarzynski & Marc Olano
+  MIT License (LICENSES/MIT-PCG3D.txt)
+  viz/sky.py: the hash function pcg3d, in GLSL.
+
+Khronos PBR Neutral Tone Mapper (at 180b1a7bddec33f73fe41712a2963cc3ad8e5547)
+  https://github.com/KhronosGroup/ToneMapping
+  Copyright 2024 The Khronos Group, Inc.
+  Apache License, Version 2.0
+  viz/realistic.py: the tone curve (neutral). Changes: condensed and renamed.
+
+BREATH (at 1ff2dfeb1f856bf5d81acb502e541540ce5f4274)
+  https://github.com/Babon-Innovations-b-v/breath
+  Copyright (c) 2026 Babon Innovations B.V.
+  MIT License (LICENSES/MIT-BREATH.txt)
+  viz/person.py: what the seams, hems, stitches and collar of the clothes look
+  like (sunk, rise, stitches, seam and the hems in main) follows breath/
+  garments/fabrics.py: the shadow and the ridge beside a plain seam, the two
+  rows of stitches of a shirt's hem and the edge turned under it, the ribbed
+  band of a collar, the round twisted thread, the wales of jersey, and their
+  measures.
+  Changes: computed for each pixel in GLSL, where the source paints strips of
+  pictures; the seams run where this package's garments are joined; a wider
+  collar band, other rows on the shorts, other strengths. No picture, mesh or
+  data file of that project is used.
+
+MakeHuman base mesh, shape targets and system assets
+  https://github.com/makehumancommunity/makehuman (makehuman/data, commit
+  a8bc2d54ff0ac92e78ff71431b1023eda42bf482) and
+  https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/
+  makehuman_system_assets_cc0.zip (sha256
+  b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107)
+  Released under CC0 in September 2020 by their copyright holders: Data
+  Collection AB, Joel Palmius and Jonas Hauquier (the shape targets' original
+  copyright, Manuel Bastioni 2014, had passed to them in 2016)
+  CC0 1.0 Universal (LICENSES/CC0-1.0-MakeHuman.txt)
+  viz/human.npz, made by tools/humanskin/make_human.py: the body surface in a
+  mean of the three ancestry targets with an athletic build; the shapes of a
+  shirt, trousers, shoes, socks, eyeballs and eyebrows (clothes/male_
+  casualsuit06, clothes/shoes06, eyes/low-poly, eyebrows/eyebrow012); and one
+  picture, the density of the eyebrows (eyebrows/eyebrow012).
+  Changes: trousers cut to shorts, sleeves made longer, shirt and shorts
+  draped by a cloth simulation, the shoulders under the shirt rounded off,
+  the body drawn in and left out under the clothes, new bone
+  weights, joint centres and zones of the skin added. The project's pictures
+  of skin and clothes are not shipped: the skin's colour is computed by the
+  package. MakeHuman's program code (AGPL) is not used.
+
 
 2. Musculoskeletal models
 -------------------------

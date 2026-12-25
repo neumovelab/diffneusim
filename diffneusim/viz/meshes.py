@@ -170,6 +170,35 @@ def load_stl(path):
     return mesh
 
 
+def smooth_normals(v, n, f, crease=50.0):
+    """The same triangles with shared vertices and smooth normals: a corner takes the area-weighted mean normal of the faces meeting at its
+    position, or, where its own face leans away from that mean by more than `crease` degrees, its face's (a sharp edge stays sharp)."""
+    p = v[f.astype(np.int64)]                                 # (3 M, 3) corner positions
+    key = np.round(p / max(float(np.abs(v).max()), 1e-9) * (2 ** 20 - 1)).astype(np.int64) + 2 ** 20                # three numbers of 21 bits
+    _, at = np.unique(key[:, 0] << 42 | key[:, 1] << 21 | key[:, 2], return_inverse=True)
+    face = np.cross(p[1::3] - p[0::3], p[2::3] - p[0::3])
+    each = np.repeat(face, 3, axis=0)
+    mean = np.stack([np.bincount(at, each[:, i]) for i in range(3)], axis=1)
+    unit = lambda x: x / (np.linalg.norm(x, axis=1, keepdims=True) + 1e-30)
+    mean, each = unit(mean)[at], unit(each)
+    sharp = np.einsum("ij,ij->i", mean, each) < np.cos(np.radians(crease))
+    code = np.where(sharp, at.max() + 1 + np.arange(len(at)) // 3 * 3 + np.arange(len(at)) % 3, at)
+    _, first, index = np.unique(code, return_index=True, return_inverse=True)
+    return p[first].astype(np.float32), np.where(sharp[:, None], each, mean)[first].astype(np.float32), index.astype(f.dtype)
+
+
+def thinned(v, n, f, cell):
+    """A rough version of a mesh with far fewer triangles, for low-resolution shadow maps: all vertices within one cell of a grid (`cell`: its
+    three sides) become one, at their mean, and the triangles that fold up are left out. Its normals mean nothing."""
+    key = np.floor((v - v.min(axis=0)) / cell).astype(np.int64)
+    size = key.max(axis=0) + 1
+    _, at = np.unique((key[:, 0] * size[1] + key[:, 1]) * size[2] + key[:, 2], return_inverse=True)
+    p = np.stack([np.bincount(at, v[:, i]) for i in range(3)], axis=1) / np.bincount(at)[:, None]
+    t = at[f.reshape(-1, 3)]
+    t = t[(t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 2] != t[:, 0])]
+    return _finalize(p, np.zeros_like(p), t)
+
+
 def unit_box():
     # half-extent 1 cube (renderer scales by size = half-extents -> +/- size).
     v = []
@@ -218,8 +247,8 @@ def _sphere_grid(scale_xyz, lat=20, lon=28):
     return _finalize(verts, norms, faces)
 
 
-def unit_sphere():
-    return _sphere_grid((1.0, 1.0, 1.0))
+def unit_sphere(lat=20, lon=28):
+    return _sphere_grid((1.0, 1.0, 1.0), lat, lon)
 
 
 def ellipsoid(ax, ay, az):
@@ -248,10 +277,11 @@ def capsule(radius, half_len, seg=24, hemi=8):
                 norms.append(nrm)
         rings.append(base)
 
-    # bottom hemisphere: polar angle from south pole, pi/2 (equator) -> 0 (pole).
+    # bottom hemisphere: polar angle from south pole, 0 (pole) -> pi/2 (equator), so that every ring, up to the top pole, follows the
+    # one before it upward (the triangles between rings are wound outward in one sense).
     # z = -half_len - radius*cos(polar), r = radius*sin(polar).
     for i in range(hemi + 1):
-        polar = np.pi * 0.5 * (1 - i / hemi)    # pi/2 -> 0
+        polar = np.pi * 0.5 * (i / hemi)    # 0 -> pi/2
         z = -half_len - radius * np.cos(polar)
         r = radius * np.sin(polar)
         add_ring(z, r, nz_sign_for_cap=-1.0)
@@ -273,7 +303,7 @@ def capsule(radius, half_len, seg=24, hemi=8):
         for j in range(seg):
             a = a0 + j
             b = b0 + j
-            faces += [a, b, a + 1, a + 1, b, b + 1]
+            faces += [a, a + 1, b, a + 1, b + 1, b]   # the rings run from the south pole up: outward is (a, a + 1, b)
     return _finalize(verts, norms, faces)
 
 
@@ -443,6 +473,100 @@ def ground_quad(half: float):
     return _finalize(v, n, f)
 
 
+def unit_ring(inner_r: float = 0.82, seg: int = 48):
+    """Flat annular ring in the XY plane (z=0, normal +z), outer radius 1 and inner radius inner_r."""
+    assert 0.0 < inner_r < 1.0, f"inner_r must lie in (0, 1), got {inner_r}"
+    assert seg >= 6, f"seg must be >= 6, got {seg}"
+    verts, norms, faces = [], [], []
+    for j in range(seg + 1):
+        phi = 2.0 * np.pi * j / seg
+        cx, cy = np.cos(phi), np.sin(phi)
+        verts.append((inner_r * cx, inner_r * cy, 0.0))
+        norms.append((0.0, 0.0, 1.0))
+        verts.append((cx, cy, 0.0))
+        norms.append((0.0, 0.0, 1.0))
+    for j in range(seg):
+        i0 = 2 * j
+        i1 = i0 + 2
+        faces += [i0, i0 + 1, i1 + 1, i0, i1 + 1, i1]
+    return _finalize(verts, norms, faces)
+
+
+def unit_triangle():
+    """Flat unit chevron/triangle in the XY plane (z=0, normal +z) pointing along +x."""
+    v = [(1.0, 0.0, 0.0), (-0.65, 0.65, 0.0), (-0.65, -0.65, 0.0)]
+    n = [(0.0, 0.0, 1.0)] * 3
+    f = [0, 1, 2]
+    return _finalize(v, n, f)
+
+
+def frustum(radius_bottom: float = 1.0, radius_top: float = 0.0, seg: int = 24):
+    """Tapered cylinder/cone along local +z spanning z in [0, 1] with bottom and top caps."""
+    assert radius_bottom > 0.0 and radius_top >= 0.0, (radius_bottom, radius_top)
+    assert seg >= 6, f"seg must be >= 6, got {seg}"
+    verts, norms, faces = [], [], []
+    # outward slope normal: radial = 1, axial = (r_bot - r_top) / height(1)
+    slope = radius_bottom - radius_top
+    inv = 1.0 / np.hypot(1.0, slope)
+    nr, nz = float(inv), float(slope * inv)
+    b0 = len(verts)
+    for j in range(seg + 1):
+        phi = 2.0 * np.pi * j / seg
+        cx, cy = np.cos(phi), np.sin(phi)
+        verts.append((radius_bottom * cx, radius_bottom * cy, 0.0))
+        norms.append((nr * cx, nr * cy, nz))
+    t0 = len(verts)
+    for j in range(seg + 1):
+        phi = 2.0 * np.pi * j / seg
+        cx, cy = np.cos(phi), np.sin(phi)
+        verts.append((radius_top * cx, radius_top * cy, 1.0))
+        norms.append((nr * cx, nr * cy, nz))
+    for j in range(seg):
+        faces += [b0 + j, b0 + j + 1, t0 + j + 1, b0 + j, t0 + j + 1, t0 + j]
+    # bottom cap (z=0, normal -z)
+    bc = len(verts)
+    verts.append((0.0, 0.0, 0.0))
+    norms.append((0.0, 0.0, -1.0))
+    br = len(verts)
+    for j in range(seg + 1):
+        phi = 2.0 * np.pi * j / seg
+        verts.append((radius_bottom * np.cos(phi), radius_bottom * np.sin(phi), 0.0))
+        norms.append((0.0, 0.0, -1.0))
+    for j in range(seg):
+        faces += [bc, br + j + 1, br + j]
+    # top cap (z=1, normal +z) when radius_top > 0
+    if radius_top > 1e-6:
+        tc = len(verts)
+        verts.append((0.0, 0.0, 1.0))
+        norms.append((0.0, 0.0, 1.0))
+        tr = len(verts)
+        for j in range(seg + 1):
+            phi = 2.0 * np.pi * j / seg
+            verts.append((radius_top * np.cos(phi), radius_top * np.sin(phi), 1.0))
+            norms.append((0.0, 0.0, 1.0))
+        for j in range(seg):
+            faces += [tc, tr + j, tr + j + 1]
+    return _finalize(verts, norms, faces)
+
+
+def unit_quad():
+    """Unit quad in the XY plane ([-0.5, 0.5]^2, z=0) with UVs for textured panels -> (verts[4,3], uvs[4,2], idx[6])."""
+    v = np.array([
+        [-0.5, -0.5, 0.0],
+        [0.5, -0.5, 0.0],
+        [0.5, 0.5, 0.0],
+        [-0.5, 0.5, 0.0],
+    ], dtype=np.float32)
+    uv = np.array([
+        [0.0, 1.0],
+        [1.0, 1.0],
+        [1.0, 0.0],
+        [0.0, 0.0],
+    ], dtype=np.float32)
+    idx = np.array([0, 1, 2, 0, 2, 3], dtype=np.uint32)
+    return v, uv, idx
+
+
 def build_geom_mesh(gtype: str, size):
     """Dispatch a geom descriptor to a (verts, normals, idx) mesh + a scale vec
     used by the renderer. Returns (mesh, scale[3]). For meshes already built at
@@ -455,4 +579,8 @@ def build_geom_mesh(gtype: str, size):
         return ellipsoid(*size[:3]), np.ones(3, dtype=np.float32)
     if gtype == "capsule":
         return capsule(size[0], size[1]), np.ones(3, dtype=np.float32)
+    if gtype == "cylinder":   # size (radius, half length), along local z and centred, as MuJoCo's
+        verts, normals, faces = frustum(size[0], size[0])
+        verts[:, 2] = (verts[:, 2] - 0.5) * 2.0 * size[1]
+        return (verts, normals, faces), np.ones(3, dtype=np.float32)
     raise ValueError(f"unknown geom type {gtype!r}")

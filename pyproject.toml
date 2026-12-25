@@ -10,9 +10,10 @@ readme = "README.md"
 requires-python = ">=3.10"
 # The code (and MyoSuite / myo_sim, MuscleMimic Models, mjlab's G1 edits) is Apache-2.0. The Unitree G1 meshes and MJCF are
 # BSD-3-Clause (Unitree Robotics, via MuJoCo Menagerie). The shipped musculoskeletal bodies and their cases derive from MIT, CC-BY-3.0
-# and non-commercial BSD-3-Clause models (MoBL-ARMS, ARMS hand-wrist): the bodies are for non-commercial use only. NOTICE lists every
-# component; LICENSES/ holds every text (a LicenseRef's text as LICENSES/<id>.txt).
-license = "Apache-2.0 AND BSD-3-Clause AND MIT AND CC-BY-3.0 AND LicenseRef-BSD-3-Clause-NC-MoBL-ARMS AND LicenseRef-BSD-3-Clause-NC-ARMS-hand-wrist-4.3"
+# and non-commercial BSD-3-Clause models (MoBL-ARMS, ARMS hand-wrist): the bodies are for non-commercial use only. The person of the
+# viewer's realistic look (viz/human.npz) is made from CC0-1.0 assets of the MakeHuman project, and four parts of that look's shaders come
+# from MIT code. NOTICE lists every component; LICENSES/ holds every text (a LicenseRef's text as LICENSES/<id>.txt).
+license = "Apache-2.0 AND BSD-3-Clause AND MIT AND CC-BY-3.0 AND CC0-1.0 AND LicenseRef-BSD-3-Clause-NC-MoBL-ARMS AND LicenseRef-BSD-3-Clause-NC-ARMS-hand-wrist-4.3"
 license-files = ["LICENSE", "NOTICE", "LICENSES/*"]
 dependencies = [
     "numpy",
@@ -22,7 +23,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-viz = ["moderngl", "moderngl-window", "pyglet", "imageio", "imageio-ffmpeg", "Pillow"]
+viz = ["moderngl", "moderngl-window", "pyglet", "imageio", "imageio-ffmpeg", "Pillow"]      # records, pictures and films, without a window
+gui = ["diffneusim[viz]", "imgui-bundle>=1.93,<1.94; python_version >= '3.11'"]             # and the viewer; its wheels start at Python 3.11
+
+[project.scripts]
+diffneusim-view = "diffneusim.viz.viewer:main"
 
 [project.urls]
 Repository = "https://github.com/neumovelab/diffneusim"
@@ -30,10 +35,10 @@ Repository = "https://github.com/neumovelab/diffneusim"
 [tool.setuptools.packages.find]
 include = ["diffneusim", "diffneusim.*"]
 
-# The engine's CUDA sources (core/, bindings/) and the bodies and their cases (models/) ship inside the package (diffneusim/_paths.py:
-# ROOT = the package directory), so a wheel and a clone read the same files.
+# The engine's CUDA sources (core/, bindings/), the bodies and their cases (models/) and the viewer's person (viz/human.npz) ship inside the
+# package (diffneusim/_paths.py: ROOT = the package directory), so a wheel and a clone read the same files.
 [tool.setuptools.package-data]
-diffneusim = ["core/**/*", "bindings/**/*", "models/**/*"]
+diffneusim = ["core/**/*", "bindings/**/*", "models/**/*", "viz/*.npz"]
 
 [tool.setuptools.exclude-package-data]
 diffneusim = ["**/__pycache__/*", "**/*.pyc", "**/*.so"]

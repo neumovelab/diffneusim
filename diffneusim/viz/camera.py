@@ -5,6 +5,9 @@ Orbit (yaw/pitch around a target) + pan (move target in view plane) + zoom
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
+from typing import Callable, Optional, Sequence, Union
+
 import numpy as np
 
 from diffneusim.viz import meshes as M
@@ -113,3 +116,143 @@ class OrbitCamera:
         up = np.cross(right, fwd)
         s = self.distance * 0.0015
         self.target = self.target + (-dx * s) * right + (dy * s) * up
+
+    def set_pose(self, pose: "CameraPose") -> None:
+        """Apply a per-frame CameraPose (MuJoCo mjvCamera lookat/distance/azimuth/elevation analogue)."""
+        t = np.asarray(pose.target, dtype=np.float32)
+        assert t.shape == (3,), f"target must be length 3, got {t.shape}"
+        assert pose.distance > 0.0, f"distance must be positive, got {pose.distance}"
+        self.target = t.copy()
+        self.distance = float(pose.distance)
+        self.yaw = float(pose.yaw)
+        self.pitch = float(pose.pitch)
+        if pose.fovy is not None:
+            f = float(pose.fovy)
+            assert 1.0 < f < 170.0, f"fovy must lie in (1, 170), got {f}"
+            self.fovy = f
+
+
+@dataclass(frozen=True)
+class CameraPose:
+    """Explicit camera pose for one frame (MuJoCo mjvCamera state analogue)."""
+    target: tuple[float, float, float]
+    distance: float
+    yaw: float
+    pitch: float
+    fovy: Optional[float] = None
+
+
+def _wrap_delta(a: float, b: float) -> float:
+    """Shortest signed angular step from a to b in (-pi, pi]."""
+    return float((b - a + np.pi) % (2.0 * np.pi) - np.pi)
+
+
+def blend(a: CameraPose, b: CameraPose, u: float) -> CameraPose:
+    """The pose a share u of the way from a to b, the yaw by the shorter way round."""
+    fovy = b.fovy if a.fovy is None else a.fovy if b.fovy is None else a.fovy + u * (b.fovy - a.fovy)
+    return CameraPose(target=tuple(float(p + u * (q - p)) for p, q in zip(a.target, b.target)), distance=float(a.distance + u * (b.distance - a.distance)),
+                      yaw=float(a.yaw + u * _wrap_delta(a.yaw, b.yaw)), pitch=float(a.pitch + u * (b.pitch - a.pitch)), fovy=fovy)
+
+
+def _moved(a: CameraPose, b: CameraPose) -> float:
+    """How far the camera and the point it looks at move from a to b [m]; a change of the opening angle counts as the way that shows as much."""
+    ends = []
+    for p in (a, b):
+        back = np.array([np.cos(p.pitch) * np.cos(p.yaw), np.cos(p.pitch) * np.sin(p.yaw), np.sin(p.pitch)])
+        ends.append(np.asarray(p.target, float) + np.outer([0.0, p.distance], back))
+    zoom = 0.0 if None in (a.fovy, b.fovy) else a.distance * abs(np.radians(b.fovy - a.fovy))
+    return float(np.linalg.norm(ends[1] - ends[0], axis=1).sum() + zoom)
+
+
+def in_between(poses: Sequence[CameraPose], at: int) -> Callable[[float], CameraPose]:
+    """The camera's way through `poses`, which it has at the times 0, 1, 2, ...: evenly from each to the next. Where it moves more than twice as far as both
+    before and after, it has jumped to another view (a cut): the way ends there and does not leave the side of pose `at`."""
+    steps = np.array([_moved(a, b) for a, b in zip(poses, poses[1:])])
+    beside = np.maximum(np.r_[0.0, steps[:-1]], np.r_[steps[1:], 0.0])
+    cuts = np.flatnonzero(steps > 2.0 * beside)                       # j: between the poses j and j + 1
+    first, last = max((j + 1 for j in cuts if j < at), default=0), min((j for j in cuts if j >= at), default=len(poses) - 1)
+
+    def pose(t: float) -> CameraPose:
+        t = min(max(t, first), last)
+        i = min(int(t), max(last - 1, first))
+        return poses[i] if t == i else blend(poses[i], poses[i + 1], t - i)
+    return pose
+
+
+def follow_path(
+    positions: np.ndarray,
+    dt: float,
+    *,
+    target_z: float = 0.8,
+    yaw: Union[float, np.ndarray, Callable[[int, float], float]] = -1.5708,
+    pitch: Union[float, np.ndarray, Callable[[int, float], float]] = 0.20,
+    distance: Union[float, np.ndarray, Callable[[int, float], float]] = 3.5,
+    smooth_s: float = 0.3,
+    fovy: Optional[float] = None,
+) -> Callable[[int, float], CameraPose]:
+    """Build a smooth tracking camera path over per-frame target positions (T, 2) or (T, 3).
+
+    Analogue of a per-frame tracking mjvCamera. Smooths horizontal target coordinates with a
+    symmetric moving average of width smooth_s seconds; yaw, pitch, and distance may each be
+    a scalar, a per-frame array of length T, or a callable (frame, time_s) -> float.
+    """
+    pts = np.asarray(positions, dtype=np.float64)
+    assert pts.ndim == 2 and pts.shape[0] >= 1 and pts.shape[1] in (2, 3), pts.shape
+    assert dt > 0.0, f"dt must be positive, got {dt}"
+    assert smooth_s >= 0.0, f"smooth_s must be non-negative, got {smooth_s}"
+    T = pts.shape[0]
+    xy = pts[:, :2]
+    half = int(round(0.5 * smooth_s / dt)) if smooth_s > 0.0 else 0
+    if half > 0:
+        sm = np.array([xy[max(0, i - half):min(T, i + half + 1)].mean(axis=0) for i in range(T)], dtype=np.float64)
+    else:
+        sm = xy.copy()
+    tz = pts[:, 2].copy() if pts.shape[1] == 3 else np.full(T, float(target_z), dtype=np.float64)
+
+    def _eval_param(param, fi: int, t: float) -> float:
+        if callable(param):
+            return float(param(fi, t))
+        arr = np.asarray(param)
+        if arr.ndim == 0:
+            return float(arr)
+        assert arr.shape == (T,), f"per-frame camera parameter must have shape ({T},), got {arr.shape}"
+        return float(arr[fi])
+
+    def _path(fi: int, time_s: float) -> CameraPose:
+        idx = max(0, min(T - 1, int(fi)))
+        return CameraPose(
+            target=(float(sm[idx, 0]), float(sm[idx, 1]), float(tz[idx])),
+            distance=_eval_param(distance, idx, time_s),
+            yaw=_eval_param(yaw, idx, time_s),
+            pitch=_eval_param(pitch, idx, time_s),
+            fovy=fovy,
+        )
+
+    return _path
+
+
+def keyframe_path(
+    keyframes: Sequence[tuple[float, CameraPose]],
+    *,
+    ease: str = "smoothstep",
+) -> Callable[[int, float], CameraPose]:
+    """Interpolate a sequence of (time_s, CameraPose) keyframes (MuJoCo mjvCamera trajectory analogue)."""
+    assert len(keyframes) >= 1, "keyframes must be non-empty"
+    assert ease in ("linear", "smoothstep"), f"ease must be 'linear' or 'smoothstep', got {ease!r}"
+    times = [float(t) for t, _ in keyframes]
+    poses = [p for _, p in keyframes]
+    assert all(times[i] < times[i + 1] for i in range(len(times) - 1)), f"keyframe times must strictly increase: {times}"
+
+    def _path(fi: int, time_s: float) -> CameraPose:
+        if time_s <= times[0] or len(times) == 1:
+            return poses[0]
+        if time_s >= times[-1]:
+            return poses[-1]
+        hi = int(np.searchsorted(times, time_s, side="right"))
+        lo = hi - 1
+        u = (time_s - times[lo]) / (times[hi] - times[lo])
+        if ease == "smoothstep":
+            u = u * u * (3.0 - 2.0 * u)
+        return blend(poses[lo], poses[hi], u)
+
+    return _path

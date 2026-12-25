@@ -15,6 +15,8 @@ import os
 from diffneusim.options import OPTIONS as _OPT
 import numpy as np
 
+from diffneusim.model import joint_curve
+
 MAGIC = b"JPLY"
 
 
@@ -73,6 +75,39 @@ def muscle_f_maxes(jm):
 def muscle_l_opts(jm):
     """`optimal_fiber_length` for every muscle, in file order."""
     return [muscle_l_opt(mu) for mu in jm["muscles"]]
+
+
+def muscle_route(mu):
+    """The points one muscle is drawn through, from its origin to its insertion: [{"body", "off"} or {"body", "cdof", "coef"
+    or "curve"}, ...], each with "active" where it is on the path over an interval of a coordinate only; None where its model states none, and then
+    a record leaves the muscle out."""
+    if mu.get("path"):
+        return mu["path"]
+    # RENDER-ONLY geometry that a polynomial-path model may still carry. Its length is NOT the
+    # polynomial's length -- for a muscle whose stated route was stripped of its wrapping the two
+    # disagree by centimetres -- so it draws the muscle and must never feed a measurement.
+    if mu.get("render_path"):
+        return mu["render_path"]
+    if "origin" not in mu:
+        # A `path_poly` muscle carries LENGTH as a polynomial in the coordinates it crosses and
+        # no spatial route at all -- enough for the dynamics, but there is nothing to draw. It is
+        # dropped from the render rather than faked, so a missing muscle in the picture means
+        # "this model states no geometry for it", not "the renderer lost it".
+        return None
+    return [{"body": mu[end]["body"], "off": mu[end]["pos"]} for end in ("origin", "insertion")]
+
+
+def drawn_routes(jm):
+    """The routes of the muscles that a record of this model draws, in the order of its rows."""
+    return [route for route in map(muscle_route, jm.get("muscles") or []) if route is not None]
+
+
+def route_at_zero(route):
+    """[(body, [x, y, z])] of a route with every coordinate at 0, the pose of the model's file"""
+    from diffneusim.model.joint_curve import place
+    return [(p["body"], p["off"] if "off" in p else place(p["curve"], 0.0) if "curve" in p else p["coef"][0]) for p in route
+            if "active" not in p or p["active"]["range"][0] <= 0.0 < p["active"]["range"][1]]
+
 
 def _dnmodel_module():
     """diffneusim.model.dnmodel: the one .dnmodel reader, torch-free"""
@@ -194,9 +229,12 @@ def fk_poses(jm, q, subset=None):
             local_q = normalize_quat(body["quat"])
             base_p = pp + quat_rotate(pq, local_p)
             base_q = normalize_quat(quat_mul(pq, local_q))
-            coef = np.asarray(cp["coef"], dtype=np.float64)
             theta = float(q[int(cp["master_qadr"])])
-            qc = float((coef * theta ** np.arange(coef.shape[0])).sum())
+            if "curve" in cp:                                    # or a piecewise polynomial of it
+                qc = float(joint_curve.value(cp["curve"], theta))
+            else:
+                coef = np.asarray(cp["coef"], dtype=np.float64)
+                qc = float((coef * theta ** np.arange(coef.shape[0])).sum())
             axis = np.asarray(body["axis"], dtype=np.float64)
             if body["joint"] in ("revolute", "hinge"):
                 poses[i, :3] = base_p
@@ -285,6 +323,7 @@ def com_track(jm, pose):
 
 
 SELFCOL_RENDER_GROUP = 7          # its own group so the collider can be toggled off in the viewer
+CONTACT_RGB = (1.0, 0.58, 0.04)   # the contact balls' colour unless the model names another
 
 
 def selfcol_shown():
@@ -323,19 +362,19 @@ def render_bodies_from_visual_geoms(jm):
         "model (add the body's capsules, spheres, boxes or meshes to it). Refusing to synthesize placeholder spheres.")
     vg = jm["visual_geoms"]
     assert len(vg) == len(jm["bodies"]), (len(vg), len(jm["bodies"]))
-    size_len = {"capsule": 2, "sphere": 1, "box": 3}   # type -> expected len(size)
+    size_len = {"capsule": 2, "sphere": 1, "box": 3, "ellipsoid": 3, "cylinder": 2}   # type -> expected len(size)
     bodies = []
     for i, v in enumerate(vg):
         geoms = [dict(g) for g in v.get("geoms", [])]
         for g in v.get("geoms", []):
             t = g.get("type")
             if t == "mesh":
-                # STL bone mesh: an .stl file (abs or repo-relative) drawn under the body frame
+                # STL mesh: an .stl file (absolute, or relative to the package) drawn under the body frame
                 # by TRS(pos, quat, scale). The renderer loads the raw mesh via meshes.load_stl.
                 assert isinstance(g.get("file"), str) and g["file"], f"body {i}: mesh geom needs a 'file' path"
                 assert len(g.get("scale", [])) == 3, f"body {i}: mesh geom needs scale[3]"
             else:
-                assert t in size_len, f"body {i}: unsupported visual geom type {t!r} (capsule/sphere/box/mesh only)"
+                assert t in size_len, f"body {i}: unsupported visual geom type {t!r} (mesh or one of {sorted(size_len)})"
                 assert len(g.get("size", [])) == size_len[t], f"body {i}: {t} size must have {size_len[t]} element(s)"
             assert len(g.get("pos", [])) == 3 and len(g.get("quat", [])) == 4 and len(g.get("rgba", [])) == 4, \
                 f"body {i}: each visual geom needs pos[3], quat[4], rgba[4]"
@@ -357,7 +396,7 @@ def render_bodies_from_visual_geoms(jm):
         group = int(g["render_group"])
         assert group >= 0 and float(g["render_group"]) == float(group), (
             f"contact geom {gi}: render_group must be a non-negative int")
-        rgba = g.get("render_rgba", [1.0, 0.58, 0.04, 0.78])
+        rgba = g.get("render_rgba", [*CONTACT_RGB, 0.78])
         assert len(rgba) == 4, f"contact geom {gi}: render_rgba must be rgba[4]"
         # render_radius is a display-only size (physics still uses the true contact radius). Real
         # contact spheres are often ~1cm, which is nearly invisible and occluded by the limb geom; a
@@ -411,6 +450,18 @@ def render_bodies_from_visual_geoms(jm):
     return bodies
 
 
+def render_bodies_from_objects(jm):
+    """The model's free objects (its "objects" block; diffneusim.objects: the format) as `bodies` for write_dnrec, in the block's order. Each is marked
+    `free`: cameras, shadows and footprints go by the other bodies, not by a ball that flies off (DnRec.figure)."""
+    from diffneusim.objects import object_of
+    out = []
+    for i, e in enumerate(jm.get("objects", [])):
+        o = object_of(e, i)
+        out.append({"name": o.name, "free": True, "geoms": [{"type": o.geom, "size": list(o.size), "pos": [0.0, 0.0, 0.0], "quat": [1.0, 0.0, 0.0, 0.0],
+                                                             **{k: e[k] for k in ("rgba", "material") if k in e}}]})
+    return out
+
+
 def default_geom_groups(bodies):
     # every group present, the self-collider's included: this is WRITTEN into the .dnrec header, so it must not
     # depend on a render preference (a re-eval would stop being byte-identical to the pinned
@@ -431,7 +482,8 @@ def motion_half_extent(pose, floor=2.5, margin=1.5):
 def write_dnrec(path, pose, qvel, mtu_poly, activation, contact, bodies, dt, scene="fullbody_contact",
                 qpos=None, lce_source=None, ground_half_extent=None,
                 caption=None, camera=None, root_index=None,
-                model=None, provenance=None, z=None, tau=None, act=None, reward=None, com=None, ground_rgba=None, skybox=None):
+                model=None, provenance=None, z=None, tau=None, act=None, reward=None, com=None, ground_rgba=None, skybox=None,
+                muscle_force=None, contact_body=None):
     """Write a .dnrec physical trace. `lce_source` records the PROVENANCE of the l_ce slot in the
     activation channel [A, radius_vol, l_mtu, l_ce]: "sim" = real simulated fiber
     length (physical MTU state); "render_default_l_opt" = a render-only default derived from the
@@ -453,8 +505,9 @@ def write_dnrec(path, pose, qvel, mtu_poly, activation, contact, bodies, dt, sce
     free-form dict (producer/git_sha/...). The extra STATE channels are the record's full sim state:
     `z` (stiction anchor, (frames, nz)), `tau` (applied generalized force, (frames, nv) -- the control
     input a torque run needs for exact replay), `act` (raw policy action, (frames, na)), `reward`
-    ((frames,)). Each is written only when given. Presence of ANY v2 field (model/provenance/z/tau/act/
-    reward) stamps format version 2; otherwise version stays 1 (byte-compatible with pre-v2 clips).
+    ((frames,)), `muscle_force` ((frames, muscles), newtons). `contact_body` names the body of each contact point
+    (header["contact_body"]). Each is written only when given. Presence of ANY v2 field (model/provenance/z/tau/act/
+    reward/muscle_force) stamps format version 2; otherwise version stays 1 (byte-compatible with pre-v2 clips).
     All v2 params default to None, so existing callers/clips are unaffected."""
     assert lce_source in (None, "sim", "render_default_l_opt"), lce_source
     pose = np.asarray(pose, dtype="<f4")
@@ -513,7 +566,7 @@ def write_dnrec(path, pose, qvel, mtu_poly, activation, contact, bodies, dt, sce
         com = np.asarray(com, dtype="<f4").reshape(frames, 3)
         channels["com"] = {"offset": stride, "stride_floats": 3, "count": 1}
         blocks.append(com); stride += 3
-    for _name, _arr in (("tau", tau), ("act", act), ("reward", reward)):  # v2 record channels
+    for _name, _arr in (("tau", tau), ("act", act), ("reward", reward), ("muscle_force", muscle_force)):  # v2 record channels
         if _arr is None:
             continue
         a = np.asarray(_arr, dtype="<f4"); assert a.shape[0] == frames, (_name, a.shape, frames)
@@ -537,6 +590,9 @@ def write_dnrec(path, pose, qvel, mtu_poly, activation, contact, bodies, dt, sce
         header["skybox"] = {"rgb1": rgb1, "rgb2": rgb2}
     if lce_source is not None:
         header["lce_source"] = lce_source
+    if contact_body is not None:
+        assert len(contact_body) == contact.shape[1], (len(contact_body), contact.shape)
+        header["contact_body"] = [str(k) for k in contact_body]
     if caption is not None:
         assert isinstance(caption, (list, tuple)) and all(isinstance(x, str) for x in caption), caption
         header["caption"] = list(caption)
@@ -555,7 +611,7 @@ def write_dnrec(path, pose, qvel, mtu_poly, activation, contact, bodies, dt, sce
         header["provenance"] = provenance
     # Presence of ANY v2 field bumps the format version; else stay v1 (byte-IDENTICAL to old clips:
     # v1 keeps no header "version" key, as before; the struct prefix carries the version for both).
-    version = 2 if any(x is not None for x in (model, provenance, z, tau, act, reward)) else 1
+    version = 2 if any(x is not None for x in (model, provenance, z, tau, act, reward, muscle_force)) else 1
     if version == 2:
         header["version"] = 2
     hb = json.dumps(header).encode("utf-8")
@@ -654,7 +710,8 @@ def load_record(path):
     `.npz` -- the migration bridge. A consumer swaps `np.load(p)` -> `load_record(p)`
     and reads the same keys regardless of format, so producer/consumer migration is order-independent and
     dropping the `.npz` later is transparent. Canonical keys (present when the record carries them):
-    `q` (=qpos), `qd` (=qvel), `z`, `lce`, `activation` (the A scalar), `action`, `reward`, `tau`, `dt`,
+    `q` (=qpos), `qd` (=qvel), `z`, `lce`, `activation` (the A scalar), `action`, `reward`, `tau`, `dt`, `muscle_force`,
+    `contact_force` and `contact_witness` (frames, 3 per point), `contact_body` (a name per point),
     and `model` (the embedded .dnmodel, `.dnrec` v2 only). A `.npz` is returned key-for-key as written."""
     path = str(path)
     if not is_record(path):
@@ -675,11 +732,13 @@ def load_record(path):
     if "tau" in ch: out["tau"] = ch["tau"]
     if "act" in ch: out["action"] = ch["act"]
     if "reward" in ch: out["reward"] = ch["reward"].reshape(d["n_frames"])
+    if "muscle_force" in ch: out["muscle_force"] = ch["muscle_force"]
     if "contact" in ch:                                   # unpack the contact channel [witness3, force3, fn]
         c = ch["contact"]                                 # (nc, 7); RAW engine force -- the swing/stance
         nf = d["n_frames"]                                # legibility floor is a RENDER-time skip, not stored
         out["contact_witness"] = c[:, :, 0:3].reshape(nf, -1)
         out["contact_force"] = c[:, :, 3:6].reshape(nf, -1)
+        if "contact_body" in d["header"]: out["contact_body"] = list(d["header"]["contact_body"])
     prov = d["header"].get("provenance", {})              # layer-4 metadata
     if prov:
         out["provenance"] = prov

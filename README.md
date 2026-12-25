@@ -12,21 +12,21 @@ G1 tracking benchmark with its MuJoCo transfer check) are in the companion repos
 
 The paper: [arXiv:2611.41579](https://arxiv.org/abs/2611.41579) (Son and Song, 2026); how to cite it is under Citation.
 
-**This is 1.2.0a1, an alpha release** of the next version, for users who want its new engine options and checks before 1.2.0. Install
-it with `pip install --pre diffneusim` (or `pip install diffneusim==1.2.0a1`); without `--pre`, pip keeps installing 1.1.1, the
+**This is 1.2.0a2, an alpha release** of the next version, for users who want its new engine options and checks before 1.2.0. Install
+it with `pip install --pre diffneusim` (or `pip install diffneusim==1.2.0a2`); without `--pre`, pip keeps installing 1.1.1, the
 latest final release. What changed since 1.1.1: `CHANGES.md`.
 
 ## Contents
 
 | folder | what it holds |
 |---|---|
-| `diffneusim/` | the engine package: `engine`, `model`, `viz` |
+| `diffneusim/` | the engine package: `engine`, `model`, `viz`, and `checks` (checks before training: docs/checks.md) |
 | `diffneusim/core/` | the C++ / CUDA engine: muscle laws (Millard, Geyer), the soft-contact law, the generated per-body kernels, the CPU build |
 | `diffneusim/bindings/` | the PyTorch extension units |
 | `diffneusim/models/` | the shipped bodies and their muscle cases (see Bodies) and the Unitree G1 model |
 | `tests/` | the cases against their bodies and the engine's own checks (the GPU tests skip without CUDA) |
-| `docs/` | `training-at-full-speed.md`: the fast training path, what each piece is worth and how to measure it |
-| `LICENSES/` | the full text of every third-party licence named in `NOTICE` |
+| `docs/` | `training-at-full-speed.md`: the fast training path, what each piece is worth and how to measure it; `checks.md`: the checks before training; `free-objects.md` and `impact-rounds.md`: rigid objects beside the body and their impacts; `bitwise-checks.md`: how the engine's results are held bit for bit |
+| `LICENSES/` | the full text of every third-party licence named in `NOTICE` (the Apache License 2.0's is `LICENSE`) |
 
 ## Install
 
@@ -69,6 +69,7 @@ MuJoCo is used at three points, and each pins its own version because the bytes 
 | body build | converts the MyoFullBody MJCF into the shipped `.dnmodel` bodies | `mujoco==3.10.0` | no extra: `pip install mujoco==3.10.0` yourself, only to rebuild a body | the shipped bodies were built with it; a rebuild under 3.16 changes Geyer bodies in the last bits (neck / head inertia, 3.3e-5 relative), so the converter stays on 3.10.0 and the bodies ship as pinned bytes |
 | law export | exports each body's soft-contact law parameters for the engine | `mujoco==3.16.0` or `mujoco-neumove 3.16.0+neumove1.0` | no extra: `pip install mujoco==3.16.0` yourself, only to re-export a law | both give byte-identical exports (27 of 27 fields checked) |
 | sim2sim | replays trained policies (G1, and the 356-muscle body) in MuJoCo | `mujoco-neumove 3.16.0+neumove1.0` | diffneusim-experiments's `[sim2sim]` extra | the transfer check in the paper (Table S3) ran on it |
+| MJCF compiler | compiles a body from an MJCF file (`diffneusim.model.mjcf`, below) | `mujoco==3.16.0` | no extra: `pip install mujoco==3.16.0` yourself, only to compile a body | the law export's version: the compiler reproduces a shipped law from the MJCF it was exported from (`tests/test_mjcf_compiler.py`) |
 
 None of the three is needed to train: the engine reads the shipped bodies and laws directly, and `diffneusim` itself has no MuJoCo
 extra.
@@ -94,14 +95,30 @@ edits Apache-2.0; see NOTICE section 4. In `diffneusim/models/derived/d16_soft_l
 field and the floor notes record how each law file was derived: the source model file and its md5, what was fitted or dropped, from
 which data, and the paper section that uses it. The G1 law (`unitree_g1_soft_law.json`) is kept byte-identical because the G1 engine's
 model id is its content hash. The provenance fields of the shipped bodies keep their development names (`.jmodel`, the run names and
-commits as recorded), because a body file is identified by its content hash. Paths under `tools/` and `docs-dev/` in comments name files of the development tree; they are not
-shipped.
+commits as recorded), because a body file is identified by its content hash. Comments and provenance fields also name files of the development tree, under
+`docs-dev/` and under `tools/`; those that are not in this repository are not shipped.
 
 ```python
 from diffneusim.model import bodies, body_info, read_model
 bodies()                       # {"M290C-SRC": Path(".../models/<file>.dnmodel"), ...}
 jm = read_model(body_info("M356C-SRC")["model"])
 ```
+
+**A body from MJCF.** `diffneusim.model.mjcf.compile(xml, out_dir, nsub=..., extension=...)` writes a body's law JSON and `.dnmodel` from an
+MJCF file (MuJoCo's analogue: `mj_loadXML` and its compile step). MuJoCo compiles the file and the compiler reads the compiled model: one
+engine body per joint (a root, the only moving body under the world, with a free joint or with hinges, slides and balls, then hinges,
+balls and slides below it), welded bodies fused by MuJoCo's `fusestatic`, joint equalities (MuJoCo's quartic `polycoef`) as coupled hinges
+and slides that follow their joint exactly, limits, armature,
+damping and joint springs, the explicit and default contact pairs with MuJoCo's parameter mixing, the solver options and MuJoCo's
+invweight0. A body with muscles becomes a body directory `Model.load` reads (`body.toml`, the law, the `.dnmodel` and the muscle case,
+`diffneusim.model.muscle_case`): each MJCF muscle on a spatial tendon of sites is a Millard 2012 muscle with MuJoCo's activation dynamics (or the activation option's law).
+What MJCF cannot hold comes from an extension table (TOML) beside the file, its sections named after the MuJoCo element they extend: a
+ball joint's range-of-motion spring (`[joint.<ball>.range_spring]`), a coupled joint's curve in several pieces, such as a knee's spline
+(`[joint.<driven joint>.curve]`), a hinge's double exponential limit spring (`[joint.<hinge>.exp_spring]`), a site that moves or is on its muscle's path over an interval of a joint only (a moving or conditional via
+point: `[site.<site>]`, a quartic or a curve in several pieces per axis in one joint's coordinate, and `active`), a muscle's Millard parameters under OpenSim's property names (`[actuator.<muscle>]`) and the Millard curve
+sets (`[millard.<set>]`, baked by `diffneusim.model.millard` from OpenSim's curve factories, or given as tables baked elsewhere for a
+muscle model with other curves, with their fibre lower bound and damping floor) and a muscle's length as a polynomial of the joint coordinates its path crosses (`[path_poly.<muscle>]`, Legendre polynomials on a fitted box, held at the box's ends; MuJoCo's analogue is the fixed tendon, and the muscle's sites are then drawn but do not enter its dynamics). What the engine cannot run is refused with its reason; the module's docstring lists every rule. The `.dnmodel` also carries the MJCF's geoms as MuJoCo compiled them (its meshes
+written as STL files beside it), so `diffneusim.viz.write_record` and `to_mp4` draw the body.
 
 ## Stepping and gradients
 
@@ -127,8 +144,128 @@ q1[:, 2].sum().backward()                            # u.grad: d(pelvis height) 
 
 One muscle body per process: the body's build is compiled into the engine extension when it is first loaded.
 
-A training loop around these calls reaches the paper's rate (about 200k world-steps/s on an RTX 4090) only with its window captured as
-CUDA graphs, its task code in few kernels and its learner sized as the paper's: docs/training-at-full-speed.md.
+A world's state is read and set as MuJoCo's `mj_getState` / `mj_setState` do it, batched: `dn.get_state(m, d, spec)` is `[n,
+dn.state_size(m, spec)]`, the elements of `spec` concatenated in the order of their bits (`dn.State`: `QPOS`, `QVEL`, `ACT`,
+`WARMSTART` keep `mjtState`'s bits; `FIBRE`, the fibre lengths, `OBJECT_ACTIVE`, the objects' per-world mask, and `MACT`, the torque
+actuators' activation, are the engine's own; `State.INTEGRATION` is all of them). `dn.set_state(m, d, state, spec, mask)` sets the masked worlds in place, with no host read,
+so a captured graph may call it; a world set to another's `State.INTEGRATION` state steps on as that world did, bit for bit. A bank
+of states is the caller's `[K, size]` tensor of such rows, its draws the caller's:
+
+```python
+bank = dn.get_state(m, d, dn.State.INTEGRATION)                    # e.g. settled worlds: fibres at equilibrium, contacts warm
+dn.set_state(m, d, bank[idx], dn.State.INTEGRATION, done)          # the done worlds from the bank's rows idx; no equilibrium, no sync
+q, v, lce, a, w = dn.diff.set_state(m, (q, v, lce, a, w), bank[idx], spec, done)   # the taped path: the set worlds' gradient cut
+```
+
+### Actuators: muscles and torque actuators
+
+A body's controls are MuJoCo's `ctrl`: `u [n, m.nu]`, one column per actuator, the muscles first and then the torque actuators,
+each group in MJCF order. A trainer's action dimension is `m.nu`; `m.ctrl_names` names the columns and `m.ctrl_range [m.nu, 2]` gives
+each column's range. A body without torque actuators has `m.nmot = 0` and `m.nu = m.nmus`, and nothing changes for it.
+
+| columns | actuator | range | force |
+|---|---|---|---|
+| `0 .. nmus-1` | muscle (`<general dyntype="muscle" ...>` on a tendon) | `[0, 1]`, the excitation | the muscle law's, along its path |
+| `nmus .. nu-1` | torque actuator on a hinge or a slide | `[-1, 1]` (`ctrlrange="-1 1"`) | `gear` times its activation, on its dof |
+
+A torque actuator is MJCF's `<motor>` (the force is `gear` times the clipped control) or `<general dyntype="filter" dynprm="tau"
+actearly="true">` (or `dyntype="filterexact"`), a first-order activation with its own time constant: per substep of length `h`,
+`a <- a + (clip(u) - a) / tau * h` (`filterexact`: `h` replaced by `tau (1 - exp(-h / tau))`), then the force `gear a`, as MuJoCo's
+`mj_step` runs it. A body with torque actuators takes no objects yet. `gear` is the peak force or torque, the
+gain is fixed at 1 and there is no bias. The compiler (`diffneusim.model.mjcf`) refuses a motor before a muscle, a bias, a force
+limit, an activation range, a transmission other than a hinge or a slide (or a coupled one), any `ctrlrange` other than `[-1, 1]`,
+and torque actuators in a body without muscles. `d.mact [n, m.nmot]` holds their activation beside the muscles' `d.act`;
+`dn.reset(..., mact=)` sets it. The engine takes the motors' force as an applied generalized force per substep, added to the
+muscles' before the substep's dynamics; its adjoint returns that force's cotangent, so on the taped path `dn.diff.step` takes `mact`
+and returns `mact1` last, and the gradient reaches both groups of `u` and `mact` (`diffneusim/engine/motors14.py`):
+
+```python
+u = torch.zeros(d.n, m.nu, device="cuda")                               # the muscles' excitations, then the motors' controls
+u[:, m.nmus:] = 0.5                                                     # half of each motor's gear
+q1, v1, lce1, a1, w1, mact1 = dn.diff.step(m, tape, q, v, lce, a, u, w, mact=d.mact)
+```
+
+The transmission queries below (`dn.actuator_length`, `dn.actuator_moment`, `dn.transmission`) cover the muscles' columns; a torque
+actuator's moment is its gear on its own dof.
+
+Sensors are declared in the model file, as MuJoCo's `<sensor>` elements (`diffneusim/sensors.py`): a copy of a shipped body's
+`.dnmodel` with a `"sensor"` block (`diffneusim.objects.write_model(path, body, sensor=[...])` writes one), each entry in MuJoCo's XML
+attributes: `framepos`, `framequat`, `framelinvel`, `frameangvel` (`objtype` `"body"`, the inertial frame, or `"xbody"`, the body
+frame), `subtreecom`, and `distance` from a body's geoms to the floor plane (MuJoCo 3's signed geom distance, with its `cutoff`).
+`m.nsensordata` is their width and `d.sensordata [n, m.nsensordata]` their values, written by `dn.step` at the state the step ends in
+(MuJoCo's `mj_step` leaves them at the state it started from). On the taped path `dn.diff.step` returns them as a sixth output, and
+their cotangent goes into the engine's adjoint: one kernel each way per step (`bindings/sensor14_ext.cu`, on the engine's kinematic
+tree and its reverse). A model without sensors loads and launches nothing for them.
+
+```python
+m = dn.Model.load(write_model("m.dnmodel", "M356C-SRC", sensor=[{"type": "framelinvel", "objtype": "body", "objname": "Full Body"},
+                                                               {"type": "distance", "body1": "calcn_r", "geom2": "floor", "cutoff": 1.0}]))
+q1, v1, lce1, a1, w1, s1 = dn.diff.step(m, tape, q, v, lce, a, u, w)   # s1 [n, 4]: the pelvis' velocity, the right heel's height
+```
+
+A model file may also declare rigid objects beside the body, such as a ball it kicks (`diffneusim.objects`, docs/free-objects.md). Their
+state follows the body's in `d.q` and `d.v`, and their gradient goes through the engine's adjoint:
+
+```python
+from diffneusim.objects import Object, write_model
+ball = Object.sphere("ball", radius=0.11, mass=0.43, inertia="shell")
+write_model("ball.dnmodel", "M356C-SRC", objects=[ball],
+            pairs=[dict(object="ball", with_="floor", law="soft", friction=0.7), dict(object="ball", with_="body", law="soft", friction=0.7)])
+m = dn.Model.load("ball.dnmodel")
+```
+
+Muscle-tendon lengths and moment arms can be queried at arbitrary body poses `q` (`[n, m.nq_body]`, or `[n, m.nq]` on a model with
+objects) on CPU or CUDA in float32 and float64, following MuJoCo's `mjData.actuator_length`, `mjData.actuator_moment` and
+`mj_transmission`: `dn.actuator_length(m, q)` returns `[n, nu]`, `dn.actuator_moment(m, q, sparse=False)` returns dense
+`[n, nu, m.nv_body]` or CSR `[n, m.nJmom]` matching `(m.moment_rownnz, m.moment_rowadr, m.moment_colind)` (sorted ascending per row
+as in MuJoCo 3.2+) when `sparse=True`, and `dn.transmission(m, q, sparse=False)` returns `(L, R)` from one launch. Ball-joint
+columns use MuJoCo's body-frame rotation chart and coupled hinges apply `G'`. The sign follows MuJoCo at gear 1 only:
+`qfrc_actuator = R' * actuator_force` with `actuator_force = -F` (`F >= 0`), so `-R' F` equals the muscle stage's torque `tau` bit
+for bit. Implemented in a standalone per-body unit (`bindings/transmission14_ext.cu`, `bindings/transmission14_cpu.cpp`) running
+the muscle stage's own path and row templates; no source of the simulation step changes.
+
+```python
+L = dn.actuator_length(m, q)                     # [n, nu]: l_MTU (MuJoCo's mjData.actuator_length)
+R = dn.actuator_moment(m, q)                     # [n, nu, nv_body]: dl/dq (MuJoCo's mjData.actuator_moment, gear 1, tau = -R' F)
+R_sp = dn.actuator_moment(m, q, sparse=True)     # [n, nJmom]: CSR rows (m.moment_rownnz, m.moment_rowadr, m.moment_colind)
+L, R = dn.transmission(m, q)                     # both from one launch (MuJoCo's mj_transmission)
+```
+
+`dn.Data(m, n, timer=True)` keeps the engine's timer, as MuJoCo's `mjData.timer`: `d.timer` is `{"step": TimerStat(duration,
+number), "adjoint": ...}`, the GPU time of the engine's forward steps and of the taped steps' backward and their counts, accumulated on
+the device (a call captured in a CUDA graph adds its time at every replay) since `d.reset_timer()`. Off by default, when nothing is
+launched for it. A training loop around these calls reaches the paper's rate (about 200k world-steps/s on an RTX 4090) only with its
+window captured as CUDA graphs, its task code in few kernels and its learner sized as the paper's: docs/training-at-full-speed.md,
+which uses the timer to see whether the engine or everything else bounds a loop.
+
+### The fibre solve and its gradient
+
+An elastic-tendon Millard fibre is solved every substep by a fixed number of projected Newton iterations from its previous length
+(the model option `fibre_newton_iters`, 6 by default; no tolerance). The adjoint differentiates the result as the converged root, by the
+implicit function theorem (`core/soft/muscle.h` `millard_fiber_vjp`). Where a fibre is not converged after those iterations, the
+gradient is the converged solve's, not the forward's. On M356C-SRC's coupled spine (lumbar5, which drives the lumbar joints), a few
+spine fibres at some poses are short of convergence after 6 iterations: lumbar5's gradient then misses its central difference by up
+to about 3e-2 (relative), and the forward's lumbar torque differs from the converged fibres' by about 1e-5 of its size. Some fibres
+do not converge by count at all: one held at its lower length bound can cycle (period 3) when the Newton step from the bound points
+up. Rigid-tendon fibres (the R bodies) are solved in closed form and are exact.
+
+**The fibre option.** A model's option block may carry `"option": {"fibre_tolerance": tol, "fibre_iterations": N}` (both or neither).
+`Model.load` builds the engine with them, as with the Newton cap, and refuses `X14_FIBRE_TOL` / `X14_FIBRE_ITERS` set directly
+unless the model carries the same values; `m.fibre` is `(tol, N)`, or `(0.0, 0)` without the option. The step's fibre then runs the
+fixed count's iterations, and a fibre whose residual before the last of them was still at or above tol (F_max units) goes on until
+|R| < tol or N iterations in all (N must exceed the fixed count). Every other fibre ends exactly where it does without the option,
+at no extra cost (its test reads the residual the fixed count computed). A compliant fibre that ends at N
+flags its world (`engine14.FLAG_FIBRE_CAP`): `dn.step` counts the flagged worlds per step in `d.fibre_capped`, a taped window per
+step in `tape.fibre_capped`. A flag keeps the world's gradient and never stops a run.
+
+In float64, tol 1e-12 with N 11 (one past the 10 iterations the slowest converging fibre of the lumbar5 placements took) converges
+the spine fibres that 6 iterations leave short, and lumbar5's gradient at those states matches its central difference to 1e-6 or
+better (`tests/test_fibre_reverse_gpu.py`). In float32 the residual of a stiff tendon cannot fall much below 1e-5 of F_max (one
+rounding step of the fibre length moves it that much), so a float32 tolerance of 2e-5 or less flags fibres that are as converged as
+float32 allows. At 5e-5 with N 7, the option's float32 step is the default's bit for bit on M356C-SRC rollouts (2,048 worlds x 32
+control steps: every fibre meets 5e-5 within 6 iterations); at the lumbar5 states it continues 14 of 704,000 fibre solves past 6
+iterations and flags the fibres that do not converge. Float32's own lumbar5 misses there (up to about 3.5e-3 against the float64
+converged gradient) are rounding: 20 fixed iterations give the same.
 
 ## Records and the viewer
 
@@ -214,12 +351,10 @@ release, `diffneusim==1.1.1`); a change to any of them is a change of the engine
 
 ### Options
 
-Every setting that changes results is an option of the model file's option block, as MuJoCo reads `<option>`: a copy of a shipped body's
+Every setting that changes results comes from the model file's option block, as MuJoCo reads `<option>`: a copy of a shipped body's
 `.dnmodel` with an `"option"` block (`diffneusim.model.write_model(path, body, option)` writes one; `Model.load(path)` loads it, and
-`m.opt` holds the runtime ones, read-only). For a run that loads its model with `Model.load`, such a setting set another way
-(`diffneusim.options.set`, `dn.Options`, a load argument) to a value the model file does not carry is refused, naming its option;
-code that makes the engine from `diffneusim.engine.engine14` without `Model.load` runs the engine options as set through
-`diffneusim.options.set`. Nothing is read from the environment. The one choice outside
+`m.opt` holds the runtime ones, read-only). Set another way (`diffneusim.options.set`, `dn.Options`, a load argument) to a value the
+model file does not carry, such a setting is refused, naming its option. Nothing is read from the environment. The one choice outside
 the model file is the state's precision, chosen on `Data` (`dtype`: float32, the fast default, or float64, the reference, as MuJoCo's
 precision is its build's, not its model's); `d.dtype` reports it, and `dn.settings(m, d)` records it with every option-block setting's
 value (the block's or its default) for a run's log. The option block's keys:
@@ -228,16 +363,26 @@ value (the block's or its default) for a run's log. The option block's keys:
 |---|---|---|---|
 | `iterations` | the contact solve's Newton iteration cap | the law's | `<option iterations>` |
 | `fibre_newton_iters` | the fibre solve's fixed Newton count, in the step and the reset | 6 | none (MuJoCo's muscles have no fibre state) |
+| `fibre_tolerance`, `fibre_iterations` | the Millard fibre solved on to a tolerance, under a cap | off | `<option tolerance>` |
+| `activation_smoothing` | every muscle's activation law: the tanh-averaged rates of OpenSim's DeGrooteFregly2016Muscle with this steepness b | off (MuJoCo's law) | none (MuJoCo's muscle activation is the default law; its `dynprm[2]` smooths the same switch another way) |
+| `activation_integrator` | the step that advances every muscle's activation over a substep: `"euler"` or `"implicit_exp_midpoint"` (second order, bounded) | `"euler"` | none |
+| `impact_iterations`, `impact_tolerance` | the impact phase's sweep cap and stopping tolerance (models with objects; independent) | 20,000 sweeps, 1e-6 (f32) / 1e-13 (f64) | `<option iterations>`, `<option tolerance>` |
+| `impact_merge_tol` | drops, from a round of impacts, a contact whose rows the others already span: the least share of its own rows it must add to stay | off | none |
 | `timestep`, `nsub` | the control step as `nsub` substeps of `timestep` seconds | the law's 5 of 2 ms | `<option timestep>` |
+| `control_timestep` | the control step in seconds when it is not the law's; `nsub` times `timestep` equals it exactly | the law's 0.01 s | none (MuJoCo's caller counts `mj_step`s) |
+| `nconmax`, `njmax` | the substep's contact and constraint-row capacity | 64, 255 | `<size nconmax njmax>` |
 | `rom_knee` | the hips' range spring past its bound, `"legacy"` or `"refsafe"` | `"legacy"` | none |
 | `reset_rounds` | the reset's fibre equilibrium rounds | 8 | none (MuJoCo's reset computes no equilibrium) |
-| `reset_schedule` | a Millard case's reset as fibre solve launches instead, `[[rounds, dt], ...]` | the law's | none |
+| `reset_schedule` | the reset's fibre solve launches instead, `[[rounds, dt], ...]` | the law's | none |
 | `reset_f32` | that schedule's rounds at a float32 engine's precision (a Millard case's) | false (float64 copies) | none |
+| `muscle_read` | the per-muscle read: `Data.muscle_read` [n, nmus, 4] after each step (tendon force, fibre force, fibre length, fibre velocity, as the last substep's fibre solve ended) and `dn.diff.step`'s last output, differentiable (a Millard body without coupled objects) | false (the build without it) | none (MuJoCo's `actuator_force` sensor reads the actuator force) |
+| `lane_world` | the GPU step's muscle stage and its reverse with a world per lane (below): faster, float32 results not the default's bit for bit; experimental | false (a world per warp) | none (an implementation choice) |
 | `floor` | the contact floor, one of the body's floor builds (`models/BODIES.toml` `floors`, e.g. `"rhlsdef_n6t12"`) | the body's own | the floor's `<geom>` / `<pair>` contact parameters |
+| `density` | the medium's density, for the objects' air forces | none | `<option density>` |
 | `fk_compile`, `fk_pointwise`, `twist_compile` | the kinematics' compiled forms (below) | true | none (an implementation choice) |
 
 The engine reads each through an engine option of its own (`diffneusim.options`), which `Model.load` sets from the block; the loaded
-engine reports what it runs, and a mismatch is refused. Wherever a faster implementation exists it is the default; `diffneusim.options.FAST_DEFAULTS` lists those
+engine reports what it runs, and a mismatch is refused. Wherever a faster implementation exists it is the default (but for the experimental `lane_world`); `diffneusim.options.FAST_DEFAULTS` lists those
 model options with their paper values. They are the kinematics' (`dn.kinematics(m)`): `fk_compile` (forward kinematics compiled),
 `fk_pointwise` (the compiled form's constant contractions as pointwise products) and `twist_compile` (body twists compiled), each
 `true` when left out; the paper's runs used the eager forms, which a copy of the model with
@@ -269,7 +414,19 @@ loaded in the process, for a job to assert what it runs (`tests/test_option_inte
 
 **Contact capacity.** A substep holds at most 64 contacts and 255 constraint rows (a condim-3 contact is 4 rows). Past either, the
 substep overflows: the forward holds that world's state and the adjoint refuses the window (`Tape.reset` raises), so a run stops
-rather than train on a wrong gradient (`Tape(..., on_adjoint_flag="drop_world")` drops such a world's gradient instead).
+rather than train on a wrong gradient. A hard fall can need more: a fall that slams the feet and hands flat reached 64 contacts and
+265 rows. A copy of the model with `"option": {"nconmax": 128, "njmax": 511}` builds an engine with 128 contacts and 511 rows for the 14x bodies (nv <= 64; also 96 contacts, and 287 to 511 rows one short of a 32-row word). The default, `"64/255"`, is
+the build and the record every release had (the engine option `X14_CAPACITY`, `"C/R"`, which `Model.load` sets from the block). The larger build's record carries the counts' high bits in the header's reserved word,
+and its solver runs a world with more than 256 rows on a third, 512-row path; every other world runs the default's kernels, with the
+same results bit for bit. Its tape is 2 % larger (1,824 words per record against 1,792 for M356C).
+
+A body lying flat needs more again: M356C's 87 floor pairs give up to 155 contacts (68 capsules at 2, 19 ellipsoids at 1), 620 rows,
+and its 68 self pairs come on top. The capacity goes up to 192 contacts and 1,023 rows (160 or 192 contacts, rows one short of a
+32-row word), e.g. `"192/831"`. Past 511 rows the solver runs a world with more than 512 rows on a fourth path, and past 128
+contacts the solve reads the contacts beyond its lanes' 128 from the hand; worlds that fit the smaller paths run them as at
+128/511, bit for bit. A model carries its capacity in its option block, `"option": {"nconmax": 192, "njmax": 831}` (MuJoCo's
+`<size nconmax njmax>`): `Model.load` builds that engine, refuses an `X14_CAPACITY` set directly that the model does not carry (64/255
+without the block), and the loaded engine's capacity is read back and checked (`m.capacity`). At 192 / 831 the M356C record is 1,856 words.
 
 **The Newton cap.** The contact solve of a 14x body stops at its law's iteration cap (6 for the `n6t12` floors, 4 for the plain
 `mmfloor` floors), or earlier at its tolerance. The cap is a setting of the model, as MuJoCo reads `iterations` from `<option>`: a
@@ -278,13 +435,63 @@ sets the cap: `X14_ITERATIONS` set directly is refused at `Model.load` unless th
 run's cap cannot differ from its model file. A model without it, every shipped model, runs its law's own cap, bit
 for bit as before. `Model.load` takes a shipped body's name, its `.dnmodel`, or a copy of that file that differs only in its option
 block (the engine is built for the shipped bodies). The loaded build reports the cap it runs, and a build whose cap is not the one asked
-for is refused; `m.iterations` is the cap. A solve that stops at its cap is counted per step (`tape.capped`); its gradient is kept.
+for is refused; `m.iterations` is the cap. A solve that stops at its cap is recorded (`tape.capped`) and, coupled to an object, its
+world's gradient is dropped by default (`capped_gradients`).
+
+**The fibre option.** `"option": {"fibre_tolerance": tol, "fibre_iterations": N}` in the same block runs the Millard fibre past its fixed
+count to a tolerance, under a cap that flags the world of a fibre ending there; the same rules hold (from the model file only, refused
+on a mismatch, off and bit for bit the default without it). Stepping and gradients, "The fibre solve and its gradient".
+
+**The activation option.** `"option": {"activation_smoothing": b}` (a positive number in float32's normal range) replaces every muscle's activation law, in the
+step and its adjoint, on the GPU and the CPU engine, with the one of OpenSim's DeGrooteFregly2016Muscle (De Groote et al. 2016, Eqs. 1-2;
+b is that class's `activation_dynamics_smoothing`): `f = 0.5 tanh(b (u - a))`, `z = 0.5 + 1.5 a`,
+`da/dt = [(f + 0.5) / (tau_act z) + (0.5 - f) z / tau_deact] (u - a)`, with each muscle's own `tau_act` and `tau_deact` (MJCF
+`dynprm[0]`, `dynprm[1]`, both positive); `tausmooth` is not read (as MuJoCo's activation types ignore the `dynprm` entries they do
+not use). The step around it (explicit Euler, clipped to [0, 1]) is the default's. Without the
+option the default law (MuJoCo's muscle activation) is compiled as before, bit for bit; the same rules hold (from the model file only,
+refused on a mismatch, the build's value read back); `m.activation_smoothing` is b or None.
+
+**The activation integrator option.** `"option": {"activation_integrator": "implicit_exp_midpoint"}` replaces the explicit Euler step
+of every muscle's activation, in the step and its adjoint, on the GPU and the CPU engine, with either activation law. Both laws are
+`da/dt = lam(u, a) (u - a)` with `lam > 0`, and with the excitation held over the substep the step solves
+`a_new = u + (a_prev - u) exp(-h lam(u, (a_prev + a_new) / 2))` (Newton, four iterations from the explicit exponential midpoint),
+so `a_new` lies between `a_prev` and `u` at every h. On a 0-to-1 excitation step with time constants 10 and 40 ms its largest error
+over 20 ms is 0.0023, 0.0006 and 0.00016 at h = 2, 1 and 0.5 ms (second order), against explicit Euler's 0.150, 0.050 and 0.021. Its
+adjoint is the implicit function's derivative at the converged root. `"euler"`, or no key, compiles the explicit Euler step as before,
+bit for bit; the same rules hold (from the model file only, refused on a mismatch, the build's step read back);
+`m.activation_integrator` is `"euler"` or `"implicit_exp_midpoint"`. It changes every activation of a run, so a policy trained with
+one step is not reproduced with the other.
+
+**The lane-per-world option.** `"option": {"lane_world": true}` runs the GPU step's muscle stage, and its reverse, with each lane of a
+warp on another world and all 32 on the same muscle, in place of a world per warp and a muscle per lane (`core/soft/gpu/k_mus_lw.cuh`;
+the order of the work is written from the model's tables at load, `engine/lane_world.py`). It is the same law with the same fixed fibre
+count, summed in another order: float64 results agree with the default's to rounding, and float32's keep errors of the default's size
+without being bit for bit the same, so a run states it in its model file, as every such setting. It takes a Millard body of nv <= 64
+(hinge, slide and ball joints, torque actuators, coupled objects), and more GPU memory (on M356C-SRC in float32, 19 KB a world while a
+control step runs and 37 KB while its reverse does); polynomial paths, paths in pieces, joints on a curve, moving-site intervals, a minimum
+activation, the fibre option, the activation option and `muscle_read` are refused beside it, and the CPU engine and the reset do not read it. Experimental: off by default, every other
+build unchanged.
+
+**The impact option.** For a model with objects, `"option": {"impact_iterations": N, "impact_tolerance": tol}` (either or both,
+independent, as MuJoCo's `<option iterations>` and `<option tolerance>`) sets the impact phase's projected Gauss-Seidel sweep cap (default
+20,000) and stopping tolerance `dmax <= tol * max(1, max |p|)` (default 1e-6 in float32, 1e-13 in float64); unset leaves the default
+builds and results bit for bit unchanged (including held worlds: no cap flag, no uncoupled-object hold, and no skip latch), and
+`X14_IMPACT_ITERS` / `X14_IMPACT_TOL` set directly are refused unless the model file carries the same values (`m.impact_iterations`,
+`m.impact_tolerance`). When either option is set, a solve that reaches the cap without meeting tolerance holds the world (body
+and objects) and sets `engine14.FLAG_IMPACT_CAP` (`1 << 10`) beside overflow; `dn.step` counts flagged worlds per step in `d.impact_capped`
+and a taped window in `tape.impact_capped`. Unlike MuJoCo, which continues with the capped iterate, DiffNeuSim holds the world and never
+differentiates it, because the impact adjoint uses the implicit function theorem on the fixed point (`docs/free-objects.md`); while the
+held state is unchanged (until reset), the option build skips re-solving the capped impact on subsequent substeps and control steps.
 
 **The control step's substeps.** `"option": {"timestep": h, "nsub": N}` (both or neither) runs each control step as N substeps of h
 seconds in place of the law's 5 of 2 ms, a separate build (`m.timestep`, `m.nsub`; the same rules: from the model file only, refused
-on a mismatch, the default kernels unchanged without it). The control step keeps its duration (N h equals the law's 10 ms), and h is
+on a mismatch, the default kernels unchanged without it). The control step keeps its duration (N h equals the law's 10 ms) unless the
+block also states another: `{"timestep": 0.0005, "nsub": 8, "control_timestep": 0.004}` applies an excitation and reads the sensors
+every 4 ms. N h must equal `control_timestep` exactly, as decimal numbers; nothing is rounded. `m.control_timestep` gives it in seconds
+for whatever a trainer counts in control steps (the discount, the episode and window lengths, per-step rewards), which keep their number
+and change their duration. The same h gives the same substeps however they are grouped; the cost per simulated second goes as 1 / h. h is
 at most half the law's smallest contact or limit solref time constant, where MuJoCo's refsafe bound leaves the build's precomputed
-contact terms as they are (M356C: 3.77 ms); `Model.load` refuses anything else. The rigid step, the muscle
+contact terms as they are (M356C: 3.77 ms); `Model.load` refuses anything else, and a model with objects. The rigid step, the muscle
 stage, the adjoint and the divergence bound (pi / h) run at h, and the adjoint differentiates that step; the reset keeps the law's
 timestep. Fewer substeps cost less (the engine's kernels run once per substep) and change the physics: it is a training option, and
 a policy trained with it is evaluated in the law's substeps.
@@ -300,7 +507,7 @@ and `dn.Options(rom_knee=...)` is refused.
 A step whose state is non-finite or has a speed past pi / h is refused (`Tape(..., allow_diverged=True)` and
 `step(..., allow_diverged=True)` record it instead). Under `Tape(..., allow_diverged=True)` a diverged world's gradient is also
 zeroed from its last diverged step back to the window's start (`diverged_grad="drop"`, the default; `"keep"` is the recorded
-opt-out).
+opt-out); with objects, a world's body and object gradients are dropped together, and a world whose objects run away counts as diverged.
 
 ## Licence
 

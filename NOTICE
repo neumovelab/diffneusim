@@ -2,15 +2,17 @@ DiffNeuSim
 Copyright 2026 The DiffNeuSim Authors
 
 The DiffNeuSim source code is licensed under the Apache License, Version 2.0
-(see LICENSE). Two groups of shipped files are NOT covered by that licence
-alone:
-- the musculoskeletal body files under diffneusim/models/ derive from
-  third-party models, and the most restrictive of those (MoBL-ARMS, BSD
-  3-Clause, non-commercial) applies to every shipped body (section 2);
+(see LICENSE). These shipped files are NOT covered by that licence alone:
+- the musculoskeletal body files under diffneusim/models/, and the files made
+  from them (generated headers under diffneusim/core/soft/gpu/generated/ and
+  test data under tests/data/), derive from third-party models, and the most
+  restrictive of those (MoBL-ARMS, BSD 3-Clause, non-commercial) applies to
+  every shipped body (section 2);
 - the Unitree G1 meshes and MJCF are BSD 3-Clause (Unitree Robotics)
   (section 4).
 
-The full text of every licence named below is in LICENSES/.
+The full text of every licence named below is in LICENSES/, except the Apache
+License's, which is in LICENSE.
 
 
 1. Third-party code
@@ -26,7 +28,30 @@ MuJoCo 3.16.0
   and the plane-ellipsoid collision. Changes: templated C++ (double, dual,
   float), restructuring, the tape record and lane-parallel GPU code. The
   translated functions are cited per function in the source headers;
-  core/soft/NOTICE.md lists every derived file and its changes.
+  core/soft/NOTICE.md lists every derived file and its changes. The x14
+  header generator (engine/gen14.py) precomputes the soft-constraint
+  stiffness, damping and impedance with impedance.h's operations (solkb)
+  and the geoms' rotation matrices as mju_quat2Mat does (qmat), in Python.
+  The MJCF compiler (model/mjcf.py) follows, in Python, MuJoCo's default
+  contact pair set and its merge with explicit pairs (filterBitmask,
+  filterBodyPair, the exclude and pair signatures, getMargin and getGap in
+  engine_collision_driver.c), mj_contactParam's parameter mixing, and
+  mj_setConst's invweight0 rule (engine_setconst.c).
+
+OpenSim 4.5
+  https://github.com/opensim-org/opensim-core
+  Copyright (c) 2005-2017 Stanford University and the Authors
+  Apache License, Version 2.0
+  The Millard 2012 curve baker (model/millard.py) translates, in Python,
+  SmoothSegmentedFunctionFactory.cpp's curve factories (scaleCurviness and
+  the active force-length, passive fibre force-length, tendon force-length
+  and force-velocity curves), SegmentedQuinticBezierToolkit.cpp's corner
+  control points and SmoothSegmentedFunction.cpp's extrapolation and
+  inversion of x(u). Changes: the Bezier derivatives by the Bernstein
+  derivative identity and de Casteljau's evaluation instead of the expanded
+  polynomials, and the inversion seeded from the previous grid point instead
+  of a spline. The muscle case's minimum fibre length (model/muscle_case.py)
+  follows Millard2012EquilibriumMuscle.cpp.
 
 MuJoCo Warp
   https://github.com/google-deepmind/mujoco_warp
@@ -59,7 +84,6 @@ NablaEngine (at 70d0c8c6c5b6a8d8978d542c4c76f755cca0b820)
   NablaEngine's own NOTICE (it credits MuJoCo Warp and MuJoCo Menagerie) is
   reproduced in section 6, and its THIRD_PARTY_NOTICES.md is copied in
   LICENSES/.
-
 
 2. Musculoskeletal models
 -------------------------
@@ -94,7 +118,11 @@ Files of a body (all carry the body's terms):
   - for the 416-muscle bodies, the expanded MJCF
     diffneusim/models/derived/d16_expanded_<build>.xml;
   - the generated body headers of its build under
-    diffneusim/core/soft/gpu/generated/.
+    diffneusim/core/soft/gpu/generated/;
+  - for the 356-muscle bodies, two files of test data: the expanded MJCF
+    tests/data/d16_expanded_a944653edd642082_mmfloor.xml, and one simulated
+    state of M356C-SRC, tests/data/hard_fall_M356C.npz (random excitations, no
+    recorded motion).
 
 Sources of each body (muscle counts from the Millard bodies' own conversion
 record, the _conversion.sources field of each .dnmodel):

@@ -1,6 +1,6 @@
 # Changes
 
-## 1.2.0a2: bodies from MJCF and OpenSim, free objects, sensors, a faster muscle stage (an alpha)
+## 1.2.0a2: bodies from MJCF and OpenSim, free objects, sensors, a faster muscle stage, a new viewer (an alpha)
 
 The second alpha of 1.2.0: `pip install --pre diffneusim`, or `pip install diffneusim==1.2.0a2`. Without `--pre`, pip installs 1.1.1.
 On the GPU, a shipped body without an option block steps and differentiates as in 1.2.0a1, bit for bit (`tests/bitwise.py`). What is
@@ -98,6 +98,21 @@ new is an option of the model file, an argument or a new function, except the it
 - Several processes that build a CPU library for the first time at once keep the first finished build. Each used to rename its own over the last,
   which, with the build cache on a network file system, ended a process on another machine with a bus error.
 - The CPU tangent reference (`control_step_jvp`) lost the derivative of a free or ball joint's orientation where the joint does not turn.
+
+### The viewer and the renderer
+
+- **A new viewer** (`diffneusim-view`). The window is the picture with one bar below it: play, speed, a time line with a loop, views and
+  Follow. It plots joint angles, activations, ground reaction and more in step with the picture, shows a second record see-through over the
+  first (`--ghost`), and marks a muscle on a click. Its controls are drawn with Dear ImGui and ImPlot from `imgui-bundle`, which the new
+  extra `gui` installs (`pip install --pre "diffneusim[gui]"`, Python 3.11 or later). The `viz` extra still renders pictures and films and
+  no longer opens a window. `--pick` and the list of files in the window are gone.
+- **Forces in a record.** `write_record(..., forces=True)`, or `--forces` of `diffneusim.viz write`, stores the floor's force at each contact
+  point and, on a Millard body, each muscle's force; the viewer plots them. Forces of another simulator go in as arrays.
+- **Three looks**: `academic` (the default, on white; formerly `paper`, which still works), `studio` and the new `realistic`, with
+  physically based light, places to stand in (`place`), a dressed person over a full-body model (`skin`), motion blur and depth of field.
+- **Scenes**: objects of the model, several records in one picture (`extra_clips`), markers with materials, camera paths, a record at other
+  times (`DnRec.retimed`), clothes solved beforehand and played from a file (`clothes`), a skin picture of your own (`skin_picture`).
+- **Faster drawing**: all rigid geoms of a record in one draw call and all its muscles in one more, on OpenGL 3.3.
 
 ### Static world boxes
 

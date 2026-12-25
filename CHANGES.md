@@ -1,6 +1,6 @@
 # Changes
 
-## 1.2.0a2: bodies from MJCF, free objects, sensors, a faster muscle stage (an alpha)
+## 1.2.0a2: bodies from MJCF and OpenSim, free objects, sensors, a faster muscle stage (an alpha)
 
 The second alpha of 1.2.0: `pip install --pre diffneusim`, or `pip install diffneusim==1.2.0a2`. Without `--pre`, pip installs 1.1.1.
 On the GPU, a shipped body without an option block steps and differentiates as in 1.2.0a1, bit for bit (`tests/bitwise.py`). What is
@@ -30,6 +30,21 @@ new is an option of the model file, an argument or a new function, except the it
   its end's offset; a hinge's double exponential limit spring.
 - **Generators.** The programs that write the bodies' generated headers are in the package (`diffneusim.engine.gen14`, `gen_body`,
   `gen_g1`).
+
+### Bodies from OpenSim
+
+- **The importer.** `diffneusim.model.osim.compile("model.osim")`, or `python -m diffneusim.model.osim model.osim`, reads an OpenSim 4.x
+  file and writes a body directory `Model.load` reads; no other argument is needed. OpenSim is not needed, and MuJoCo for the compile step
+  only (README, "A body from OpenSim").
+- **What it carries.** Joints of every class, those on curves included; coupled and locked coordinates; Millard2012EquilibriumMuscle,
+  Thelen2003Muscle and DeGrooteFregly2016Muscle with their curves, tendons, activation law and minimum activation; contact spheres on a level
+  floor; coordinate actuators; meshes.
+- **Muscle paths.** A path of points stays one, moving and conditional points included, and has OpenSim's length to round-off. A path over
+  wrap cylinders, spheres and ellipsoids becomes a polynomial of the joint coordinates, accepted only within a tolerance of length and
+  moment arm (`path_tolerance`) on poses the fit has not seen. Where the path jumps inside the file's ranges, the fit takes the
+  largest part of them around the default pose that is free of the jump, and says so.
+- **What it refuses, by name:** torus wraps, undamped Millard muscles with elastic tendons, closed loops, one-way motors. Its report
+  (`<name>_import.json`) holds the error of every approximation and lists what was not carried over.
 
 ### Free objects
 

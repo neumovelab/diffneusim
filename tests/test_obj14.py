@@ -51,6 +51,7 @@ def lib():
     L.obj_tangent_map_pre.argtypes = [D, I, D, D, D, ctypes.c_int, D, D]
     L.obj_tangent_map_cols.argtypes = [D, I, D, D, D, D]
     L.obj_tangent_map_pre_cols.argtypes = [D, I, D, D, D, ctypes.c_int, D, D]
+    L.quat_tangents.argtypes = [D, D, ctypes.c_double, D, D]
     return L
 
 
@@ -129,6 +130,17 @@ def test_float_against_double(lib, soft, case):
     assert worst < 1e-4, worst
 
 
+def test_rotation_keeps_its_tangent_at_rest(lib):
+    """the orientation's derivative by the angular velocity w at |w| of 0, of rounding, and either side of 1e-15, where the axis w / |w|
+    becomes a constant: q (0, h/2 e_k) to first order in h w, for the objects' integration and for the CPU tangent reference's"""
+    h, q, u = 0.002, qexp(np.array([0.3, -0.5, 0.2])), np.array([0.6, -0.48, 0.64])
+    want = np.stack([qmul(q, np.r_[0.0, 0.5 * h * e]) for e in np.eye(3)], 1)
+    for size in (0.0, 1e-300, 1e-17, 9e-16, 2e-15, 1e-12, 1e-8):
+        w, a, b = size * u, np.zeros((4, 3)), np.zeros((4, 3))
+        lib.quat_tangents(p(q), p(w), h, p(a), p(b))
+        assert np.abs(a - want).max() < 1e-13 and np.abs(b - want).max() < 1e-13, (size, a - want, b - want)
+
+
 @pytest.mark.parametrize("pair", sorted(PAIRS))
 def test_tangent_map_against_central_differences(lib, soft, pair):
     """the 12 x 12 tangent map against central differences of the substep, at states in contact and in flight"""
@@ -144,6 +156,10 @@ def test_tangent_map_against_central_differences(lib, soft, pair):
         states.append((np.r_[rng.uniform(-0.5, 0.5, 2), z, qq], np.r_[rng.uniform(-3, 3, 2), vz, rng.uniform(-20, 20, 3)]))
     # at rest on the floor (a regression: the orientation's tangent at zero angular velocity was 0, quat_integrate_s's axis-angle)
     states.append((np.r_[0.1, -0.2, SPHERE.size[0] - 0.0004, 1.0, 0, 0, 0], np.zeros(6)))
+    # and with what rounding leaves of a zero angular velocity: under 1e-15 rad/s normalize3's axis is a constant, and the orientation
+    # lost its tangent in the two other directions; on the floor and in flight
+    for z in (SPHERE.size[0] - 0.0004, 0.3):
+        states.append((np.r_[0.1, -0.2, z, 1.0, 0, 0, 0], np.r_[0, 0, 0, 1e-17, -3e-16, 2e-17]))
     worst = 0.0
     for q0, v0 in states:
         warm = np.zeros(6)

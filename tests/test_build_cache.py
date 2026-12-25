@@ -3,6 +3,7 @@ build keeps its name, because the others may have it loaded already (on a networ
 
     python -m pytest tests/test_build_cache.py -q
 """
+import ctypes
 import os
 import pathlib
 import shutil
@@ -58,3 +59,22 @@ def test_parallel_first_builds_load_one_file(tmp_path):
     lib, = (tmp_path / "cache").rglob("libone.so")
     assert {int(o) for o, _ in out} == {os.stat(lib).st_ino}   # what each process loaded is the file that is there now
     assert [p.name for p in lib.parent.iterdir()] == ["libone.so"]
+
+
+CPUINFO = pathlib.Path("/proc/cpuinfo")
+
+
+@pytest.mark.skipif(shutil.which(CXX) is None or not CPUINFO.exists() or " fma " not in CPUINFO.read_text(), reason="a C++ compiler and an x86 processor with FMA")
+def test_host_libraries_do_not_fuse(tmp_path, monkeypatch):
+    """for a target with fused multiply-add (some compilers' default) a library still rounds the product and the sum one by one, so the CPU's
+    numbers do not depend on the compiler's default target; a flag of the call's own overrides it"""
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    src = tmp_path / "mad.cpp"
+    src.write_text('extern "C" double mad(double a, double b, double c) { return a * b + c; }\n')
+    a, c = 1.0 + 2.0**-30, -(1.0 + 2.0**-29)   # a * a = 1 + 2^-29 + 2^-60: the last term is lost when the product is rounded
+    got = {}
+    for name, extra in (("default", []), ("fused", ["-ffp-contract=fast"])):
+        lib = ctypes.CDLL(str(_cache.build_lib("test", f"lib{name}.so", [src], [CXX, "-O2", "-mfma", *extra, "-shared", "-fPIC", str(src)])))
+        lib.mad.argtypes, lib.mad.restype = [ctypes.c_double] * 3, ctypes.c_double
+        got[name] = lib.mad(a, a, c)
+    assert got == {"default": 0.0, "fused": 2.0**-60}

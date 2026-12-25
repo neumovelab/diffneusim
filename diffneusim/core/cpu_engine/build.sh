@@ -51,6 +51,7 @@ elif ! echo 'int main() { return 0; }' | ${CXX:-c++} -x c++ -ftrivial-auto-var-i
   echo "build.sh: ${CXX:-c++} lacks -ftrivial-auto-var-init=pattern (GCC >= 12 or clang): set CXX to such a compiler, or build without it (the option DN_CPU_NO_VARINIT=1, or the viewer's --cpu-no-varinit)" >&2
   exit 1
 fi
-${CXX:-c++} -std=c++17 -O2 -fPIC -shared ${VI[@]+"${VI[@]}"} ${F[@]+"${F[@]}"} "$@" -I "$R/core/cpu_engine/fiber" -I "$O" ${HINC[@]+"${HINC[@]}"} -I "$R/core" -I "$R/core/include" \
+# -ffp-contract=off: diffneusim/_cache.py's HOST_FLAGS (the numbers do not depend on whether the compiler fuses multiplies and adds)
+${CXX:-c++} -std=c++17 -O2 -ffp-contract=off -fPIC -shared ${VI[@]+"${VI[@]}"} ${F[@]+"${F[@]}"} "$@" -I "$R/core/cpu_engine/fiber" -I "$O" ${HINC[@]+"${HINC[@]}"} -I "$R/core" -I "$R/core/include" \
   -I "$R/core/soft/gpu" "$R/core/cpu_engine/x14_cpu.cpp" -o "$O/libx14cpu_$V.so"
 echo "$O/libx14cpu_$V.so"

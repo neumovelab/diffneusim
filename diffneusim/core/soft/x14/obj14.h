@@ -710,11 +710,13 @@ template <class S> DN_HOST_DEVICE void quat_integrate_s(S* quat, const S* vel, d
   if (angle < 0.0 || angle > 0.0) {
     const S s = js_sin(S(0.5) * angle);
     qrot[0] = js_cos(S(0.5) * angle); qrot[1] = a.x * s; qrot[2] = a.y * s; qrot[3] = a.z * s;
-  } else if constexpr (IsDual<S>::value) {
-    // at zero angular velocity the axis-angle form's derivative is lost (normalize3 at 0); exp(h w / 2) = (1, h w / 2) to first
-    // order there, which holds the exact tangent (its value is the identity, as above). A sphere at rest took a zero orientation
-    // tangent before this (tests/test_obj14.py's resting states)
-    for (int k = 0; k < 3; ++k) qrot[1 + k] = S(0.5 * h) * vel[k];
+  }
+  if constexpr (IsDual<S>::value) {
+    // below kMinVal normalize3 gives a fixed axis, so the axis-angle form loses its derivative. The tangent there is that of
+    // exp(h w / 2) = (1, h w / 2), exact to first order; the values stay as above. A sphere at rest gets there: its angular velocity
+    // is 0, or what rounding leaves of it (tests/test_obj14.py)
+    if (n < lit_t<S>(kMinVal))
+      for (int k = 0; k < 3; ++k) { S t = S(0.5 * h) * vel[k]; t.v = qrot[1 + k].v; qrot[1 + k] = t; }
   }
   quat_normalize(quat);
   S r[4];

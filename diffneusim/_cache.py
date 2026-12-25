@@ -9,6 +9,10 @@ import pathlib
 import shutil
 import subprocess
 
+# Every CPU library is compiled with this (the CPU engine's in core/cpu_engine/build.sh). Some compilers fuse a multiply and an add into one rounding
+# by default (GCC where the target has the instruction: arm64, x86-64-v3), and the numbers would then depend on the machine that built them.
+HOST_FLAGS = ["-ffp-contract=off"]
+
 
 def root():
     x = os.environ.get("XDG_CACHE_HOME")
@@ -40,9 +44,12 @@ def publish(tmp, lib):
 
 def build_lib(kind, name, sources, cmd):
     """build sources[0] (its includes in the tag) with cmd + ["-o", out] into <root>/<kind>/<tag>/<name> once; return the library path.
-    cmd[0] is the compiler. The build lands under a temporary name first (publish), so parallel first runs never load a partial file."""
+    cmd[0] is the compiler; a host compiler gets HOST_FLAGS, which cmd's own flags override. The build lands under a temporary name first
+    (publish), so parallel first runs never load a partial file."""
     from diffneusim._paths import ROOT
     from diffneusim.engine import build_tag as BT
+    if pathlib.Path(cmd[0]).stem != "nvcc":
+        cmd = [cmd[0], *HOST_FLAGS, *cmd[1:]]
     tag = BT.tag(ROOT, sources, list(cmd[1:]) + compiler(cmd[0]))
     lib = root() / kind / tag / name
     if not lib.exists():

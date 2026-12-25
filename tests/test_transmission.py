@@ -64,7 +64,7 @@ def build_kmus_shim(m):
     cxx = os.environ.get("CXX", "c++")
     h = BODY.HEADER if BODY.EXTERNAL else (PKG / "core" / "soft" / "gpu" / "generated" / f"body_{BODY.TAG}.cuh")
     hroot = pathlib.Path(BODY.HEADER_ROOT).resolve() if BODY.EXTERNAL else None
-    flags = ["-std=c++17", "-O2", "-fPIC", "-shared", f'-DD16_BODY_HEADER="soft/gpu/generated/{h.name}"']
+    flags = [*_cache.HOST_FLAGS, "-std=c++17", "-O2", "-fPIC", "-shared", f'-DD16_BODY_HEADER="soft/gpu/generated/{h.name}"']
     if BODY.PHASE_B:
         flags.append("-DD16_NV_GT64")
     flags += KG.law_flags(m.case)

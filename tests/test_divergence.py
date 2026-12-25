@@ -1,7 +1,7 @@
 """The divergence check (api.step, api.Tape / engine.step14.Window14): a step whose output state is non-finite or has a speed past
 pi / h is refused unless the caller opts out, which records it. The diverging world here is set non-finite by the test (a NaN speed in
 one world of four), so the check is tested apart from any physics; the keyframe is the body's own (models/*_qk.txt). The body is
-M290C-SRC, as the other GPU tests': the engine holds one muscle body per process, and pytest runs the files in one.
+M290C-SRC, as test_checks.py's: the engine holds one muscle body per process, and pytest runs the files in one.
     python -m pytest tests/test_divergence.py -q      (skips without CUDA)"""
 import math
 import pathlib
@@ -136,7 +136,7 @@ def test_diverged_world_gradient_dropped(body, runaway):
 def test_overflowed_record_is_skipped(body):
     """the runaway's substep past the contact capacity leaves a record with only its header and flags written (the forward held the
     state); the adjoint skips it as the identity, flagged 4, and reads none of its other words. The record buffer is filled with ones
-    first, so a word read but not written would be 255 contacts at pair index 511 (before the fix: read, the adjoint's access was illegal
+    first, so a word read but not written would be 255 contacts at pair index 511 (read, the adjoint's access was illegal
     depending on what the allocator's memory held). Every other world's gradient is the reference window's bit for bit"""
     dn, m, d, a0, s = body
     ref = cycle(body, dn.Tape(m, d, horizon=H))
@@ -176,7 +176,7 @@ def test_diverged_grad_is_checked(body):
 
 
 # ---- the caller's own divergence (Tape.mark_diverged): a world whose body state stays finite but which hands back a non-finite
-# gradient through a quantity the engine does not see (an observation past the caller's bound, a state of the caller's own). Here the NaN enters world
+# gradient through a quantity the engine does not see (an env's coupled object, an observation past its bound). Here the NaN enters world
 # BAD's loss at step DIV only (q times NaN); the caller marks the world at that step, as an env that ends it by its own rule does.
 def cycle_hidden(body, tape, mark):
     dn, m, d, a0, s = body

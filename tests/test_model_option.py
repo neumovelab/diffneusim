@@ -7,6 +7,7 @@ the model, as MuJoCo reads iterations from its <option> (README, "Options").
   - the cap comes only from the model file: Model.load refuses an X14_ITERATIONS set directly that the model's option block does not
     carry (another value, or a model without the block), and accepts it when the block carries the same value
   - a build whose cap (its newton_iterations readback) is not the one its flags ask for is refused
+The CPU engine's runs at these caps: tests/test_objects_engine_cpu.py (test_model_cap).
 
     python -m pytest tests/test_model_option.py -q
 """

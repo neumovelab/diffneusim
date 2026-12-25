@@ -3,7 +3,7 @@
 Torch-free; run with pytest or as a script. Checked:
 - the staircase builder's geometry (contiguous steps, tops at k * rise, the landing);
 - the header generator on a shipped body, in memory: the new geoms and pairs, every table extended consistently (NG, NPR, the support
-  tables cloned from each new pair's floor pair, kValues's blocks, O_PAIR and NVALS), D16_BODY_BOXES defined, the support tables'
+  tables cloned from each new pair's floor pair, kValues's blocks, O_PAIR and NVALS, kPairSol's rows), D16_BODY_BOXES defined, the support tables'
   __constant__ copies dropped;
 - the shipped example floor (M356C-SRC floor "stairs") equal to a fresh generation from its base body's files;
 - the box colliders in double precision on the host compiler (tests/terrain_box_colliders.cpp; skipped without one): every MuJoCo 3.16
@@ -85,6 +85,9 @@ def test_generator_structure():
     o_pair = int(re.search(r"constexpr int O_PAIR = (\d+);", t).group(1))
     o_geom = int(re.search(r"constexpr int O_GEOM = (\d+);", t).group(1))
     assert o_pair == o_geom + terrain.GEOM_W * (ng0 + 4) and nvals == o_pair + terrain.PAIR_W * (np0 + len(clone))
+    sol = re.search(r"constexpr double kPairSol\[(\d+)\] = \{(.*?)\};", t, re.S)   # the timestep option reads one row per pair
+    rows = [float(x) for x in sol.group(2).split(",")]
+    assert int(sol.group(1)) == len(rows) and rows == [float(x) for p in law["pairs"] for x in (*p["solref"], *p["solimp"])]
 
 
 def test_shipped_example_floor():

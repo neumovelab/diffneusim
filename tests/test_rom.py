@@ -104,7 +104,7 @@ def test_tolerance_is_the_springs_refsafe_bound():
 @gpu
 def test_reset_refuses_a_hip_past_its_range():
     import diffneusim as dn
-    m = dn.Model.load("M290C-SRC")   # the GPU tests' body: the engine holds one muscle body per process, and pytest runs the files in one
+    m = dn.Model.load("M290C-SRC")   # test_checks.py's body: the engine holds one muscle body per process, and pytest runs the files in one
     d = dn.Data(m, n=2)
     k = keyframe("M290C-SRC").to(torch.float32)
     tol = m.rom_tolerance

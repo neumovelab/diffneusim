@@ -32,7 +32,7 @@ BODY = "M356C-SRC"
     ({"reset_schedule": [[8, 0]]}, r"reset_schedule is \[\[rounds, dt\], ...\]"),
     ({"reset_schedule": [[0, 0.1]]}, r"reset_schedule is \[\[rounds, dt\], ...\]"),
     ({"reset_schedule": [8, 0.1]}, r"reset_schedule is \[\[rounds, dt\], ...\]"),
-    ({"reset_schedule": [[8, "0.1"]]}, r"reset_schedule is \[\[rounds, dt\], ...\]"),
+    ({"reset_schedule": [[8, 1e-05]]}, "rounds:dt"),
     ({"reset_schedule": [[8, 0.1]], "reset_rounds": 4}, "the schedule sets the rounds"),
     ({"reset_f32": True}, "give the schedule too"),
     ({"reset_f32": 1}, "reset_f32 is true or false"),

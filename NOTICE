@@ -52,6 +52,21 @@ OpenSim 4.5
   polynomials, and the inversion seeded from the previous grid point instead
   of a spline. The muscle case's minimum fibre length (model/muscle_case.py)
   follows Millard2012EquilibriumMuscle.cpp.
+  The OpenSim model importer (model/osim, after OpenSim 4.6) translates, in
+  Python and for arrays of poses, SimmSpline.cpp's coefficients and end rule
+  (reader.py), GeometryPath.cpp's applyWrapObjects with WrapCylinder.cpp's
+  and WrapSphere.cpp's choice of the wrapped segment and side and
+  WrapEllipsoid.cpp's choice of the plane a path wraps in (paths.py), and
+  DeGrooteFregly2016Muscle.h's four curves and Thelen2003Muscle.cpp's curves
+  and contraction speed limit with their constants (laws.py), and
+  follows the property defaults of the classes it reads and the changes
+  Millard2012EquilibriumMuscle.cpp makes to a damped or rigid-tendon muscle.
+  Changes: the length over a cylinder in closed form instead of the stepwise
+  search of the tangent points, over an ellipsoid the tangent points solved
+  for and the arc by quadrature instead of a stepwise search and a chain of
+  short pieces, one arc length for both senses of a path the
+  long way round, a path's length taken between the wrap points it ends with,
+  the curves as tables.
 
 MuJoCo Warp
   https://github.com/google-deepmind/mujoco_warp

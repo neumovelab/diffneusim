@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!-- a small model written for DiffNeuSim's tests (tests/test_osim.py); its numbers are made up -->
+<OpenSimDocument Version="40600">
+  <Model name="leg">
+      <gravity>0 -9.80665 0</gravity>
+      <BodySet><objects>
+        <Body name="pelvis"><mass>12</mass><mass_center>-0.07 0 0</mass_center><inertia>0.1 0.09 0.06 0 0 0</inertia>
+          <WrapObjectSet><objects><WrapSphere name="hip_ball"><xyz_body_rotation>0 0 0</xyz_body_rotation><translation>-0.075 -0.065 0.085</translation><quadrant>+x</quadrant><radius>0.02</radius></WrapSphere></objects></WrapObjectSet></Body>
+        <Body name="torso"><mass>30</mass><mass_center>-0.02 0.3 0</mass_center><inertia>1.4 0.7 1.4 0.02 0 0</inertia></Body>
+        <Body name="femur_r"><mass>9</mass><mass_center>0 -0.17 0</mass_center><inertia>0.13 0.035 0.14 0 0 0.001</inertia>
+          <WrapObjectSet><objects><WrapCylinder name="condyles"><xyz_body_rotation>0 0.05 0</xyz_body_rotation><translation>0 -0.4 0</translation><quadrant>-x</quadrant><radius>0.028</radius><length>0.12</length></WrapCylinder></objects></WrapObjectSet></Body>
+        <Body name="patella_r"><mass>0.1</mass><mass_center>0.002 0.01 0</mass_center><inertia>3e-05 2e-05 3e-05 0 0 0</inertia></Body>
+        <Body name="tibia_r"><mass>3.6</mass><mass_center>0 -0.18 0</mass_center><inertia>0.05 0.005 0.05 0 0 0</inertia></Body>
+        <Body name="foot_r"><mass>1.1</mass><mass_center>0.06 -0.03 0</mass_center><inertia>0.0014 0.004 0.004 0.0002 0 0</inertia></Body>
+        <Body name="toes_r"><mass>0.2</mass><mass_center>0.03 0 0</mass_center><inertia>0.0001 0.0002 0.001 0 0 0</inertia></Body>
+      </objects></BodySet>
+      <JointSet><objects>
+        <CustomJoint name="ground_pelvis">
+          <socket_parent_frame>ground_offset</socket_parent_frame><socket_child_frame>pelvis_offset</socket_child_frame>
+          <coordinates><Coordinate name="pelvis_tilt"><default_value>0</default_value></Coordinate><Coordinate name="pelvis_list"><default_value>0</default_value></Coordinate><Coordinate name="pelvis_rotation"><default_value>0</default_value></Coordinate><Coordinate name="pelvis_tx"><default_value>0</default_value></Coordinate><Coordinate name="pelvis_ty"><default_value>0.95</default_value></Coordinate><Coordinate name="pelvis_tz"><default_value>0</default_value></Coordinate></coordinates>
+          <frames><PhysicalOffsetFrame name="ground_offset"><socket_parent>/ground</socket_parent><translation>0 0 0</translation><orientation>0 0 0</orientation></PhysicalOffsetFrame>
+            <PhysicalOffsetFrame name="pelvis_offset"><socket_parent>/bodyset/pelvis</socket_parent><translation>0 0 0</translation><orientation>0 0 0</orientation></PhysicalOffsetFrame></frames>
+          <SpatialTransform>
+              <TransformAxis name="rotation1"><coordinates>pelvis_tilt</coordinates><axis>0 0 1</axis><LinearFunction><coefficients>1 0</coefficients></LinearFunction></TransformAxis>
+              <TransformAxis name="rotation2"><coordinates>pelvis_list</coordinates><axis>1 0 0</axis><LinearFunction><coefficients>1 0</coefficients></LinearFunction></TransformAxis>
+              <TransformAxis name="rotation3"><coordinates>pelvis_rotation</coordinates><axis>0 1 0</axis><LinearFunction><coefficients>1 0</coefficients></LinearFunction></TransformAxis>
+              <TransformAxis name="translation1"><coordinates>pelvis_tx</coordinates><axis>1 0 0</axis><LinearFunction><coefficients>1 0</coefficients></LinearFunction></TransformAxis>
+              <TransformAxis name="translation2"><coordinates>pelvis_ty</coordinates><axis>0 1 0</axis><LinearFunction><coefficients>1 0</coefficients></LinearFunction></TransformAxis>
+              <TransformAxis name="translation3"><coordinates>pelvis_tz</coordinates><axis>0 0 1</axis><LinearFunction><coefficients>1 0</coefficients></LinearFunction></TransformAxis>
+          </SpatialTransform>
+        </CustomJoint>
+        <PinJoint name="back">
+          <socket_parent_frame>pelvis_offset</socket_parent_frame><socket_child_frame>torso_offset</socket_child_frame>
+          <coordinates><Coordinate name="lumbar_extension"><default_value>-0.1</default_value><range>-1 1</range><locked>true</locked></Coordinate></coordinates>
+          <frames><PhysicalOffsetFrame name="pelvis_offset"><socket_parent>/bodyset/pelvis</socket_parent><translation>-0.1 0.08 0</translation><orientation>0 0 0</orientation></PhysicalOffsetFrame>
+            <PhysicalOffsetFrame name="torso_offset"><socket_parent>/bodyset/torso</socket_parent><translation>0 0 0</translation><orientation>0 0 0</orientation></PhysicalOffsetFrame></frames>
+        </PinJoint>
+        <GimbalJoint name="hip_r">
+          <socket_parent_frame>pelvis_offset</socket_parent_frame><socket_child_frame>femur_r_offset</socket_child_frame>
+          <coordinates><Coordinate name="hip_adduction_r"><default_value>0</default_value><range>-0.3 0.3</range></Coordinate><Coordinate name="hip_rotation_r"><default_value>0</default_value><range>-0.3 0.3</range></Coordinate><Coordinate name="hip_flexion_r"><default_value>0</default_value><range>-0.3 0.8</range></Coordinate></coordinates>
+          <frames><PhysicalOffsetFrame name="pelvis_offset"><socket_parent>/bodyset/pelvis</socket_parent><translation>-0.07 -0.07 0.085</translation><orientation>0.05 0.1 0</orientation></PhysicalOffsetFrame>
+            <PhysicalOffsetFrame name="femur_r_offset"><socket_parent>/bodyset/femur_r</socket_parent><translation>0 0 0</translation><orientation>0.05 0.1 0</orientation></PhysicalOffsetFrame></frames>
+        </GimbalJoint>
+        <CustomJoint name="knee_r">
+          <socket_parent_frame>femur_r_offset</socket_parent_frame><socket_child_frame>tibia_r_offset</socket_child_frame>
+          <coordinates><Coordinate name="knee_angle_r"><default_value>-0.1</default_value><range>-1.2 0</range></Coordinate></coordinates>
+          <frames><PhysicalOffsetFrame name="femur_r_offset"><socket_parent>/bodyset/femur_r</socket_parent><translation>0 -0.4 0</translation><orientation>0 0 0</orientation></PhysicalOffsetFrame>
+            <PhysicalOffsetFrame name="tibia_r_offset"><socket_parent>/bodyset/tibia_r</socket_parent><translation>0 0 0</translation><orientation>0 0 0</orientation></PhysicalOffsetFrame></frames>
+          <SpatialTransform>
+              <TransformAxis name="rotation1"><coordinates>knee_angle_r</coordinates><axis>0 0 1</axis><LinearFunction><coefficients>1 0</coefficients></LinearFunction></TransformAxis>
+              <TransformAxis name="rotation2"><coordinates>knee_angle_r</coordinates><axis>1 0 0</axis><PolynomialFunction><coefficients>0.01 0.02 0</coefficients></PolynomialFunction></TransformAxis>
+              <TransformAxis name="rotation3"><coordinates></coordinates><axis>0 1 0</axis><Constant><value>0</value></Constant></TransformAxis>
+              <TransformAxis name="translation1"><coordinates>knee_angle_r</coordinates><axis>1 0 0</axis><SimmSpline><x>-2.2 -1.6 -1.1 -0.6 -0.2 0 0.2</x><y>-0.0025 0.0012 0.0025 0.002 0.0006 0 -0.0006</y></SimmSpline></TransformAxis>
+              <TransformAxis name="translation2"><coordinates>knee_angle_r</coordinates><axis>0 1 0</axis><SimmSpline><x>-2.2 -1.6 -1.1 -0.6 -0.2 0 0.2</x><y>0.004 0.003 0.0015 0.0005 0 0 0.0001</y></SimmSpline></TransformAxis>
+              <TransformAxis name="translation3"><coordinates></coordinates><axis>0 0 1</axis><Constant><value>0</value></Constant></TransformAxis>
+          </SpatialTransform>
+        </CustomJoint>
+        <CustomJoint name="patellofemoral_r">
+          <socket_parent_frame>femur_r_offset</socket_parent_frame><socket_child_frame>patella_r_offset</socket_child_frame>
+          <coordinates><Coordinate name="knee_beta_r"><default_value>0</default_value></Coordinate></coordinates>
+          <frames><PhysicalOffsetFrame name="femur_r_offset"><socket_parent>/bodyset/femur_r</socket_parent><translation>0 -0.4 0</translation><orientation>0 0 0</orientation></PhysicalOffsetFrame>
+            <PhysicalOffsetFrame name="patella_r_offset"><socket_parent>/bodyset/patella_r</socket_parent><translation>0 0 0</translation><orientation>0 0 0</orientation></PhysicalOffsetFrame></frames>
+          <SpatialTransform>
+              <TransformAxis name="rotation1"><coordinates>knee_beta_r</coordinates><axis>0 0 1</axis><LinearFunction><coefficients>0.95 0.02</coefficients></LinearFunction></TransformAxis>
+              <TransformAxis name="rotation2"><coordinates></coordinates><axis>1 0 0</axis><Constant><value>0</value></Constant></TransformAxis>
+              <TransformAxis name="rotation3"><coordinates></coordinates><axis>0 1 0</axis><Constant><value>0</value></Constant></TransformAxis>
+              <TransformAxis name="translation1"><coordinates>knee_beta_r</coordinates><axis>1 0 0</axis><SimmSpline><x>-2.2 -1.6 -1.1 -0.6 -0.2 0 0.2</x><y>-0.012 0.012 0.028 0.04 0.0445 0.045 0.0445</y></SimmSpline></TransformAxis>
+              <TransformAxis name="translation2"><coordinates>knee_beta_r</coordinates><axis>0 1 0</axis><SimmSpline><x>-2.2 -1.6 -1.1 -0.6 -0.2 0 0.2</x><y>-0.045 -0.0435 -0.031 -0.0095 0.0095 0.02 0.03</y></SimmSpline></TransformAxis>
+              <TransformAxis name="translation3"><coordinates></coordinates><axis>0 0 1</axis><Constant><value>0</value></Constant></TransformAxis>
+          </SpatialTransform>
+        </CustomJoint>
+        <PinJoint name="ankle_r">
+          <socket_parent_frame>tibia_r_offset</socket_parent_frame><socket_child_frame>foot_r_offset</socket_child_frame>
+          <coordinates><Coordinate name="ankle_angle_r"><default_value>0.05</default_value><range>-0.6 0.5</range></Coordinate></coordinates>
+          <frames><PhysicalOffsetFrame name="tibia_r_offset"><socket_parent>/bodyset/tibia_r</socket_parent><translation>-0.005 -0.42 0</translation><orientation>0.12 -0.1 0</orientation></PhysicalOffsetFrame>
+            <PhysicalOffsetFrame name="foot_r_offset"><socket_parent>/bodyset/foot_r</socket_parent><translation>0 0 0</translation><orientation>0.12 -0.1 0</orientation></PhysicalOffsetFrame></frames>
+        </PinJoint>
+        <WeldJoint name="mtp_r">
+          <socket_parent_frame>foot_r_offset</socket_parent_frame><socket_child_frame>toes_r_offset</socket_child_frame>
+          <coordinates></coordinates>
+          <frames><PhysicalOffsetFrame name="foot_r_offset"><socket_parent>/bodyset/foot_r</socket_parent><translation>0.13 -0.04 0</translation><orientation>0 0.1 0</orientation></PhysicalOffsetFrame>
+            <PhysicalOffsetFrame name="toes_r_offset"><socket_parent>/bodyset/toes_r</socket_parent><translation>0 0 0</translation><orientation>0 0 0</orientation></PhysicalOffsetFrame></frames>
+        </WeldJoint>
+      </objects></JointSet>
+      <ConstraintSet><objects>
+        <CoordinateCouplerConstraint name="patella_follows"><coupled_coordinates_function><LinearFunction><coefficients>1.02 0</coefficients></LinearFunction></coupled_coordinates_function><independent_coordinate_names>knee_angle_r</independent_coordinate_names><dependent_coordinate_name>knee_beta_r</dependent_coordinate_name></CoordinateCouplerConstraint>
+      </objects></ConstraintSet>
+      <ContactGeometrySet><objects>
+        <ContactSphere name="heel"><socket_frame>/bodyset/foot_r</socket_frame><location>-0.03 -0.05 0</location><radius>0.03</radius></ContactSphere>
+        <ContactSphere name="ball"><socket_frame>/bodyset/toes_r</socket_frame><location>0.01 -0.01 0</location><radius>0.03</radius></ContactSphere>
+        <ContactHalfSpace name="floor"><socket_frame>/ground</socket_frame><location>0 0 0</location><orientation>0 0 -1.5707963267948966</orientation></ContactHalfSpace>
+      </objects></ContactGeometrySet>
+      <ForceSet><objects>
+        <Millard2012EquilibriumMuscle name="gluteus_r">
+          <GeometryPath name="path">
+              <PathPointSet><objects>
+                <PathPoint name="gluteus_r-P1"><socket_parent_frame>/bodyset/pelvis</socket_parent_frame><location>-0.15 0.03 0.07</location></PathPoint>
+                <PathPoint name="gluteus_r-P2"><socket_parent_frame>/bodyset/pelvis</socket_parent_frame><location>-0.14 -0.05 0.09</location></PathPoint>
+                <PathPoint name="gluteus_r-P3"><socket_parent_frame>/bodyset/femur_r</socket_parent_frame><location>-0.03 -0.08 0.03</location></PathPoint>
+              </objects></PathPointSet>
+              <PathWrapSet><objects></objects></PathWrapSet>
+          </GeometryPath>
+          <max_isometric_force>1500</max_isometric_force><optimal_fiber_length>0.14</optimal_fiber_length>
+          <tendon_slack_length>0.054</tendon_slack_length><pennation_angle_at_optimal>0.05</pennation_angle_at_optimal>
+        </Millard2012EquilibriumMuscle>
+        <Millard2012EquilibriumMuscle name="iliopsoas_r">
+          <GeometryPath name="path">
+              <PathPointSet><objects>
+                <PathPoint name="iliopsoas_r-P1"><socket_parent_frame>/bodyset/pelvis</socket_parent_frame><location>0 0.06 0.08</location></PathPoint>
+                <PathPoint name="iliopsoas_r-P2"><socket_parent_frame>/bodyset/femur_r</socket_parent_frame><location>-0.01 -0.06 0.005</location></PathPoint>
+              </objects></PathPointSet>
+              <PathWrapSet><objects><PathWrap name="hip_ball"><wrap_object>hip_ball</wrap_object><method>hybrid</method><range>-1 -1</range></PathWrap></objects></PathWrapSet>
+          </GeometryPath>
+          <max_isometric_force>1400</max_isometric_force><optimal_fiber_length>0.12</optimal_fiber_length>
+          <tendon_slack_length>0.087</tendon_slack_length><pennation_angle_at_optimal>0.12</pennation_angle_at_optimal>
+        </Millard2012EquilibriumMuscle>
+        <Millard2012EquilibriumMuscle name="hamstrings_r">
+          <GeometryPath name="path">
+              <PathPointSet><objects>
+                <PathPoint name="hamstrings_r-P1"><socket_parent_frame>/bodyset/pelvis</socket_parent_frame><location>-0.12 -0.1 0.07</location></PathPoint>
+                <MovingPathPoint name="hamstrings_r-P2"><socket_parent_frame>/bodyset/tibia_r</socket_parent_frame><socket_x_coordinate>/jointset/knee_r/knee_angle_r</socket_x_coordinate><socket_y_coordinate>/jointset/knee_r/knee_angle_r</socket_y_coordinate><socket_z_coordinate>/jointset/knee_r/knee_angle_r</socket_z_coordinate><x_location><SimmSpline><x>-1.6 -0.8 0 0.2</x><y>-0.026 -0.029 -0.034 -0.035</y></SimmSpline></x_location><y_location><SimmSpline><x>-1.6 -0.8 0 0.2</x><y>-0.052 -0.05 -0.047 -0.046</y></SimmSpline></y_location><z_location><Constant><value>-0.02</value></Constant></z_location></MovingPathPoint>
+              </objects></PathPointSet>
+              <PathWrapSet><objects></objects></PathWrapSet>
+          </GeometryPath>
+          <max_isometric_force>2200</max_isometric_force><optimal_fiber_length>0.11</optimal_fiber_length>
+          <tendon_slack_length>0.305</tendon_slack_length><pennation_angle_at_optimal>0.1</pennation_angle_at_optimal>
+        </Millard2012EquilibriumMuscle>
+        <Millard2012EquilibriumMuscle name="vasti_r">
+          <GeometryPath name="path">
+              <PathPointSet><objects>
+                <PathPoint name="vasti_r-P1"><socket_parent_frame>/bodyset/femur_r</socket_parent_frame><location>0.02 -0.18 0.01</location></PathPoint>
+                <PathPoint name="vasti_r-P2"><socket_parent_frame>/bodyset/patella_r</socket_parent_frame><location>0.006 0.03 0</location></PathPoint>
+                <PathPoint name="vasti_r-P3"><socket_parent_frame>/bodyset/patella_r</socket_parent_frame><location>0.006 -0.02 0</location></PathPoint>
+                <PathPoint name="vasti_r-P4"><socket_parent_frame>/bodyset/tibia_r</socket_parent_frame><location>0.04 -0.075 0</location></PathPoint>
+              </objects></PathPointSet>
+              <PathWrapSet><objects></objects></PathWrapSet>
+          </GeometryPath>
+          <max_isometric_force>5000</max_isometric_force><optimal_fiber_length>0.1</optimal_fiber_length>
+          <tendon_slack_length>0.204</tendon_slack_length><pennation_angle_at_optimal>0.08</pennation_angle_at_optimal>
+          <FiberForceLengthCurve name="passive"><strain_at_zero_force>0</strain_at_zero_force><strain_at_one_norm_force>0.6</strain_at_one_norm_force></FiberForceLengthCurve>
+        </Millard2012EquilibriumMuscle>
+        <Millard2012EquilibriumMuscle name="gastrocnemius_r">
+          <GeometryPath name="path">
+              <PathPointSet><objects>
+                <PathPoint name="gastrocnemius_r-P1"><socket_parent_frame>/bodyset/femur_r</socket_parent_frame><location>-0.022 -0.375 -0.01</location></PathPoint>
+                <PathPoint name="gastrocnemius_r-P2"><socket_parent_frame>/bodyset/foot_r</socket_parent_frame><location>-0.05 -0.03 0</location></PathPoint>
+              </objects></PathPointSet>
+              <PathWrapSet><objects><PathWrap name="condyles"><wrap_object>condyles</wrap_object><method>hybrid</method><range>-1 -1</range></PathWrap></objects></PathWrapSet>
+          </GeometryPath>
+          <max_isometric_force>2300</max_isometric_force><optimal_fiber_length>0.06</optimal_fiber_length>
+          <tendon_slack_length>0.417</tendon_slack_length><pennation_angle_at_optimal>0.17</pennation_angle_at_optimal>
+        </Millard2012EquilibriumMuscle>
+        <Millard2012EquilibriumMuscle name="soleus_r">
+          <GeometryPath name="path">
+              <PathPointSet><objects>
+                <PathPoint name="soleus_r-P1"><socket_parent_frame>/bodyset/tibia_r</socket_parent_frame><location>-0.003 -0.15 0.005</location></PathPoint>
+                <PathPoint name="soleus_r-P2"><socket_parent_frame>/bodyset/foot_r</socket_parent_frame><location>-0.05 -0.032 0</location></PathPoint>
+              </objects></PathPointSet>
+              <PathWrapSet><objects></objects></PathWrapSet>
+          </GeometryPath>
+          <max_isometric_force>3500</max_isometric_force><optimal_fiber_length>0.05</optimal_fiber_length>
+          <tendon_slack_length>0.263</tendon_slack_length><pennation_angle_at_optimal>0.4</pennation_angle_at_optimal>
+          <ignore_tendon_compliance>true</ignore_tendon_compliance>
+        </Millard2012EquilibriumMuscle>
+        <Millard2012EquilibriumMuscle name="tibialis_r">
+          <GeometryPath name="path">
+              <PathPointSet><objects>
+                <PathPoint name="tibialis_r-P1"><socket_parent_frame>/bodyset/tibia_r</socket_parent_frame><location>0.015 -0.15 0.01</location></PathPoint>
+                <ConditionalPathPoint name="tibialis_r-P2"><socket_parent_frame>/bodyset/tibia_r</socket_parent_frame><location>0.0582 -0.38 -0.015</location><socket_coordinate>/jointset/ankle_r/ankle_angle_r</socket_coordinate><range>-1 0.1</range></ConditionalPathPoint>
+                <PathPoint name="tibialis_r-P3"><socket_parent_frame>/bodyset/foot_r</socket_parent_frame><location>0.07 -0.005 -0.02</location></PathPoint>
+              </objects></PathPointSet>
+              <PathWrapSet><objects></objects></PathWrapSet>
+          </GeometryPath>
+          <max_isometric_force>1200</max_isometric_force><optimal_fiber_length>0.09</optimal_fiber_length>
+          <tendon_slack_length>0.188</tendon_slack_length><pennation_angle_at_optimal>0.09</pennation_angle_at_optimal>
+          <fiber_damping>0.05</fiber_damping>
+        </Millard2012EquilibriumMuscle>
+        <CoordinateActuator name="lumbar_motor"><coordinate>lumbar_extension</coordinate><optimal_force>100</optimal_force></CoordinateActuator>
+        <SmoothSphereHalfSpaceForce name="heel_contact"><socket_sphere>/contactgeometryset/heel</socket_sphere><socket_half_space>/contactgeometryset/floor</socket_half_space>
+          <stiffness>3000000</stiffness><dissipation>2</dissipation><static_friction>0.8</static_friction><dynamic_friction>0.7</dynamic_friction><viscous_friction>0.5</viscous_friction></SmoothSphereHalfSpaceForce>
+        <SmoothSphereHalfSpaceForce name="ball_contact"><socket_sphere>/contactgeometryset/ball</socket_sphere><socket_half_space>/contactgeometryset/floor</socket_half_space>
+          <stiffness>3000000</stiffness><dissipation>2</dissipation><static_friction>0.8</static_friction><dynamic_friction>0.7</dynamic_friction><viscous_friction>0.5</viscous_friction></SmoothSphereHalfSpaceForce>
+      </objects></ForceSet>
+      <MarkerSet><objects>
+        <Marker name="knee_marker"><socket_parent_frame>/bodyset/tibia_r</socket_parent_frame><location>0 0 0.05</location></Marker>
+      </objects></MarkerSet>
+  </Model>
+</OpenSimDocument>

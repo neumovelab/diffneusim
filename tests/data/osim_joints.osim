@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!-- a small model written for DiffNeuSim's tests (tests/test_osim.py); its numbers are made up -->
+<OpenSimDocument Version="40600">
+  <Model name="joints">
+      <gravity>0 -9.80665 0</gravity>
+      <BodySet><objects>
+        <Body name="a"><mass>1</mass><mass_center>0 -0.1 0.02</mass_center><inertia>0.01 0.01 0.01 0 0 0</inertia></Body>
+        <Body name="b"><mass>1</mass><mass_center>0.01 -0.1 0.02</mass_center><inertia>0.01 0.01 0.01 0 0 0</inertia>
+          <components><PhysicalOffsetFrame name="nested"><socket_parent>..</socket_parent><translation>0.05 0 0.01</translation><orientation>0.3 0 0</orientation></PhysicalOffsetFrame><PhysicalOffsetFrame name="twice"><socket_parent>../nested</socket_parent><translation>0 0.02 0</translation><orientation>0 0.4 0</orientation></PhysicalOffsetFrame></components></Body>
+        <Body name="c"><mass>1</mass><mass_center>0.02 -0.1 0.02</mass_center><inertia>0.01 0.01 0.01 0 0 0</inertia></Body>
+        <Body name="d"><mass>1</mass><mass_center>0.03 -0.1 0.02</mass_center><inertia>0.01 0.01 0.01 0 0 0</inertia></Body>
+        <Body name="e"><mass>1</mass><mass_center>0.04 -0.1 0.02</mass_center><inertia>0.01 0.01 0.01 0 0 0</inertia></Body>
+        <Body name="f"><mass>1</mass><mass_center>0.05 -0.1 0.02</mass_center><inertia>0.01 0.01 0.01 0 0 0</inertia></Body>
+        <Body name="g"><mass>1</mass><mass_center>0.06 -0.1 0.02</mass_center><inertia>0.01 0.01 0.01 0 0 0</inertia></Body>
+        <Body name="h"><mass>1</mass><mass_center>0.07 -0.1 0.02</mass_center><inertia>0.01 0.01 0.01 0 0 0</inertia></Body>
+      </objects></BodySet>
+      <JointSet><objects>
+        <FreeJoint name="free">
+          <socket_parent_frame>ground_offset</socket_parent_frame><socket_child_frame>a_offset</socket_child_frame>
+          <coordinates><Coordinate name="free1"><default_value>0</default_value></Coordinate><Coordinate name="free2"><default_value>0</default_value></Coordinate><Coordinate name="free3"><default_value>0</default_value></Coordinate><Coordinate name="free4"><default_value>0</default_value></Coordinate><Coordinate name="free5"><default_value>0</default_value></Coordinate><Coordinate name="free6"><default_value>0</default_value></Coordinate></coordinates>
+          <frames><PhysicalOffsetFrame name="ground_offset"><socket_parent>/ground</socket_parent><translation>0.1 0.02 -0.03</translation><orientation>0.1 -0.2 0.3</orientation></PhysicalOffsetFrame>
+            <PhysicalOffsetFrame name="a_offset"><socket_parent>/bodyset/a</socket_parent><translation>-0.02 0.05 0.01</translation><orientation>0.2 0.1 -0.1</orientation></PhysicalOffsetFrame></frames>
+        </FreeJoint>
+        <BallJoint name="ball">
+          <socket_parent_frame>a_offset</socket_parent_frame><socket_child_frame>b_offset</socket_child_frame>
+          <coordinates><Coordinate name="ball1"><default_value>0</default_value></Coordinate><Coordinate name="ball2"><default_value>0</default_value></Coordinate><Coordinate name="ball3"><default_value>0</default_value></Coordinate></coordinates>
+          <frames><PhysicalOffsetFrame name="a_offset"><socket_parent>/bodyset/a</socket_parent><translation>0.1 0.04 -0.03</translation><orientation>0.2 -0.2 0.3</orientation></PhysicalOffsetFrame>
+            <PhysicalOffsetFrame name="b_offset"><socket_parent>/bodyset/b</socket_parent><translation>-0.02 0.05 0.02</translation><orientation>0.2 0.2 -0.1</orientation></PhysicalOffsetFrame></frames>
+        </BallJoint>
+        <GimbalJoint name="gimbal">
+          <socket_parent_frame>b_offset</socket_parent_frame><socket_child_frame>c_offset</socket_child_frame>
+          <coordinates><Coordinate name="gimbal1"><default_value>0</default_value></Coordinate><Coordinate name="gimbal2"><default_value>0</default_value></Coordinate><Coordinate name="gimbal3"><default_value>0</default_value></Coordinate></coordinates>
+          <frames><PhysicalOffsetFrame name="b_offset"><socket_parent>/bodyset/b/twice</socket_parent><translation>0.1 0.06 -0.03</translation><orientation>0.3 -0.2 0.3</orientation></PhysicalOffsetFrame>
+            <PhysicalOffsetFrame name="c_offset"><socket_parent>/bodyset/c</socket_parent><translation>-0.02 0.05 0.03</translation><orientation>0.2 0.3 -0.1</orientation></PhysicalOffsetFrame></frames>
+        </GimbalJoint>
+        <UniversalJoint name="universal">
+          <socket_parent_frame>c_offset</socket_parent_frame><socket_child_frame>d_offset</socket_child_frame>
+          <coordinates><Coordinate name="universal1"><default_value>0</default_value></Coordinate><Coordinate name="universal2"><default_value>0</default_value></Coordinate></coordinates>
+          <frames><PhysicalOffsetFrame name="c_offset"><socket_parent>/bodyset/c</socket_parent><translation>0.1 0.08 -0.03</translation><orientation>0.4 -0.2 0.3</orientation></PhysicalOffsetFrame>
+            <PhysicalOffsetFrame name="d_offset"><socket_parent>/bodyset/d</socket_parent><translation>-0.02 0.05 0.04</translation><orientation>0.2 0.4 -0.1</orientation></PhysicalOffsetFrame></frames>
+        </UniversalJoint>
+        <PlanarJoint name="planar">
+          <socket_parent_frame>d_offset</socket_parent_frame><socket_child_frame>e_offset</socket_child_frame>
+          <coordinates><Coordinate name="planar1"><default_value>0</default_value></Coordinate><Coordinate name="planar2"><default_value>0</default_value></Coordinate><Coordinate name="planar3"><default_value>0</default_value></Coordinate></coordinates>
+          <frames><PhysicalOffsetFrame name="d_offset"><socket_parent>/bodyset/d</socket_parent><translation>0.1 0.1 -0.03</translation><orientation>0.5 -0.2 0.3</orientation></PhysicalOffsetFrame>
+            <PhysicalOffsetFrame name="e_offset"><socket_parent>/bodyset/e</socket_parent><translation>-0.02 0.05 0.05</translation><orientation>0.2 0.5 -0.1</orientation></PhysicalOffsetFrame></frames>
+        </PlanarJoint>
+        <SliderJoint name="slider">
+          <socket_parent_frame>e_offset</socket_parent_frame><socket_child_frame>f_offset</socket_child_frame>
+          <coordinates><Coordinate name="slider1"><default_value>0</default_value></Coordinate></coordinates>
+          <frames><PhysicalOffsetFrame name="e_offset"><socket_parent>/bodyset/e</socket_parent><translation>0.1 0.12 -0.03</translation><orientation>0.6 -0.2 0.3</orientation></PhysicalOffsetFrame>
+            <PhysicalOffsetFrame name="f_offset"><socket_parent>/bodyset/f</socket_parent><translation>-0.02 0.05 0.06</translation><orientation>0.2 0.6 -0.1</orientation></PhysicalOffsetFrame></frames>
+        </SliderJoint>
+        <PinJoint name="pin">
+          <socket_parent_frame>a_offset</socket_parent_frame><socket_child_frame>g_offset</socket_child_frame>
+          <coordinates><Coordinate name="pin1"><default_value>0</default_value></Coordinate></coordinates>
+          <frames><PhysicalOffsetFrame name="a_offset"><socket_parent>/bodyset/a</socket_parent><translation>0.1 0.14 -0.03</translation><orientation>0.7 -0.2 0.3</orientation></PhysicalOffsetFrame>
+            <PhysicalOffsetFrame name="g_offset"><socket_parent>/bodyset/g</socket_parent><translation>-0.02 0.05 0.07</translation><orientation>0.2 0.7 -0.1</orientation></PhysicalOffsetFrame></frames>
+        </PinJoint>
+        <WeldJoint name="weld">
+          <socket_parent_frame>g_offset</socket_parent_frame><socket_child_frame>h_offset</socket_child_frame>
+          <coordinates></coordinates>
+          <frames><PhysicalOffsetFrame name="g_offset"><socket_parent>/bodyset/g</socket_parent><translation>0.1 0.16 -0.03</translation><orientation>0.8 -0.2 0.3</orientation></PhysicalOffsetFrame>
+            <PhysicalOffsetFrame name="h_offset"><socket_parent>/bodyset/h</socket_parent><translation>-0.02 0.05 0.08</translation><orientation>0.2 0.8 -0.1</orientation></PhysicalOffsetFrame></frames>
+        </WeldJoint>
+      </objects></JointSet>
+  </Model>
+</OpenSimDocument>

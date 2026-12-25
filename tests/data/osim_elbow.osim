@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!-- a small model written for DiffNeuSim's tests (tests/test_osim.py); its numbers are made up -->
+<OpenSimDocument Version="40600">
+  <Model name="elbow">
+      <gravity>0 -9.80665 0</gravity>
+      <BodySet><objects>
+        <Body name="humerus"><mass>1.9</mass><mass_center>0 -0.17 0</mass_center><inertia>0.014 0.003 0.014 0 0 0</inertia>
+          <WrapObjectSet><objects><WrapCylinder name="trochlea"><xyz_body_rotation>0 0 0</xyz_body_rotation><translation>0 -0.29 0</translation><quadrant>-x</quadrant><radius>0.016</radius><length>0.08</length></WrapCylinder>
+            <WrapEllipsoid name="head"><xyz_body_rotation>0 0 0.2</xyz_body_rotation><translation>0 0 0</translation><quadrant>+x</quadrant><dimensions>0.021 0.026 0.023</dimensions></WrapEllipsoid>
+            <WrapEllipsoid name="cuff"><xyz_body_rotation>0.1 0 0</xyz_body_rotation><translation>0 -0.01 0.005</translation><quadrant>all</quadrant><dimensions>0.028 0.034 0.025</dimensions></WrapEllipsoid></objects></WrapObjectSet></Body>
+        <Body name="forearm"><mass>1.5</mass><mass_center>0 -0.17 0</mass_center><inertia>0.018 0.001 0.018 0 0 0</inertia></Body>
+      </objects></BodySet>
+      <JointSet><objects>
+        <PinJoint name="shoulder">
+          <socket_parent_frame>ground_offset</socket_parent_frame><socket_child_frame>humerus_offset</socket_child_frame>
+          <coordinates><Coordinate name="shoulder_elevation"><default_value>0.3</default_value><range>-0.2 1.6</range></Coordinate></coordinates>
+          <frames><PhysicalOffsetFrame name="ground_offset"><socket_parent>/ground</socket_parent><translation>0 0.8 0</translation><orientation>0 0 0</orientation></PhysicalOffsetFrame>
+            <PhysicalOffsetFrame name="humerus_offset"><socket_parent>/bodyset/humerus</socket_parent><translation>0 0 0</translation><orientation>0 0 0</orientation></PhysicalOffsetFrame></frames>
+        </PinJoint>
+        <PinJoint name="elbow">
+          <socket_parent_frame>humerus_offset</socket_parent_frame><socket_child_frame>forearm_offset</socket_child_frame>
+          <coordinates><Coordinate name="elbow_flexion"><default_value>0.5</default_value><range>0 2.2</range></Coordinate></coordinates>
+          <frames><PhysicalOffsetFrame name="humerus_offset"><socket_parent>/bodyset/humerus</socket_parent><translation>0 -0.29 0</translation><orientation>0 0 0</orientation></PhysicalOffsetFrame>
+            <PhysicalOffsetFrame name="forearm_offset"><socket_parent>/bodyset/forearm</socket_parent><translation>0 0 0</translation><orientation>0 0 0</orientation></PhysicalOffsetFrame></frames>
+        </PinJoint>
+      </objects></JointSet>
+      <ForceSet><objects>
+        <Thelen2003Muscle name="triceps_lateral">
+          <GeometryPath name="path">
+              <PathPointSet><objects>
+                <PathPoint name="triceps_lateral-P1"><socket_parent_frame>/bodyset/humerus</socket_parent_frame><location>-0.012 -0.12 0.004</location></PathPoint>
+                <PathPoint name="triceps_lateral-P2"><socket_parent_frame>/bodyset/humerus</socket_parent_frame><location>-0.021 -0.26 0.002</location></PathPoint>
+                <PathPoint name="triceps_lateral-P3"><socket_parent_frame>/bodyset/forearm</socket_parent_frame><location>-0.022 0.008 0</location></PathPoint>
+              </objects></PathPointSet>
+              <PathWrapSet><objects><PathWrap name="trochlea"><wrap_object>trochlea</wrap_object><method>hybrid</method><range>-1 -1</range></PathWrap></objects></PathWrapSet>
+          </GeometryPath>
+          <max_isometric_force>620</max_isometric_force><optimal_fiber_length>0.11</optimal_fiber_length>
+          <tendon_slack_length>0.095</tendon_slack_length><pennation_angle_at_optimal>0.16</pennation_angle_at_optimal>
+          <FmaxTendonStrain>0.033</FmaxTendonStrain><KshapeActive>0.5</KshapeActive><KshapePassive>4</KshapePassive><Af>0.3</Af><Flen>1.8</Flen>
+        </Thelen2003Muscle>
+        <Thelen2003Muscle name="brachialis">
+          <GeometryPath name="path">
+              <PathPointSet><objects>
+                <PathPoint name="brachialis-P1"><socket_parent_frame>/bodyset/humerus</socket_parent_frame><location>0.008 -0.17 0</location></PathPoint>
+                <PathPoint name="brachialis-P2"><socket_parent_frame>/bodyset/forearm</socket_parent_frame><location>0.006 -0.03 0</location></PathPoint>
+              </objects></PathPointSet>
+              <PathWrapSet><objects></objects></PathWrapSet>
+          </GeometryPath>
+          <max_isometric_force>980</max_isometric_force><optimal_fiber_length>0.09</optimal_fiber_length>
+          <tendon_slack_length>0.054</tendon_slack_length>
+        </Thelen2003Muscle>
+        <Thelen2003Muscle name="biceps_short">
+          <GeometryPath name="path">
+              <PathPointSet><objects>
+                <PathPoint name="biceps_short-P1"><socket_parent_frame>/bodyset/humerus</socket_parent_frame><location>0.015 -0.04 0</location></PathPoint>
+                <PathPoint name="biceps_short-P2"><socket_parent_frame>/bodyset/humerus</socket_parent_frame><location>0.027 -0.24 0</location></PathPoint>
+                <PathPoint name="biceps_short-P3"><socket_parent_frame>/bodyset/forearm</socket_parent_frame><location>0.009 -0.045 0</location></PathPoint>
+              </objects></PathPointSet>
+              <PathWrapSet><objects></objects></PathWrapSet>
+          </GeometryPath>
+          <max_isometric_force>430</max_isometric_force><optimal_fiber_length>0.13</optimal_fiber_length>
+          <tendon_slack_length>0.165</tendon_slack_length><pennation_angle_at_optimal>0.1</pennation_angle_at_optimal>
+          <max_contraction_velocity>8</max_contraction_velocity>
+          <FmaxMuscleStrain>0.5</FmaxMuscleStrain><fv_linear_extrap_threshold>0.9</fv_linear_extrap_threshold>
+          <activation_time_constant>0.02</activation_time_constant><deactivation_time_constant>0.06</deactivation_time_constant>
+          <minimum_activation>0.03</minimum_activation><min_control>0.03</min_control>
+        </Thelen2003Muscle>
+        <Thelen2003Muscle name="brachioradialis">
+          <GeometryPath name="path">
+              <PathPointSet><objects>
+                <PathPoint name="brachioradialis-P1"><socket_parent_frame>/bodyset/humerus</socket_parent_frame><location>0.006 -0.21 0.02</location></PathPoint>
+                <PathPoint name="brachioradialis-P2"><socket_parent_frame>/bodyset/forearm</socket_parent_frame><location>0.02 -0.11 0.02</location></PathPoint>
+              </objects></PathPointSet>
+              <PathWrapSet><objects></objects></PathWrapSet>
+          </GeometryPath>
+          <max_isometric_force>260</max_isometric_force><optimal_fiber_length>0.16</optimal_fiber_length>
+          <tendon_slack_length>0.03</tendon_slack_length><pennation_angle_at_optimal>0.4</pennation_angle_at_optimal>
+          <maximum_pennation_angle>1.2</maximum_pennation_angle>
+        </Thelen2003Muscle>
+        <Thelen2003Muscle name="biceps_long">
+          <GeometryPath name="path">
+              <PathPointSet><objects>
+                <PathPoint name="biceps_long-P1"><socket_parent_frame>/ground</socket_parent_frame><location>0.006 0.832 0.006</location></PathPoint>
+                <PathPoint name="biceps_long-P2"><socket_parent_frame>/bodyset/humerus</socket_parent_frame><location>0.026 -0.2 0.004</location></PathPoint>
+                <PathPoint name="biceps_long-P3"><socket_parent_frame>/bodyset/forearm</socket_parent_frame><location>0.009 -0.045 0</location></PathPoint>
+              </objects></PathPointSet>
+              <PathWrapSet><objects><PathWrap name="head"><wrap_object>head</wrap_object><method>axial</method><range>1 2</range></PathWrap></objects></PathWrapSet>
+          </GeometryPath>
+          <max_isometric_force>620</max_isometric_force><optimal_fiber_length>0.14</optimal_fiber_length>
+          <tendon_slack_length>0.2</tendon_slack_length>
+        </Thelen2003Muscle>
+        <Thelen2003Muscle name="deltoid_middle">
+          <GeometryPath name="path">
+              <PathPointSet><objects>
+                <PathPoint name="deltoid_middle-P1"><socket_parent_frame>/ground</socket_parent_frame><location>-0.004 0.83 0.024</location></PathPoint>
+                <PathPoint name="deltoid_middle-P2"><socket_parent_frame>/bodyset/humerus</socket_parent_frame><location>0.002 -0.13 0.016</location></PathPoint>
+              </objects></PathPointSet>
+              <PathWrapSet><objects><PathWrap name="cuff"><wrap_object>cuff</wrap_object><method>hybrid</method><range>-1 -1</range></PathWrap></objects></PathWrapSet>
+          </GeometryPath>
+          <max_isometric_force>1100</max_isometric_force><optimal_fiber_length>0.1</optimal_fiber_length>
+          <tendon_slack_length>0.06</tendon_slack_length><pennation_angle_at_optimal>0.25</pennation_angle_at_optimal>
+        </Thelen2003Muscle>
+        <Thelen2003Muscle name="pectoral">
+          <GeometryPath name="path">
+              <PathPointSet><objects>
+                <PathPoint name="pectoral-P1"><socket_parent_frame>/ground</socket_parent_frame><location>0.06 0.78 -0.05</location></PathPoint>
+                <PathPoint name="pectoral-P2"><socket_parent_frame>/bodyset/humerus</socket_parent_frame><location>0.012 -0.07 0.003</location></PathPoint>
+              </objects></PathPointSet>
+              <PathWrapSet><objects></objects></PathWrapSet>
+          </GeometryPath>
+          <max_isometric_force>540</max_isometric_force><optimal_fiber_length>0.08</optimal_fiber_length>
+          <tendon_slack_length>0.02</tendon_slack_length>
+        </Thelen2003Muscle>
+      </objects></ForceSet>
+  </Model>
+</OpenSimDocument>

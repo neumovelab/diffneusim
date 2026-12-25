@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!-- a path between two free points over an ellipsoid, written for DiffNeuSim's tests (tests/test_osim.py), which put every method and
+     several quadrants in place of its own; its numbers are made up -->
+<OpenSimDocument Version="40600">
+  <Model name="ellipsoid">
+      <Ground name="ground"><WrapObjectSet name="wrapobjectset"><objects><WrapEllipsoid name="egg"><quadrant>all</quadrant><dimensions>0.02 0.035 0.05</dimensions></WrapEllipsoid></objects></WrapObjectSet></Ground>
+      <BodySet><objects>
+        <Body name="a"><mass>1</mass><mass_center>0 0 0</mass_center><inertia>1 1 1 0 0 0</inertia></Body>
+        <Body name="b"><mass>1</mass><mass_center>0 0 0</mass_center><inertia>1 1 1 0 0 0</inertia></Body>
+      </objects></BodySet>
+      <JointSet><objects>
+        <CustomJoint name="a_point"><socket_parent_frame>/ground</socket_parent_frame><socket_child_frame>/bodyset/a</socket_child_frame>
+          <coordinates><Coordinate name="a_x"><default_value>0</default_value></Coordinate><Coordinate name="a_y"><default_value>0</default_value></Coordinate><Coordinate name="a_z"><default_value>0</default_value></Coordinate></coordinates>
+          <SpatialTransform>
+            <TransformAxis name="rotation1"><coordinates></coordinates><axis>1 0 0</axis><Constant><value>0</value></Constant></TransformAxis>
+            <TransformAxis name="rotation2"><coordinates></coordinates><axis>0 1 0</axis><Constant><value>0</value></Constant></TransformAxis>
+            <TransformAxis name="rotation3"><coordinates></coordinates><axis>0 0 1</axis><Constant><value>0</value></Constant></TransformAxis>
+            <TransformAxis name="translation1"><coordinates>a_x</coordinates><axis>1 0 0</axis><LinearFunction><coefficients>1 0</coefficients></LinearFunction></TransformAxis>
+            <TransformAxis name="translation2"><coordinates>a_y</coordinates><axis>0 1 0</axis><LinearFunction><coefficients>1 0</coefficients></LinearFunction></TransformAxis>
+            <TransformAxis name="translation3"><coordinates>a_z</coordinates><axis>0 0 1</axis><LinearFunction><coefficients>1 0</coefficients></LinearFunction></TransformAxis>
+          </SpatialTransform></CustomJoint>
+        <CustomJoint name="b_point"><socket_parent_frame>/ground</socket_parent_frame><socket_child_frame>/bodyset/b</socket_child_frame>
+          <coordinates><Coordinate name="b_x"><default_value>0</default_value></Coordinate><Coordinate name="b_y"><default_value>0</default_value></Coordinate><Coordinate name="b_z"><default_value>0</default_value></Coordinate></coordinates>
+          <SpatialTransform>
+            <TransformAxis name="rotation1"><coordinates></coordinates><axis>1 0 0</axis><Constant><value>0</value></Constant></TransformAxis>
+            <TransformAxis name="rotation2"><coordinates></coordinates><axis>0 1 0</axis><Constant><value>0</value></Constant></TransformAxis>
+            <TransformAxis name="rotation3"><coordinates></coordinates><axis>0 0 1</axis><Constant><value>0</value></Constant></TransformAxis>
+            <TransformAxis name="translation1"><coordinates>b_x</coordinates><axis>1 0 0</axis><LinearFunction><coefficients>1 0</coefficients></LinearFunction></TransformAxis>
+            <TransformAxis name="translation2"><coordinates>b_y</coordinates><axis>0 1 0</axis><LinearFunction><coefficients>1 0</coefficients></LinearFunction></TransformAxis>
+            <TransformAxis name="translation3"><coordinates>b_z</coordinates><axis>0 0 1</axis><LinearFunction><coefficients>1 0</coefficients></LinearFunction></TransformAxis>
+          </SpatialTransform></CustomJoint>
+      </objects></JointSet>
+      <ForceSet><objects>
+        <Thelen2003Muscle name="string"><GeometryPath name="path">
+          <PathPointSet><objects>
+            <PathPoint name="P1"><socket_parent_frame>/bodyset/a</socket_parent_frame><location>0 0 0</location></PathPoint>
+            <PathPoint name="P2"><socket_parent_frame>/bodyset/b</socket_parent_frame><location>0 0 0</location></PathPoint>
+          </objects></PathPointSet>
+          <PathWrapSet><objects><PathWrap name="egg"><wrap_object>egg</wrap_object><method>hybrid</method></PathWrap></objects></PathWrapSet>
+        </GeometryPath></Thelen2003Muscle>
+      </objects></ForceSet>
+  </Model>
+</OpenSimDocument>

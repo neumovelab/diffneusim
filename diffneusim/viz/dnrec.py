@@ -4,11 +4,15 @@ Physics is produced by the engine; this only reads it back for rendering.
 """
 from __future__ import annotations
 
+import copy
 import json
 import struct
 from dataclasses import dataclass
+from typing import Sequence
 
 import numpy as np
+
+from diffneusim.viz.batch import FASTEST, pose_at, put_elsewhere
 
 MAGIC = b"JPLY"
 
@@ -63,8 +67,60 @@ class DnRec:
         return self.header["bodies"]
 
     @property
+    def figure(self):
+        """Index of the bodies that cameras, shadows and footprints go by: all but the free objects, which a record marks `free`; all of them when there is
+        nothing else."""
+        own = [i for i, b in enumerate(self.bodies) if not b.get("free")]
+        return np.array(own) if 0 < len(own) < len(self.bodies) else slice(None)
+
+    @property
     def ground(self):
         return self.header.get("ground")
+
+    @property
+    def moves(self) -> dict:
+        """What `batch.pose_at` has to know: how far a body may go from one frame to the next and still be on its way, and which ones hang together."""
+        return dict(most=FASTEST * self.dt, figure=np.array([i for i, b in enumerate(self.bodies) if not b.get("free")], dtype=int))
+
+    def retimed(self, times: Sequence[float], dt: float) -> "DnRec":
+        """This motion with one frame for each of `times` (seconds of this record), `dt` seconds apart: slow motion where they lie closer than `dt`, a still
+        moment where one comes again and again, and a film rate that does not divide the record's without uneven steps. Between two frames bodies, muscles
+        and the centre of mass are blended. What does not move there (contacts, joint coordinates, whatever a script has added), and what was put
+        elsewhere from one frame to the next, is the nearer frame's."""
+        at = np.asarray(times, dtype=float) / self.dt
+        assert at.ndim == 1 and len(at) > 0 and dt > 0.0, (at.shape, dt)
+        assert at.min() > -1e-6 and at.max() < self.n_frames - 1 + 1e-6, f"times reach from {np.min(times)} to {np.max(times)} s, the record from 0 to {(self.n_frames - 1) * self.dt} s"
+        at = np.clip(at, 0.0, self.n_frames - 1.0)
+        new, poses, moves = copy.copy(self), self.pose(), self.moves
+        new.header, new.n_frames, new.frames = dict(self.header, dt=float(dt), n_frames=len(at)), len(at), self.frames[(at + 0.5).astype(int)]
+        body = self.channels["pose"]
+        for out, t in zip(new.frames, at):
+            i = int(t)
+            if t == i:
+                continue
+            out[body.offset:body.offset + 7 * body.count] = pose_at(poses, t, **moves).ravel()
+            if put_elsewhere(poses[i], poses[i + 1], **moves)[moves["figure"]].any():
+                continue
+            for name in ("activation", "mtu_path", "mtu_poly", "com"):
+                if name in self.channels:
+                    ch = self.channels[name]
+                    here = slice(ch.offset, ch.offset + ch.count * ch.stride_floats)
+                    a, b = (self.frames[k, here].reshape(ch.count, ch.stride_floats) for k in (i, i + 1))
+                    way = a + np.float32(t - i) * (b - a)
+                    ok = np.isfinite(way).all(axis=1) & (name != "mtu_poly" or a[:, 0] == b[:, 0])        # a path with as many points in both
+                    out[here] = np.where(ok[:, None], way, out[here].reshape(way.shape)).ravel()
+        return new
+
+    def near_figure(self, at: np.ndarray, room: float = 2.0) -> np.ndarray:
+        """(T, bodies) which of these places (T, bodies, 3) a view of the figure holds: its own bodies', and a free object's while it is within `room` [m]
+        of where they are at any time."""
+        keep, own = np.ones(at.shape[:2], dtype=bool), at[:, self.figure]
+        if own.shape[1] < at.shape[1]:
+            lo, hi = np.nanmin(own, axis=(0, 1)) - room, np.nanmax(own, axis=(0, 1)) + room
+            near = ((at > lo) & (at < hi)).all(axis=2)
+            near[:, self.figure] = True
+            keep = near
+        return keep
 
     def has_channel(self, name: str) -> bool:
         return name in self.channels
@@ -90,6 +146,7 @@ class DnRec:
         around the ground where the collidable bodies settle."""
         pose = self.pose()                       # (B, 7)
         origins = pose[:, :, 0:3]                 # (B, 3)
+        keep = self.near_figure(origins)
         # per-body geom reach (max extent of any geom from the body origin).
         reach = np.zeros(len(self.bodies), dtype=np.float32)
         for bi, body in enumerate(self.bodies):
@@ -99,17 +156,16 @@ class DnRec:
                 sz = g.get("size", [0.1])
                 r = max(r, off + float(max(sz)))
             reach[bi] = r
+        big = reach[keep.any(axis=0)].max()               # a free object that never comes near does not count
         # mask out samples that sank far below the ground (no-collider pass-through)
         g = self.ground
-        keep = np.ones(origins.shape[:2], dtype=bool)  # (B)
         if g is not None:
-            floor_band = float(g["z"]) - (float(reach.max()) + 1.0)
-            keep = origins[:, :, 2] > floor_band
-            if not keep.any():
-                keep = np.ones_like(keep)              # fallback: keep all
+            floor_band = float(g["z"]) - (float(big) + 1.0)
+            above = keep & (origins[:, :, 2] > floor_band)
+            keep = above if above.any() else keep      # fallback: keep all
         kept = origins[keep]                           # (M, 3)
-        lo = kept.min(axis=0) - reach.max()
-        hi = kept.max(axis=0) + reach.max()
+        lo = kept.min(axis=0) - big
+        hi = kept.max(axis=0) + big
         center = 0.5 * (lo + hi)
         radius = float(np.linalg.norm(hi - lo)) * 0.5 + 0.2
         if g is not None:

@@ -34,11 +34,11 @@ void main() {
 """
 
 
-def _load_font(size: int):
+def _load_font(size: int, more: tuple = ()):
     # Try a few common TTFs; fall back to PIL's bitmap default (small but works).
     for name in ("DejaVuSans.ttf", "Arial.ttf", "Helvetica.ttf",
                  "/System/Library/Fonts/Supplemental/Arial.ttf",
-                 "/System/Library/Fonts/Helvetica.ttc"):
+                 "/System/Library/Fonts/Helvetica.ttc", *more):
         try:
             return ImageFont.truetype(name, size)
         except Exception:
@@ -388,7 +388,8 @@ def live_lines(clip, frame: int) -> list[str]:
     act = clip.channel("activation")
     if act is not None and act.shape[1] == 1:              # exactly one muscle -> report it directly
         a = act[frame, 0]
-        out.append(f"activation a = {a[0]:.2f}   F_mtu = {a[1]:7.1f} N")
+        force = clip.channel("muscle_force")
+        out.append(f"activation a = {a[0]:.2f}" + ("" if force is None else f"   F_mtu = {force[frame, 0, 0]:7.1f} N"))
         out.append(f"l_ce (fiber) = {a[3]:.3f} m   l_se (tendon) = {a[2] - a[3]:.3f} m")
     con = clip.channel("contact")
     if con is not None and con.shape[1] == 1:              # exactly one contact point

@@ -20,10 +20,11 @@ import pathlib
 import numpy as np
 
 from diffneusim._paths import ROOT as ROOT  # the package directory
+from diffneusim.model import joint_curve, model_dims
 from diffneusim.viz.dnrec_io import (  # noqa: E402
     fk_poses, load_dnmodel, motion_half_extent, normalize_quat, quat_axis_angle, quat_rotate,
-    render_bodies_from_visual_geoms, write_dnrec)
-from diffneusim.viz.dnrec_io import muscle_f_maxes, muscle_l_opt  # noqa: E402
+    render_bodies_from_objects, render_bodies_from_visual_geoms, write_dnrec)
+from diffneusim.viz.dnrec_io import muscle_f_maxes, muscle_l_opt, muscle_route  # noqa: E402
 
 # Muscle specific tension (peak isometric stress). Sets PCSA = Fmax/sigma_max and hence the derived belly
 # VOLUME V = l_opt * PCSA when a muscle has no authored dnmodel "volume". This is the one knob that scales
@@ -36,18 +37,22 @@ MUSCLE_SIGMA_MAX = 6.0e5   # N/m^2
 
 def _via_local(pt, qt, v2q=None, single_dof=None):
     """One path via-point's body-local position. FIXED site = {body, off}. MOVING site =
-    {body, cdof, coef[K][3]} = polynomial in the coupling joint angle theta = q[qadr(cdof)]. cdof is a
+    {body, cdof, coef[K][3], optional range [lo, hi]} = polynomial in the coupling joint angle theta = q[qadr(cdof)], clamped to range. cdof is a
     VELOCITY index (vadr); with a Free base + Ball hips qadr != vadr, so we remap vadr->qadr (matches the
     engine). A multi-DOF (Ball/Free) coupling joint has NO scalar angle -> bake to the neutral offset
     coef[0] rather than read a quaternion component (matches the engine loader)."""
     if "off" in pt:
         return np.asarray(pt["off"], np.float64)
     cdof = int(pt["cdof"])
+    if "curve" in pt:                                         # several polynomials [x0, c0 .. c4] of a hinge's or slide's coordinate
+        return joint_curve.place(pt["curve"], float(qt[v2q.get(cdof, cdof) if v2q is not None else cdof]))
     coef = np.asarray(pt["coef"], np.float64)                 # (K, 3)
     if single_dof is not None and not single_dof.get(cdof, False):
         return coef[0]                                        # Ball/Free-coupled -> baked fixed
     qi = v2q.get(cdof, cdof) if v2q is not None else cdof     # vadr -> qadr
     theta = float(qt[qi])
+    if "range" in pt:                                         # the fitted interval: held at the nearer end outside (muscle.h msite_hold)
+        theta = min(max(theta, float(pt["range"][0])), float(pt["range"][1]))
     powers = theta ** np.arange(coef.shape[0])
     return (coef * powers[:, None]).sum(0)
 
@@ -58,13 +63,39 @@ def _via_local_rows(pt, q, v2q, single_dof):
     if "off" in pt:
         return np.asarray(pt["off"], np.float64)
     cdof = int(pt["cdof"])
+    if "curve" in pt:
+        return joint_curve.place(pt["curve"], q[:, v2q.get(cdof, cdof) if v2q is not None else cdof])
     coef = np.asarray(pt["coef"], np.float64)                 # (K, 3)
     if single_dof is not None and not single_dof.get(cdof, False):
         return coef[0]
     qi = v2q.get(cdof, cdof) if v2q is not None else cdof
     theta = q[:, qi]                                          # (T,) float64, the per-frame float(qt[qi])
+    if "range" in pt:
+        theta = np.minimum(np.maximum(theta, float(pt["range"][0])), float(pt["range"][1]))
     powers = theta[:, None] ** np.arange(coef.shape[0])       # (T, K)
     return (coef[None, :, :] * powers[:, :, None]).sum(1)
+
+
+def _on_path(path, q, v2q):
+    """(T, points): whether each point is on its muscle's path at each frame of q (T, nq), or None where all of them always are. A point with
+    active = {cdof, range = [lo, hi]} is on it while lo <= q < hi (muscle.h section 2v)"""
+    if not any("active" in pt for pt in path):
+        return None
+    on = np.ones((len(q), len(path)), bool)
+    for s, pt in enumerate(path):
+        if "active" in pt:
+            d, (lo, hi) = int(pt["active"]["cdof"]), pt["active"]["range"]
+            x = q[:, v2q.get(d, d) if v2q is not None else d]
+            on[:, s] = (x >= lo) & (x < hi)
+    return on
+
+
+def _past_points_off(pts, on):
+    """world points pts [n] of (3,) with those off the path (on (n,) false) put on the line between the path's own points beside them, so that a
+    record's muscle keeps its number of points and is drawn, and measured, along the path that it has"""
+    k = np.flatnonzero(on)
+    x = np.stack(pts)
+    return list(np.stack([np.interp(np.arange(len(pts)), k, x[k, a]) for a in range(3)], -1))
 
 
 def _rowdot(x):
@@ -118,8 +149,8 @@ def _qaxis_angle_rows(axis, angle):
 
 def fk_poses_rows(jm, Q):
     """dnrec_io.fk_poses (subset None) for every frame of Q (T, nq) at once: (T, n_body, 7) float64, each body's operations done over
-    T rows in fk_poses' order (render couplings, physics-coupled joints, fixed / free / ball / hinge / slide). Compound joints are not
-    ported: they assert. DN_DNREC_VEC=1 only; a development gate checks it against the per-frame stack."""
+    T rows in fk_poses' order (render couplings, physics-coupled joints, compound joints, fixed / free / ball / hinge / slide), so that
+    every value is the per-frame one, bitwise (tests/test_viz_record.py)."""
     Q = np.asarray(Q, np.float64)
     T = Q.shape[0]
     bodies = jm["bodies"]
@@ -148,8 +179,8 @@ def fk_poses_rows(jm, Q):
                 qc = coupled_angle(coef, Q[:, v2q.get(int(rcpl["cdof"]), int(rcpl["cdof"]))])
                 axis, kind = np.asarray(rcpl["axis"], dtype=np.float64), rcpl["joint"]
             else:
-                coef = np.asarray(cp["coef"], dtype=np.float64)
-                qc = coupled_angle(coef, Q[:, int(cp["master_qadr"])])
+                theta = Q[:, int(cp["master_qadr"])]
+                qc = joint_curve.value(cp["curve"], theta) if "curve" in cp else coupled_angle(np.asarray(cp["coef"], dtype=np.float64), theta)
                 axis, kind = np.asarray(body["axis"], dtype=np.float64), body["joint"]
             if kind in ("revolute", "hinge"):
                 poses[:, i, :3] = base_p
@@ -160,11 +191,26 @@ def fk_poses_rows(jm, Q):
             else:
                 raise AssertionError(f"coupled joint {kind}")
             continue
-        assert "joints" not in body, f"body {i}: compound joints are not ported to fk_poses_rows (use DN_DNREC_VEC=0)"
         local_p = np.asarray(body["pos"], dtype=np.float64)
         base_p = pp + _qrot_rows(pq, local_p)
         base_q = _qnormalize_rows(_qmul_rows(pq, normalize_quat(body["quat"])))
         qa = int(body["qadr"])
+        if "joints" in body:
+            assert "joint" not in body, "a body has either 'joint' or 'joints'"
+            one = np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float64)
+            rj, pj = one, np.zeros(3, dtype=np.float64)
+            for off, prim in enumerate(body["joints"]):
+                axis, at = np.asarray(prim["axis"], dtype=np.float64), Q[:, qa + off]
+                if prim["type"] in ("hinge", "revolute"):
+                    rk, pk = _qaxis_angle_rows(axis, at), np.zeros(3, dtype=np.float64)
+                elif prim["type"] in ("slide", "prismatic"):
+                    rk, pk = one, axis[None, :] * at[:, None]
+                else:
+                    raise AssertionError(f"unknown compound primitive {prim['type']}")
+                pj, rj = pj + _qrot_rows(rj, pk), _qmul_rows(rj, rk)
+            poses[:, i, :3] = base_p + _qrot_rows(base_q, pj)
+            poses[:, i, 3:7] = _qnormalize_rows(_qmul_rows(base_q, rj))
+            continue
         joint = body["joint"]
         if joint == "fixed":
             out_p, out_q = base_p, base_q
@@ -188,8 +234,8 @@ def fk_poses_rows(jm, Q):
 
 
 def _fill_muscle_rows(mtu, activation, paths, pose, q, v2q, single_dof, act, rad_vol, lce, l_opt):
-    """muscle_channels' per-frame loop, one muscle via-point at a time over all T frames (DN_DNREC_VEC=1; the default 0 keeps
-    the per-frame loop). Fills `mtu` and `activation` in place with the values the loop writes:
+    """muscle_channels' per-frame loop, one muscle via-point at a time over all T frames. Fills `mtu` and `activation` in place with
+    the values the loop writes:
     - the world point = pose[:, b, :3] + quat_rotate(pose quat, local), as the loop;
     - l_mtu = 0 + |d_0| + |d_1| + ... in segment order (Python's sum), |d| through _rowdot (np.linalg.norm's BLAS dot);
     - l_ce = the simulated one, or min(l_opt, 0.9 l_mtu); then clamped to [1e-4, l_mtu]."""
@@ -201,6 +247,11 @@ def _fill_muscle_rows(mtu, activation, paths, pose, q, v2q, single_dof, act, rad
             b = int(pt["body"])
             world = pose[:, b, :3] + _qrot_rows(pose[:, b, 3:7], _via_local_rows(pt, q, v2q, single_dof))
             pts.append(world)
+        on = _on_path(path, q, v2q)
+        for t in () if on is None else np.flatnonzero(~on.all(1)):
+            for s, x in enumerate(_past_points_off([p[t] for p in pts], on[t])):
+                pts[s][t] = x
+        for s, world in enumerate(pts):
             mtu[:, mi, 1 + s * 3: 4 + s * 3] = world
         l_mtu = np.zeros(T, np.float64)
         for i in range(len(pts) - 1):
@@ -215,9 +266,10 @@ def _fill_muscle_rows(mtu, activation, paths, pose, q, v2q, single_dof, act, rad
 
 
 def dnrec_vec():
-    """DN_DNREC_VEC: '1' builds a record's pose (fk_poses_rows) and muscle channels (_fill_muscle_rows) over all frames at once;
-    '0' (the default) keeps the per-frame loops; a development gate checks the two bitwise, per host."""
-    v = _OPT.get("DN_DNREC_VEC", "0")
+    """DN_DNREC_VEC: '1' (the default) builds a record's pose (fk_poses_rows) and muscle channels (_fill_muscle_rows) over all frames
+    at once; '0' keeps the per-frame loops, which take over a minute for 300 frames of a 356-muscle body instead of about a second.
+    Both write the same bytes (tests/test_viz_record.py)."""
+    v = _OPT.get("DN_DNREC_VEC", "1")
     assert v in ("0", "1"), f"DN_DNREC_VEC={v!r} must be exactly '0' or '1'"
     return v == "1"
 
@@ -225,7 +277,7 @@ def dnrec_vec():
 def light_muscle_channels(jm, data, T):
     """The activation channel WITHOUT the render geometry: `[A, 0, 0, l_ce]` and an EMPTY `mtu_poly`.
 
-    WHY. `muscle_channels` costs 44.5 s per 1000-frame start on the full body (290 muscles x 25 via-points
+    WHY. Frame by frame, `muscle_channels` costs 44.5 s per 1000-frame start on the full body (290 muscles x 25 via-points
     x T), which is 83% of a `.dnrec`'s build time and ~67% of a sweep's non-step time
     -- and it is built for all 8 starts of every checkpoint while ONE start of ONE checkpoint is ever
     rendered. No analysis tool reads `mtu_poly`: `fb_vs_ref`, `pushoff_friction`, `brake_per_foot` and
@@ -293,25 +345,7 @@ def muscle_channels(jm, data, pose, *, kinematic_reference=False, reference_acti
             v2q[va] = qa
             single_dof[va] = jt in ("revolute", "hinge", "slide", "prismatic")
 
-    def path_of(m):
-        p = m.get("path")
-        if p:
-            return p
-        # RENDER-ONLY geometry that a polynomial-path model may still carry. Its length is NOT the
-        # polynomial's length -- for a muscle whose stated route was stripped of its wrapping the two
-        # disagree by centimetres -- so it draws the muscle and must never feed a measurement.
-        rp = m.get("render_path")
-        if rp:
-            return rp
-        if "origin" not in m:
-            # A `path_poly` muscle carries LENGTH as a polynomial in the coordinates it crosses and
-            # no spatial route at all -- enough for the dynamics, but there is nothing to draw. It is
-            # dropped from the render rather than faked, so a missing muscle in the picture means
-            # "this model states no geometry for it", not "the renderer lost it".
-            return None
-        return [{"body": m["origin"]["body"], "off": m["origin"]["pos"]},
-                {"body": m["insertion"]["body"], "off": m["insertion"]["pos"]}]
-    drawable = [(m, path_of(m)) for m in muscles]
+    drawable = [(m, muscle_route(m)) for m in muscles]
     skipped = [m["name"] for m, pa in drawable if pa is None]
     if skipped:
         print(f"[render] {len(skipped)} muscle(s) have a polynomial path and no geometry to draw "
@@ -352,6 +386,10 @@ def muscle_channels(jm, data, pose, *, kinematic_reference=False, reference_acti
                 b = int(pt["body"])
                 world = pose[t, b, :3] + quat_rotate(pose[t, b, 3:7], _via_local(pt, q[t], v2q, single_dof))
                 pts.append(world)
+            on = _on_path(path, q[t:t + 1], v2q)
+            if on is not None and not on.all():
+                pts = _past_points_off(pts, on[0])
+            for s, world in enumerate(pts):
                 mtu[t, mi, 1 + s * 3: 4 + s * 3] = world
             l_mtu = sum(float(np.linalg.norm(pts[i + 1] - pts[i])) for i in range(len(pts) - 1))
             # No simulated fiber length on a kinematic reference -> use the optimal fiber length
@@ -416,7 +454,7 @@ def contact_channels(data, T):
     """AUTO from the eval npz: contact_force + contact_witness are (T, 3*nc). Store the RAW engine
     contact per point: contact[t,ci] = [witness(3), force(3), 0]. The stance/swing legibility floor
     (skip the arrow when the normal-z force < CONTACT_NORMAL_MIN_N) is a RENDER-time decision
-    (viz/render._draw_contact_arrow), NOT baked in here -- so the record keeps the full force and the
+    (viz/render._draw_contact_arrows), NOT baked in here -- so the record keeps the full force and the
     .dnrec contact_force round-trips bit-exact."""
     if "contact_force" not in data or "contact_witness" not in data:
         return np.zeros((T, 0), np.float32)
@@ -436,11 +474,19 @@ def build_from_dnmodel(dnmodel_path, scene, q):
     (model-owned, see render_bodies_from_visual_geoms), and run forward-kinematics (fk_poses handles
     free/ball/hinge/slide/compound joints) over the q-trajectory `q` (T, nq). Whether the model carries
     muscles, compound joints, etc. is read straight from `jm` downstream (muscle_channels) -- this
-    builder never branches on env identity, only on the dnmodel path + scene label it's given."""
+    builder never branches on env identity, only on the dnmodel path + scene label it's given. The model's free
+    objects become bodies after its own when `q` holds their coordinates after the body's, as Data.q does (7 each)."""
     jm = load_dnmodel(dnmodel_path)
     bodies = render_bodies_from_visual_geoms(jm)   # model-owned visual geometry
     q = np.asarray(q, np.float64)
     pose = (fk_poses_rows(jm, q) if dnrec_vec() else np.stack([fk_poses(jm, q[t]) for t in range(len(q))])).astype(np.float32)
+    things, nq = render_bodies_from_objects(jm), model_dims(jm)[0]
+    if things and q.shape[1] == nq + 7 * len(things):
+        free = q[:, nq:].reshape(-1, 7).copy()
+        assert free[:, 3:].any(axis=1).all(), "q: a free object's quaternion is 0"
+        free[:, 3:] = _qnormalize_rows(free[:, 3:])        # as fk_poses does with the body's own
+        pose = np.concatenate([pose, free.reshape(len(q), -1, 7).astype(np.float32)], axis=1)
+        bodies = bodies + things
     return pose, bodies, scene, jm, q.astype(np.float32)
 
 
@@ -535,12 +581,12 @@ def render_npz_to_dnrec(env_name, source, out_dnrec, *, kinematic_reference=Fals
         assert len(ghost_ref_q) == T, (len(ghost_ref_q), T)
         ref_pose = (fk_poses_rows(jm, np.asarray(ghost_ref_q, dtype=np.float64)) if dnrec_vec() else
                     np.stack([fk_poses(jm, np.asarray(ghost_ref_q[t], dtype=np.float64)) for t in range(T)])).astype(np.float32)
-        ghost_bodies = _copy.deepcopy(bodies)
+        ghost_bodies = _copy.deepcopy([b for b in bodies if not b.get("free")])
         for gb in ghost_bodies:
             gb["name"] = "ghost_" + str(gb.get("name", ""))
             for g in gb.get("geoms", []):
                 g["rgba"] = list(GHOST_RGBA)                                  # red, translucent -> renderer ghosts it
-        pose = np.concatenate([pose, ref_pose], axis=1)                      # (T, 2*nb, 7)
+        pose = np.concatenate([pose, ref_pose], axis=1)                      # (T, 2*nb, 7), and the free objects between the two
         bodies = bodies + ghost_bodies
     if terrain:   # the world body (body 0, posed at the origin) carries the terrain's boxes; after the ghost, so it is drawn once
         assert np.allclose(pose[:, 0, :3], 0.0) and np.allclose(np.abs(pose[:, 0, 3]), 1.0), "body 0 is not the static world body"
@@ -550,7 +596,7 @@ def render_npz_to_dnrec(env_name, source, out_dnrec, *, kinematic_reference=Fals
     write_dnrec(out_dnrec, pose, qvel, mtu_poly, activation, contact, bodies, dt,
                 scene=scene_name or scene, qpos=qpos, lce_source=lce_source, ground_half_extent=ground_half,
                 model=jm, provenance=prov, z=_opt("z"), tau=_opt("tau"), act=_opt("action"), reward=_opt("reward"),
-                caption=caption, ground_rgba=ground_rgba)
+                muscle_force=_opt("muscle_force"), contact_body=data.get("contact_body"), caption=caption, ground_rgba=ground_rgba)
     return dict(scene=scene, frames=T, bodies=nb, muscles=int(mtu_poly.shape[1]),
                 contacts=int(contact.shape[1] if contact.ndim > 1 else 0), dt=dt,
                 fps=int(round(1 / dt)), x_range=float(px.max() - px.min()), ground_half=float(ground_half),

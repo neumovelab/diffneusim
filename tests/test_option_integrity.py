@@ -32,17 +32,40 @@ CODE = r'''
 import json
 import torch.utils.cpp_extension as ce
 calls = []
-class Ext:   # torch's build stubbed: nothing is compiled; the stub reports the Newton cap and substeps its flags ask for
+class Ext:   # torch's build stubbed: nothing is compiled; the stub reports the Newton cap, fibre solve, substeps and capacity its flags ask for
     def __init__(self, k):   # (load_ext's readback; without a substep flag, the law's substeps, as a real build reads them from its header)
         cap = [f.split("=", 1)[1] for f in k["extra_cuda_cflags"] if f.startswith("-DD16_X14_ITERATIONS=")]
         self.cap = int(cap[0]) if cap else 6
+        ft = [f.split("=", 1)[1] for f in k["extra_cuda_cflags"] if f.startswith("-DD16_X14_FIBRE_TOL=")]
+        fi = [f.split("=", 1)[1] for f in k["extra_cuda_cflags"] if f.startswith("-DD16_X14_FIBRE_ITERS=")]
+        self.fibre = (float(ft[0]), int(fi[0])) if ft else (0.0, 0)
         ts = [f.split("=", 1)[1] for f in k["extra_cuda_cflags"] if f.startswith("-DD16_X14_TIMESTEP=")]
         ns = [f.split("=", 1)[1] for f in k["extra_cuda_cflags"] if f.startswith("-DD16_X14_NSUB=")]
         self.sub = (float(ts[0]), int(ns[0])) if ts else None
+        nc = [int(f.split("=", 1)[1]) for f in k["extra_cuda_cflags"] if f.startswith("-DD16_X14_NC=")]
+        nr = [int(f.split("=", 1)[1]) for f in k["extra_cuda_cflags"] if f.startswith("-DD16_X14_NR=")]
+        self.cap_cr = (nc[0], nr[0]) if nc else (64, 255)
+        ii = [int(f.split("=", 1)[1]) for f in k["extra_cuda_cflags"] if f.startswith("-DD16_X14_IMPACT_ITERS=")]
+        it = [float(f.split("=", 1)[1]) for f in k["extra_cuda_cflags"] if f.startswith("-DD16_X14_IMPACT_TOL=")]
+        self.imp = (ii[0] if ii else 20000, it[0] if it else 0.0)
+        im = [float(f.split("=", 1)[1]) for f in k["extra_cuda_cflags"] if f.startswith("-DD16_X14_IMPACT_MERGE_TOL=")]
+        self.merge = im[0] if im else 0.0
+    def capacity(self):
+        return list(self.cap_cr)
+    def impact_iterations(self):
+        return self.imp[0]
+    def impact_tolerance(self):
+        return self.imp[1]
+    def impact_merge_tolerance(self):
+        return self.merge
     def newton_iterations(self):
         return self.cap
     def law_iterations(self):
         return 6
+    def fibre_tolerance(self):
+        return self.fibre[0]
+    def fibre_iterations(self):
+        return self.fibre[1]
     def timestep(self):
         from diffneusim.engine import engine14 as E
         return self.sub[0] if self.sub else E.DT_LAW
@@ -110,6 +133,7 @@ def _copy_of(tmp_path, body, option, name="opt"):
 
 
 @pytest.mark.parametrize("case, option, body, flag", [
+    ("capacity", {"nconmax": 128, "njmax": 511}, BODY, "-DD16_X14_NC=128"),
     ("another body", None, "M290C-SRC", None),
 ])
 def test_each_compile_time_option_changes_the_name(default, tmp_path, case, option, body, flag):
@@ -126,7 +150,7 @@ def test_substeps_from_the_model_file_change_the_name(default, tmp_path):
     """the control step's substeps (a model file's option block, their only way in): their flags reach the build, change its name and
     are the flags the name hashes; the build's substep readback is checked against them (load_ext)"""
     p = str(tmp_path / "M356C-SRC_sub4.dnmodel")
-    r = run(pre=f'from diffneusim.model import write_model; write_model({p!r}, "M356C-SRC", {{"timestep": 0.0025, "nsub": 4}})', body=p)
+    r = run(pre=f'from diffneusim.objects import write_model; write_model({p!r}, "M356C-SRC", option={{"timestep": 0.0025, "nsub": 4}})', body=p)
     assert r["name"] != default["name"] and r["hashed"] == r["flags"]
     assert "-DD16_X14_TIMESTEP=0.0025" in r["flags"] and "-DD16_X14_NSUB=4" in r["flags"]
     assert not any(f.startswith(("-DD16_X14_TIMESTEP=", "-DD16_X14_NSUB=")) for f in default["flags"])
@@ -171,8 +195,8 @@ def test_a_different_value_is_refused():
 
 
 def test_compile_time_change_after_import_is_refused():
-    err = run(post='O.set(X14_ITERATIONS="12")', ok=False)
-    assert "could not take effect" in err and "X14_ITERATIONS" in err
+    err = run(post='O.set(X14_CAPACITY="128/511")', ok=False)
+    assert "could not take effect" in err and "X14_CAPACITY" in err
     err = run(post='O.set(X14_VARIANT="e0")', ok=False)
     assert "could not take effect" in err and "X14_VARIANT" in err
     run(post='O.set(X14_VARIANT="mm")')   # its default, the value the engine read: no change
@@ -188,18 +212,19 @@ def test_fibre_count_from_the_model_file(default, tmp_path):
 
 
 def test_reset_from_the_model_file(tmp_path):
-    """the reset's schedule and its precision from the model file: on a Millard case X14_MILLARD_EQUIL_SCHEDULE and X14_MILLARD_RESET_F32,
-    m.opt carrying them; m.opt is read-only; the schedule and reset_f32 are a Millard case's"""
+    """the reset's schedule and its precision from the model file: on a Millard case X14_MILLARD_EQUIL_SCHEDULE and X14_MILLARD_RESET_F32
+    (the Geyer case's X14_EQUIL_SCHEDULE left unset), m.opt carrying them; m.opt is read-only; reset_f32 is a Millard case's"""
     p, pre = _copy_of(tmp_path, BODY, {"reset_schedule": [[8, 0.002]], "reset_f32": True})
     r = run(pre=pre, body=p, post="assert (m.opt.reset_schedule, m.opt.reset_f32, m.opt.reset_rounds) == (((8, 0.002),), True, 8), m.opt")
     assert r["options"]["X14_MILLARD_EQUIL_SCHEDULE"] == "8:0.002" and r["options"]["X14_MILLARD_RESET_F32"] == "1"
+    assert "X14_EQUIL_SCHEDULE" not in r["options"]
     p, pre = _copy_of(tmp_path, BODY, {"reset_rounds": 4}, "rounds")
     assert run(pre=pre, body=p, post="assert m.opt.reset_rounds == 4, m.opt")["options"]["X14_MILLARD_RESET_F32"] == "0"
     err = run(post="m.opt.reset_rounds = 4", ok=False)
     assert "m.opt.reset_rounds = 4: the model's settings are read-only" in err, err[-2000:]
     p, pre = _copy_of(tmp_path, "G356-SRC", {"reset_schedule": [[8, 0.1]], "reset_f32": True})
     err = run(pre=pre, body=p, ok=False)
-    assert "option reset_schedule is a Millard case's" in err, err[-2000:]
+    assert "option reset_f32 is a Millard case's" in err, err[-2000:]
 
 
 def test_floor_from_the_model_file(tmp_path):
@@ -222,7 +247,9 @@ def test_settings_outside_the_model_file_are_refused(tmp_path):
     assert "ENGINE14_KFIB='8' is set, but" in err and "fibre_newton_iters" in err, err[-2000:]
     p, pre = _copy_of(tmp_path, BODY, {"fibre_newton_iters": 8})
     assert run(pre=pre + '; O.set(ENGINE14_KFIB="8")', body=p)["kfib"] == 8
-    for name, value, key in (("X14_MILLARD_EQUIL_SCHEDULE", "8:0.002", "reset_schedule"), ("X14_MILLARD_RESET_F32", "1", "reset_f32")):
+    for name, value, key in (("X14_MILLARD_EQUIL_SCHEDULE", "8:0.002", "reset_schedule"), ("X14_MILLARD_RESET_F32", "1", "reset_f32"),
+                             ("X14_EQUIL_SCHEDULE", "8:0.1", "reset_schedule"), ("X14_CAPACITY", "128/511", "nconmax"),
+                             ("X14_LANE_WORLD", "1", "lane_world")):
         err = run(pre=f"O.set({name}={value!r})", ok=False)
         assert f"{name}={value!r} is set, but" in err and key in err, (name, err[-2000:])
     for field, value, key in (("fibre_newton_iters", 8, "fibre_newton_iters"), ("reset_rounds", 4, "reset_rounds"),
@@ -239,12 +266,15 @@ def test_settings_outside_the_model_file_are_refused(tmp_path):
 def test_settings_record_every_option(tmp_path):
     """dn.settings(m): every key of the option block with the value the run uses (the defaults filled in), and the model it came from"""
     from diffneusim.model import OPTION_KEYS
-    p, pre = _copy_of(tmp_path, BODY, {"fibre_newton_iters": 8, "rom_knee": "refsafe"})
+    p, pre = _copy_of(tmp_path, BODY, {"fibre_newton_iters": 8, "rom_knee": "refsafe", "nconmax": 128, "njmax": 511})
     s = run(pre=pre, body=p)["settings"]
     assert sorted(s["option"]) == sorted(OPTION_KEYS) and s["model_file"] == p and s["body"] == BODY and "precision" not in s
-    assert s["option"] == dict(iterations=6, fibre_newton_iters=8, timestep=0.002, nsub=5, fk_compile=True, fk_pointwise=True,
-                               twist_compile=True, rom_knee="refsafe", reset_rounds=8, reset_schedule=None, reset_f32=False,
-                               floor=None), s["option"]
+    assert s["option"] == dict(iterations=6, fibre_newton_iters=8, fibre_tolerance=None, fibre_iterations=None, activation_smoothing=None,
+                               activation_integrator="euler",
+                               impact_iterations=None, impact_tolerance=None, impact_merge_tol=None, timestep=0.002, nsub=5, control_timestep=0.01,
+                               density=None, fk_compile=True, fk_pointwise=True, twist_compile=True, rom_knee="refsafe", nconmax=128,
+                               njmax=511, reset_rounds=8, reset_schedule=None, reset_f32=False, floor=None, muscle_read=False,
+                               lane_world=False), s["option"]
 
 # ---- 5. every option-like name the package names is one the engine reads, or says what else it is ----
 # an option-like name: X14_*, DN_*, D16_*, ENGINE14_*, FULLBODY_*, SOFT14_*, SOFT_CAPI_* in the package's code, docstrings, comments,

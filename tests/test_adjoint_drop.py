@@ -160,7 +160,7 @@ def test_flag_dump(sim, tmp_path):
 
 @gpu
 def test_overflow_is_droppable(sim):
-    """a bad record (4) of a world whose record overflowed the contact capacity is dropped and recorded (a training run's failure: a world's
+    """a bad record (4) of a world whose record overflowed the contact capacity is dropped and recorded (a world's
     contacts went from 2 to 64 within one step); without the overflow bit it is refused (test_bad_record_is_not_droppable)"""
     dn, m, d, _ = sim
     tape = dn.Tape(m, d, horizon=H, on_adjoint_flag="drop_world", max_dropped=5)

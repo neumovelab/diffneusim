@@ -40,8 +40,8 @@ def decode(rec, h):
     out["conJ"] = a[h["conJ"]:h["conJ"] + nc * 3 * kd].reshape(nc, 3, kd)[:ncon]
     dw = u[h["condof"]:h["condof"] + (nc * kd + 3) // 4]
     out["condof"] = ((dw[:, None] >> (8 * np.arange(4))) & 255).reshape(-1)[:nc * kd].reshape(nc, kd)[:ncon]
-    m = u[h["conmeta"]:h["conmeta"] + nc][:ncon]
-    out.update(con_pair=m & 511, con_slot=(m >> 9) & 7, con_condim=(m >> 12) & 3, con_row0=(m >> 16) & 255,
+    m = u[h["conmeta"]:h["conmeta"] + nc][:ncon]   # row0: bits 16-23, and the larger capacity's high bits 29-30 (hand.h; 0 otherwise)
+    out.update(con_pair=m & 511, con_slot=(m >> 9) & 7, con_condim=(m >> 12) & 3, con_row0=((m >> 16) & 255) | ((m >> 29) & 3) << 8,
                con_nd=(m >> 24) & 31, con_mu=a[h["conmu"]:h["conmu"] + ncon])
     rm = u[h["rowmeta"]:h["rowmeta"] + nr][:nefc]
     out.update(aref=a[h["aref"]:h["aref"] + nefc], D=a[h["efcD"]:h["efcD"] + nefc], row_type=rm & 3,

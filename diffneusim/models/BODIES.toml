@@ -1,7 +1,9 @@
 # The shipped bodies. For each: its body file, the engine build of it (tag: core/soft/gpu/generated/body_<tag>.cuh, the D16_BODY a run
-# sets) and its muscle case (case.json + case.bin: the engine's muscle tables). The tags are the ones the paper's runs and gates used (the
-# task files' D16_BODY); floors lists a body's other contact-floor builds. The Millard 356 bodies compile the G356 build
-# (the same skeleton, paths and contact law) and differ in their case. models/MANIFEST.toml lists every file with its sha256.
+# sets), its muscle case (case.json + case.bin: the engine's muscle tables), and optional [<body>.build] generator levers (row_cf,
+# mus_split, mus_fill, mus_w2, up_sweep; the same build description an outside body directory carries in body.toml). The tags are the ones
+# the paper's runs and gates used (the task files' D16_BODY); floors lists a body's other contact-floor builds. The Millard 356 bodies
+# compile the G356 build (the same skeleton, paths and contact law) and differ in their case. models/MANIFEST.toml lists every file with
+# its sha256.
 
 [M290C-SRC]
 model = "fullbody_contact_spinecoupled_armless_ball_lspine_millard_stickspin_wrapvia_mtp60k25_trunkfix_toepair_n1_src.dnmodel"
@@ -33,7 +35,7 @@ case = "cases/M356R-SRC"
 [G356-SRC]
 model = "fullbody_contact_spinecoupled_fusedhand_ball_lspine_girdle_osimeq_stickspin_wrapvia_mtp60k25_trunkfix_calf2_pe_toepair_flsrc_n1.dnmodel"
 tag = "a944653edd64_mmfloor"
-floors = ["a944653edd64_mmfloor_rampsb3l_n6t12"]   # the ramped floor of the paper's Geyer imitation runs (s2-s4), the M356 bodies' build
+floors = ["a944653edd64_mmfloor_rampsb3l_n6t12"]   # the ramped floor of the paper's Geyer imitation runs, the M356 bodies' build
 case = "cases/G356-SRC"
 
 [M416C-SRC]
@@ -41,10 +43,24 @@ model = "fullbody_contact_spinecoupled_ball_lspine_girdle_millard_stickspin_wrap
 tag = "a1e8b196b2cd_mmfloor_rampsb3l_n6t12"
 case = "cases/M416C-SRC"
 
+[M416C-SRC.build]
+row_cf = true
+mus_split = [10, 6]
+mus_fill = true
+mus_w2 = true
+up_sweep = true
+
 [G416]
 model = "fullbody_contact_spinecoupled_ball_lspine_girdle_osimeq_stickspin_wrapvia_mtp60k25_trunkfix_calf2_pe_toepair_flsrc_n1.dnmodel"
 tag = "62f77a4bb16b_mmfloor"
 case = "cases/G416"
+
+[G416.build]
+row_cf = true
+mus_split = [10, 6]
+mus_fill = true
+mus_w2 = true
+up_sweep = true
 
 [UNITREE-G1]
 model = "unitree_g1.dnmodel"

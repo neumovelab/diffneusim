@@ -12,6 +12,7 @@
 // collide14 dispatches it and leaves every other type pair to collide.h's collide (the G1's colliders, unchanged), so the G1
 // build does not see this file.
 #include "../collide.h"
+#include "../../diff/dual.h"
 
 namespace js::soft::x14 {
 
@@ -52,6 +53,81 @@ DN_HOST_DEVICE int plane_ellipsoid(PreContact<S>* con, P margin, V3<S> pos1, V3<
   const S h = S(-0.5) * dist;
   con[0].pos = V3<S>{v[0] + z1.x * h, v[1] + z1.y * h, v[2] + z1.z * h};
   con[0].normal = z1;
+  con[0].tangent = V3<S>{S(0), S(0), S(0)};
+  con[0].slot = 0;
+  return 1;
+}
+
+// the value of a scalar without its derivative: the scalar itself, a Dual's value as a constant; and the value's type
+template <class S> DN_HOST_DEVICE S detach(S x) { return x; }
+template <class S, int N> DN_HOST_DEVICE diff::Dual<S, N> detach(diff::Dual<S, N> x) { return diff::Dual<S, N>(x.v); }
+template <class S> struct ValueType { using type = S; };
+template <class S, int N> struct ValueType<diff::Dual<S, N>> { using type = S; };
+
+constexpr int kGeomSphere = 2;   // mjGEOM_SPHERE
+
+// sphere g1 (centre pos1, radius r1) against ellipsoid g2 (position pos2, row-major rotation R2, semi-axes size2). Not one of
+// MuJoCo's primitives: MuJoCo 3.16.0 collides this pair through its convex path; this is the exact geometry that path
+// approximates (on 400 random sphere-foot placements it agrees with MuJoCo 3.16.0 within 1.1e-10 m in dist, 3.5e-4 degrees in the
+// normal and 0.6 um in pos; tests/test_sphere_ellipsoid.py). The ellipsoid point nearest the sphere's centre p (in the
+// ellipsoid's frame) is y_i = a_i^2 p_i / (a_i^2 + t), t the root of F(t) = sum (a_i p_i / (a_i^2 + t))^2 - 1 (decreasing and
+// convex for t > -min a_i^2; Newton from t = 0, where F > 0 for a centre outside, rises monotonically to the root). A final
+// Newton step from the converged value as a constant gives t's derivative by the implicit function theorem, dt = -F_p dp / F_t,
+// for any scalar (Dual included). MuJoCo's conventions: one contact, dist = |p - y| - r1, the normal from the sphere to the
+// ellipsoid, pos the midpoint between the surfaces, a zero tangent. A centre inside the ellipsoid (a penetration past the
+// sphere's radius) is refused: on the host by the assert below; on the device, where asserts compile out, by returning -1, which
+// the objects' COLLIDE (gpu/objx14.cuh l2obj_world) turns into the world's overflow (held and flagged as a capacity overflow is).
+template <class S, class P = double>
+DN_HOST_DEVICE int sphere_ellipsoid(PreContact<S>* con, P margin, V3<S> pos1, P r1, V3<S> pos2, const S* R2, const P* size2) {
+  using so3::js_sqrt;
+  using V = typename ValueType<S>::type;
+  const V tol2 = sizeof(V) == 4 ? V(1e-12) : V(1e-28);   // Newton stops at |step| < 1e-6 (float) or 1e-14 (double) x (1 + |t|)
+  const S d[3] = {pos1.x - pos2.x, pos1.y - pos2.y, pos1.z - pos2.z};
+  S p[3];   // the centre in the ellipsoid's frame: R2^T d
+  for (int i = 0; i < 3; ++i) p[i] = R2[i] * d[0] + R2[3 + i] * d[1] + R2[6 + i] * d[2];
+  const S a2[3] = {S(size2[0] * size2[0]), S(size2[1] * size2[1]), S(size2[2] * size2[2])};
+  const S ap[3] = {S(size2[0]) * p[0], S(size2[1]) * p[1], S(size2[2]) * p[2]};
+  // F and F' at t
+  auto F = [&](S t, S* dF) {
+    S f = S(-1), g = S(0);
+    for (int i = 0; i < 3; ++i) {
+      const S q = ap[i] / (a2[i] + t);
+      f = f + q * q;
+      g = g - S(2) * q * q / (a2[i] + t);
+    }
+    *dF = g;
+    return f;
+  };
+  S dF;
+#if defined(__CUDA_ARCH__)
+  if (F(S(0), &dF) <= V(0)) return -1;   // the centre inside (a non-number goes on as before)
+#else
+  JS_DEVICE_ASSERT(F(S(0), &dF) > V(0) && "sphere_ellipsoid: the sphere's centre is inside the ellipsoid");
+#endif
+  S t = S(0);
+  bool done = false;
+  for (int it = 0; it < 64 && !done; ++it) {
+    const S f = F(t, &dF);
+    const S step = f / dF;
+    t = t - step;
+    done = step * step < (V(1) + t * t) * tol2;   // false for a non-number: refused below
+  }
+  JS_DEVICE_ASSERT(done && "sphere_ellipsoid: Newton did not converge in 64 steps");
+  const S t0 = detach(t);
+  t = t0 - F(t0, &dF) / dF;   // the converged value, its derivative by the implicit function theorem
+  S y[3], v[3];
+  for (int i = 0; i < 3; ++i) y[i] = a2[i] * p[i] / (a2[i] + t);
+  for (int i = 0; i < 3; ++i) v[i] = y[i] - p[i];   // from the centre to the ellipsoid, ellipsoid frame
+  const S len = js_sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+  const S dist = len - S(r1);
+  if (dist > S(margin)) return 0;
+  const S inv = S(1) / len;
+  const V3<S> n{(R2[0] * v[0] + R2[1] * v[1] + R2[2] * v[2]) * inv, (R2[3] * v[0] + R2[4] * v[1] + R2[5] * v[2]) * inv,
+                (R2[6] * v[0] + R2[7] * v[1] + R2[8] * v[2]) * inv};
+  con[0].dist = dist;
+  const S h = S(r1) + S(0.5) * dist;
+  con[0].pos = V3<S>{pos1.x + n.x * h, pos1.y + n.y * h, pos1.z + n.z * h};
+  con[0].normal = n;
   con[0].tangent = V3<S>{S(0), S(0), S(0)};
   con[0].slot = 0;
   return 1;
@@ -300,8 +376,6 @@ DN_HOST_DEVICE int ellipsoid_box(PreContact<S>* con, P margin, const GeomPose<S>
   return 1;
 }
 
-// the 14x's collider dispatch: plane-ellipsoid and the static boxes here, every other pair collide.h's (t1 <= t2: the plane is
-// geom 1; a box is geom 1 of its pair whatever geom 2's type). hold: the reverse's recorded slot (box pairs only; see kHoldMargin)
 // the forward's box broad phase: every point of geom 2 lies within its bounding radius rb of its centre (sphere r, capsule L + r,
 // ellipsoid its largest semi-axis), so a centre farther than margin + rb outside the box excludes any contact (exact and
 // conservative; kBoxCullSlack covers rounding). A box pair is then skipped before the narrow phase: the feet are near at most one
@@ -355,9 +429,20 @@ DN_HOST_DEVICE int collide_held(PreContact<S>* con, int t1, const GeomPose<S>& g
   return collide<S, P>(con, big, t1, g1, size1, t2, g2, size2);   // one candidate (slot 0): plane-sphere, sphere-sphere, sphere-capsule
 }
 
+// the 14x's collider dispatch: plane-ellipsoid, sphere-ellipsoid and the static boxes here, every other pair collide.h's (t1 <= t2:
+// the plane or the sphere is geom 1; a box is geom 1 of its pair whatever geom 2's type); the contacts' count, or -1 on the device for
+// sphere_ellipsoid's refusal. hold: the reverse's recorded slot (see kHoldMargin). The sphere-ellipsoid case is an
+// object's pair (a shipped body has no sphere against an ellipsoid), so device code compiles it only in the objects build: in a
+// build without objects its never-taken branch still changed how nvcc compiled the kernels that inline this dispatch (k_pre14,
+// k_adj14), and under -fmad=true one float32 dot product of collide.h's capsule_capsule became a fused multiply-add, which moved
+// float32 results off the previous release's bits. Host code keeps it: the CPU reference collides objects at run time, and its
+// builds (-O2, no FMA) are not affected.
 template <class S, class P = double>
 DN_HOST_DEVICE int collide14(PreContact<S>* con, P margin, int t1, const GeomPose<S>& g1, const P* size1, int t2,
                                    const GeomPose<S>& g2, const P* size2, int hold = -1) {
+#if defined(D16_X14_OBJ) || !defined(__CUDA_ARCH__)
+  if (t2 == kGeomEllipsoid && t1 == kGeomSphere) return sphere_ellipsoid<S, P>(con, margin, g1.p, size1[0], g2.p, g2.R, size2);
+#endif
 #if D16_X14_BOXES
   if (t1 == kGeomBox) {
     if (hold < 0 && box_pair_far<S, P>(g1, size1, t2, g2.p, size2, margin)) return 0;   // (the forward's broad phase)

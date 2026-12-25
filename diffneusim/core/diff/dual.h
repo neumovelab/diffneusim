@@ -81,6 +81,7 @@ template <class S, int N> DN_HOST_DEVICE bool operator>(Dual<S, N> a, S b) { ret
 template <class S, int N> DN_HOST_DEVICE bool operator>=(Dual<S, N> a, Dual<S, N> b) { return a.v >= b.v; }
 template <class S, int N> DN_HOST_DEVICE bool operator>=(Dual<S, N> a, S b) { return a.v >= b; }
 template <class S, int N> DN_HOST_DEVICE bool operator<=(Dual<S, N> a, S b) { return a.v <= b; }
+template <class S, int N> DN_HOST_DEVICE bool operator<=(Dual<S, N> a, Dual<S, N> b) { return a.v <= b.v; }
 
 // --- math (chain rule). In js::diff so ADL on a Dual arg finds them; the engine
 // calls these unqualified (so3.h is inside js::so3; force.h via `using namespace

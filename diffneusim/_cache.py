@@ -27,9 +27,20 @@ def compiler(cxx):
     return [os.path.realpath(path), ver]
 
 
+def publish(tmp, lib):
+    """give the finished build tmp (on the same file system) the name lib, unless another process has named its own meanwhile. That one stays:
+    a process may have it loaded, and where the cache is on a network file system, replacing a library that another machine has loaded ends
+    the process there with a bus error."""
+    try:
+        os.link(tmp, lib)
+    except FileExistsError:
+        pass   # the same sources, flags and compiler: the other build is this one
+    os.remove(tmp)
+
+
 def build_lib(kind, name, sources, cmd):
     """build sources[0] (its includes in the tag) with cmd + ["-o", out] into <root>/<kind>/<tag>/<name> once; return the library path.
-    cmd[0] is the compiler. The build lands under a temporary name and is renamed, so parallel first runs never load a partial file."""
+    cmd[0] is the compiler. The build lands under a temporary name first (publish), so parallel first runs never load a partial file."""
     from diffneusim._paths import ROOT
     from diffneusim.engine import build_tag as BT
     tag = BT.tag(ROOT, sources, list(cmd[1:]) + compiler(cmd[0]))
@@ -38,5 +49,5 @@ def build_lib(kind, name, sources, cmd):
         lib.parent.mkdir(parents=True, exist_ok=True)
         tmp = lib.with_name(f"{name}.{os.getpid()}.tmp")
         subprocess.run(list(cmd) + ["-o", str(tmp)], check=True)
-        os.replace(tmp, lib)
+        publish(tmp, lib)
     return lib

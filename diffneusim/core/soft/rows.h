@@ -22,7 +22,7 @@ struct SoftPair {
 };
 struct SoftJoint { int dof, qadr; bool limited; double range[2], solref[2], solimp[5], margin; };
 
-enum RowType { kRowLimit = 3, kRowFrictionless = 5, kRowPyramidal = 6 };   // mjtConstraint (mjtype.h:538-548, 3.16.0)
+enum RowType { kRowLimit = 3, kRowFrictionless = 5, kRowPyramidal = 6, kRowElliptic = 7 };   // mjtConstraint (mjtype.h:538-548, 3.16.0)
 
 // one contact (the rows' source), MuJoCo's mjContact fields the law reads
 template <class S> struct SoftContact {

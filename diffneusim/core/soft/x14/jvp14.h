@@ -31,8 +31,6 @@ template <class S, int N> Dual<S, N> cos(Dual<S, N> a) { return js_cos(a); }
 template <class S, int N> Dual<S, N> exp(Dual<S, N> a) { return js_exp(a); }
 template <class S, int N> Dual<S, N> sqrt(Dual<S, N> a) { return js_sqrt(a); }
 template <class S, int N> Dual<S, N> atan2(Dual<S, N> y, Dual<S, N> x) { return js_atan2(y, x); }
-// limexp compares two Duals with <= (dual.h has Dual <= S only); the branch is the value's, as every Dual comparison
-template <class S, int N> bool operator<=(Dual<S, N> a, Dual<S, N> b) { return a.v <= b.v; }
 }  // namespace js::diff
 
 namespace js::soft::x14 {
@@ -54,7 +52,7 @@ template <int K> void seed_q14(const Model14& m, const double* q, const double* 
       double r[4];
       quat_mul(qq, dl, r);
       for (int j = 0; j < 4; ++j) qd[qo + j].d[k] = 0.5 * r[j];
-    } else if (bd.jtype == kHinge && bd.master_dadr < 0) {
+    } else if ((bd.jtype == kHinge || bd.jtype == kSlide) && bd.master_dadr < 0) {   // additive
       qd[bd.qadr].d[k] = t[bd.dadr];
     }
   }
@@ -73,7 +71,7 @@ template <int K> void tangent_q14(const Model14& m, const std::vector<D14<K>>& q
       double r[4];
       quat_mul(cq, dq, r);
       for (int j = 0; j < 3; ++j) t[vo + j] = 2.0 * r[1 + j];
-    } else if (bd.jtype == kHinge && bd.master_dadr < 0) {
+    } else if ((bd.jtype == kHinge || bd.jtype == kSlide) && bd.master_dadr < 0) {   // additive
       t[bd.dadr] = qd[bd.qadr].d[k];
     }
   }
@@ -108,7 +106,7 @@ JvpFlags14 substep_jvp14(const Model14& m, std::vector<D14<K>>& qpos, std::vecto
   for (int i = 0; i < nv; ++i) assert(res.qacc[i] == w1[i] && "substep_jvp14: the re-solve reproduces the substep's a*");
   fl.ncon = st.ncon; fl.nefc = st.nefc; fl.niter = st.niter; fl.nlim = st.nlim;
   // --- Dual: kinematics, M, bias, passive, contacts, rows
-  std::vector<BodyState<D>> X;
+  std::vector<Pose14<D>> X;
   fk(m, qpos.data(), X);
   std::vector<D> M, bD, pD;
   mass(m, X, M);

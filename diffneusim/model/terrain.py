@@ -19,8 +19,8 @@ The build writes three files beside the base body's (models/derived/<law>_<SUFFI
 x14_soft_<...>_<SUFFIX>.cuh and body_<tag>_<SUFFIX>.cuh) and registers the new tag in the body's `floors` (models/BODIES.toml) and its
 law in models/MANIFEST.toml. The x14 header is the base body's with its geom and pair tables extended (NG, NPR, GBody, GType, PG1, PG2,
 PCondim, the pairs' support tables SupOff, SupDof, SentOff, SentE, SentSign: a new pair's support is its floor pair's, the box being
-static like the floor) and kValues's geom blocks (inserted at the end of O_GEOM) and pair blocks (appended, O_PAIR being the last
-block). The support tables' __constant__ copies are dropped: no device code reads them (the L2 reads the __device__ copies), and with
+static like the floor), kValues's geom blocks (inserted at the end of O_GEOM) and pair blocks (appended, O_PAIR being the last
+block) and the timestep option's kPairSol. The support tables' __constant__ copies are dropped: no device code reads them (the L2 reads the __device__ copies), and with
 the extra pairs they would pass the 64 KB of constant memory. The header defines D16_BODY_BOXES, the only builds that compile the box
 colliders (collide14.h D16_X14_BOXES): every other body's kernels are the original code.
 """
@@ -37,6 +37,7 @@ MODELS, GEN = ROOT / "models", ROOT / "core" / "soft" / "gpu" / "generated"
 DEFAULT_PAIR_BODIES = ("calcn_r", "toes_r", "tibia_r", "calcn_l", "toes_l", "tibia_l")
 GEOM_BOX = 6
 GEOM_W, PAIR_W = 15, 10                     # kValues block widths: a geom (size 3, pos 3, R 9), a pair (mu, margin, gap, K, B, solimp 5)
+SOL_W = 7                                   # kPairSol's row per pair: solref 2, solimp 5 (the timestep option's refsafe)
 _NO_CONSTANT = ("SupOff", "SupDof", "SentOff", "SentE", "SentSign")
 
 
@@ -149,6 +150,11 @@ def make_x14_terrain(base_text, base_law, law, clone, new_name, law_file):
     t = re.sub(r"constexpr int O_PAIR = \d+;", f"constexpr int O_PAIR = {O['O_PAIR'] + GEOM_W * nbox};", t)
     t, k = re.subn(r"NVALS = \d+;", f"NVALS = {len(V2)};", t)
     assert k == 1
+    ms = re.search(r"constexpr double kPairSol\[(\d+)\] = \{(.*?)\};", t, re.S)
+    S = [x.strip() for x in ms.group(2).split(",")]
+    assert len(S) == int(ms.group(1)) == SOL_W * np0, "kPairSol: solref 2 and solimp 5 per pair"
+    S += [x for c in clone for x in S[SOL_W * c:SOL_W * (c + 1)]]
+    t = t[:ms.start()] + f"constexpr double kPairSol[{len(S)}] = {{" + ", ".join(S) + "};" + t[ms.end():]
     old = re.search(r"namespace (x14_soft_\w+) \{", t).group(1)
     t = t.replace(old, new_name)
     t, k = re.subn(r"^// GENERATED from .*$", lambda _m: f"// GENERATED from {law_file} by diffneusim.model.terrain from the base header {old}.cuh "

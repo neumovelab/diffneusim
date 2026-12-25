@@ -13,7 +13,8 @@
 // The model is read only from the value array V (the generated kValues layout: O_DAMP, O_SPRING (k, rest), O_ROM (lo 3, hi 3,
 // d_lim 3, exp_a, exp_w, beta)) and the generated tables (k* on the host, c* on the device, through X14T). Outputs ACCUMULATE.
 // The generated model header must be included and D16_X14_NS defined first (as for kp14.cuh).
-// Test hook (gate builds only): -DX14ADJ_PLANT=1 drops the ball_rom's velocity (srelu damping) term from the VJP's Dual.
+// Test hooks (gate builds only): -DX14ADJ_PLANT=1 drops the ball_rom's velocity (srelu damping) term from the VJP's Dual; 43 drops the
+// hinges' exponential springs from the VJP.
 #include "diffneusim/macros.h"
 #include "../../diff/dual.h"
 #include "../../math/so3.h"
@@ -28,6 +29,9 @@
 namespace d16 {
 namespace x14adj {
 namespace MD = D16_X14_NS;
+#if defined(D16_BODY_BALLS)
+static_assert(MD::NROM >= 0 && MD::NROM <= 31, "ball_rom count is in 0..31");
+#endif
 
 // a generated table: the __constant__ copy on the device, the constexpr one on the host
 #ifndef X14T
@@ -68,6 +72,24 @@ template <class T, class S> DN_HOST_DEVICE inline S x14_limexp(S x, T a, T w, T 
   if (x14val(u) <= knee) return a * js_exp(u);
   return a * js_exp(knee) * (T(1) + (u - knee));
 }
+#if defined(D16_BODY_BALLS)
+constexpr bool x14_rom_bodies_ok() {
+  if (MD::NROM < 0 || MD::NROM > 31) return false;
+  for (int r = 0; r < MD::NROM; ++r) {
+    const int b = MD::kRomBody[r];
+    if (b <= 0 || b >= MD::NB || MD::kJtype[b] != 1 || MD::kDadr[b] != MD::kRomDadr[r] || MD::kQadr[b] != MD::kRomQadr[r]) return false;
+  }
+  return true;
+}
+static_assert(x14_rom_bodies_ok(), "ball_rom bodies match the generated ball table");
+template <class T> DN_HOST_DEVICE inline T x14_rom_knee(const T* V, int r) {
+  using std::log;
+  const T* rv = V + MD::O_ROM + 12 * r;
+  const T iw = V[MD::O_BIW + 2 * X14T(RomBody)[r] + 1], h = T(D16_X14_H(MD));
+  const T k = log(rv[10] / (T(4) * rv[9] * iw * h * h));
+  return k < T(12) ? k : T(12);
+}
+#else
 constexpr int x14_rom_body(int r) {
   for (int b = 1; b < MD::NB; ++b)
     if (MD::kJtype[b] == 1 && MD::kDadr[b] == MD::kRomDadr[r]) return b;
@@ -81,6 +103,7 @@ template <class T> DN_HOST_DEVICE inline T x14_rom_knee(const T* V, int r) {
   const T k = log(rv[10] / (T(4) * rv[9] * iw * h * h));
   return k < T(12) ? k : T(12);
 }
+#endif
 #else
 template <class T, class S> DN_HOST_DEVICE inline S x14_limexp(S x, T a, T w) {
   using js::so3::js_exp;
@@ -133,6 +156,48 @@ DN_HOST_DEVICE inline void x14_ball_rom_eval(const T* rv, const S* quat, const S
   for (int i = 0; i < 3; ++i) tau[i] = tau[i] + E[i] * sk[0] + E[3 + i] * sk[1] + E[6 + i] * sk[2];
 }
 
+#if defined(D16_BODY_HINGE_EXP)   // the hinges' exponential springs (kp14 hinge_exp, law14.h hinge_exp_force): V + O_HEXP + 9 k
+#if !defined(D16_ROM_KNEE_REFSAFE)
+template <class T, class S> DN_HOST_DEVICE inline S x14_limexp(S x, T a, T w, T knee) {   // the refsafe build's x14_limexp, above
+  using js::so3::js_exp;
+  const S u = x / w;
+  if (x14val(u) <= knee) return a * js_exp(u);
+  return a * js_exp(knee) * (T(1) + (u - knee));
+}
+#endif
+template <class T> DN_HOST_DEVICE inline T x14_hinge_knee(T a, T w, T iw) {
+  using std::log;
+  const double h = double(D16_X14_H(MD));   // in double, as kp14.cuh hinge_knee and law14.h exp_knee14
+  const double k = log(double(w) / (4.0 * double(a) * double(iw) * h * h));
+  return T(k < 12.0 ? k : 12.0);
+}
+// the spring's moment at angle q: per term (sigma, a, w, theta) at hv[4 t], the dof's invweight0 at hv[8]. S = T or Dual<T, 1>
+template <class T, class S> DN_HOST_DEVICE inline S x14_hinge_exp_eval(const T* hv, S q) {
+  S f = S(T(0));
+  for (int t = 0; t < 2; ++t) {
+    const T sg = hv[4 * t], a = hv[4 * t + 1], w = hv[4 * t + 2], th = hv[4 * t + 3];
+    f = f - sg * x14_limexp(sg * (q - th), a, w, x14_hinge_knee(a, w, hv[8]));
+  }
+  return f;
+}
+template <class T> DN_HOST_DEVICE void hinge_exp14(const T* V, int k, const T* q, T* out) {
+  const int d = X14T(HxDof)[k];
+  out[d] = out[d] + x14_hinge_exp_eval<T, T>(V + MD::O_HEXP + 9 * k, q[X14T(HxQadr)[k]]);
+}
+// the reverse: q_bar_tan at the hinge's dof (an independent hinge's tangent is additive at its dadr) += lam d f / d q
+template <class T> DN_HOST_DEVICE void hinge_exp14_vjp(const T* V, int k, const T* q, const T* lam, T* q_bar_tan) {
+#if X14ADJ_PLANT == 43   // the planted-fault control: the spring's term dropped
+  return;
+#endif
+  using D = js::diff::Dual<T, 1>;
+  const int d = X14T(HxDof)[k];
+  D qd(q[X14T(HxQadr)[k]]);
+  qd.d[0] = T(1);
+  const D f = x14_hinge_exp_eval<T, D>(V + MD::O_HEXP + 9 * k, qd);
+  q_bar_tan[d] = q_bar_tan[d] + lam[d] * f.d[0];
+}
+#endif
+
 // --- the forward (gates: law14.h passive(), kp14's PAS). out [NV] += passive(q, v)
 template <class T> DN_HOST_DEVICE void passive14_damp_spring(const T* V, const T* q, const T* v, T* out) {
   for (int i = 0; i < MD::NV; ++i) out[i] = out[i] + (-V[MD::O_DAMP + i] * v[i]);
@@ -152,6 +217,9 @@ template <class T> DN_HOST_DEVICE void ball_rom14(const T* V, int r, const T* q,
 template <class T> DN_HOST_DEVICE void passive14(const T* V, const T* q, const T* v, T* out) {
   passive14_damp_spring(V, q, v, out);
   for (int r = 0; r < MD::NROM; ++r) ball_rom14(V, r, q, v, out);
+#if defined(D16_BODY_HINGE_EXP)
+  for (int k = 0; k < MD::NHX; ++k) hinge_exp14(V, k, q, out);
+#endif
 }
 
 // --- the reverse. q_bar_tan [NV] (the tangent chart), v_bar [NV] += d/d(q_tan, v) [lam' passive(q, v)]
@@ -196,6 +264,9 @@ template <class T>
 DN_HOST_DEVICE void passive14_vjp(const T* V, const T* q, const T* v, const T* lam, T* q_bar_tan, T* v_bar) {
   passive14_damp_spring_vjp(V, lam, q_bar_tan, v_bar);
   for (int r = 0; r < MD::NROM; ++r) ball_rom14_vjp(V, r, q, v, lam, q_bar_tan, v_bar);
+#if defined(D16_BODY_HINGE_EXP)
+  for (int k = 0; k < MD::NHX; ++k) hinge_exp14_vjp(V, k, q, lam, q_bar_tan);
+#endif
 }
 
 }  // namespace x14adj

@@ -5,7 +5,9 @@ import pathlib
 
 
 def parse(path):
-    """the .dnmodel at `path` as a dict (the scanner moved here verbatim from mtu_gpu._dnmodel_json)"""
+    """the .dnmodel at `path` as a dict (the scanner moved here verbatim from mtu_gpu._dnmodel_json). A visual mesh the file names
+    relative to its own folder ("relative_to": "model", diffneusim.model.mjcf) comes out with its absolute path, so a copy of the
+    model or a record made from it, written anywhere, finds it"""
     text = pathlib.Path(path).read_text()
     out = []
     i = 0
@@ -39,7 +41,14 @@ def parse(path):
             out.append(c)
             i += 1
     assert not in_string
-    return json.loads("".join(out))
+    jm = json.loads("".join(out))
+    folder = pathlib.Path(path).resolve().parent
+    for v in jm.get("visual_geoms", []):
+        for g in v.get("geoms", []):
+            if "relative_to" in g:
+                assert g.pop("relative_to") == "model", f"{path}: a mesh's file is relative to the model's folder (relative_to: \"model\")"
+                g["file"] = str(folder / g["file"])
+    return jm
 
 
 def joint_dims(joint):

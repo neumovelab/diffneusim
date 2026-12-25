@@ -11,7 +11,7 @@
 //   M      per packed lower entry of M_r (lanes over entries) the fixed-order sum of its expanded pair products w S_j . F_i,
 //          plus the armature on the diagonal
 //   BIAS   per reduced dof the fixed-order sum over its expanded dofs of coef S_e . F_sub(body_e)
-//   PAS    -D qvel; then lane 0: the toe springs and the hips' ball_rom (law14.h's order)
+//   PAS    -D qvel; then lane 0: the toe springs and the hips' ball_rom (law14.h's order); then the hinges' exponential springs
 //   SOLVE  qfrc_smooth = passive + tau_ext - bias; chol_rn's dense right-looking Cholesky of M (newton.h's chol_factor rule, mindiag)
 //          and the two triangular solves for qacc_smooth
 // Determinism: fixed lane ownership, every sum in a fixed order, no atomics. The model header (namespace D16_X14_NS) must be
@@ -19,6 +19,9 @@
 #include <cstdint>
 
 #include "../hand.h"
+#if defined(D16_BODY_CURVE)
+#include "../curve14.h"
+#endif
 #include "chol_rn.cuh"   // the dense broadcast factor (NV <= 37); its solves instantiated with k_pre's own Tag
 
 #ifndef D16_X14_NS
@@ -29,6 +32,52 @@ namespace d16 {
 namespace kp14 {
 namespace MD = D16_X14_NS;
 using MD::NB; using MD::NQ; using MD::NV; using MD::NE; using MD::NLEV; using MD::NTRI;
+#if defined(D16_BODY_BALLS)
+static_assert(MD::NROM >= 0 && MD::NROM <= 31, "ball_rom runs on lanes 1..NROM");
+#endif
+#if defined(D16_BODY_SLIDE)   // the body has slide joints (gen14.py): joint type 2, expanded-dof kind 3
+// KP14_PLANT (default off; the slide gates' planted-fault builds only): 1 reads a slide as a ball (the default branch without this
+// macro), 2 takes the slide's axis in the body frame without the frame's rotation, 3 builds a slide's contact column from the world
+// axis EK, 91 drops the slide's Coriolis term 2 w_p x sv
+#ifndef KP14_PLANT
+#define KP14_PLANT 0
+#endif
+#if defined(D16_BODY_NOFREE_ROOT)   // the root may be a slide: down_body's world-parent branch
+constexpr bool kp14_slides_ok() {   // a slide is an own joint or on a curve
+  for (int b = 1; b < MD::NB; ++b)
+#if defined(D16_BODY_CURVE)
+    if (MD::kCurveN[b] == 0)
+#endif
+    if (MD::kJtype[b] == 2 && (MD::kQsrc[b] != MD::kQadr[b] || MD::kRsrc[b] != MD::kDadr[b])) return false;
+  return true;
+}
+static_assert(kp14_slides_ok(), "kp14: a slide joint is its own coordinate's");
+#else
+constexpr bool kp14_slides_ok() {   // a slide is an own joint or on a curve and is never the root
+  for (int b = 1; b < MD::NB; ++b)
+#if defined(D16_BODY_CURVE)
+    if (MD::kCurveN[b] == 0)
+#endif
+    if (MD::kJtype[b] == 2 && (b == 1 || MD::kQsrc[b] != MD::kQadr[b] || MD::kRsrc[b] != MD::kDadr[b])) return false;
+  return true;
+}
+static_assert(kp14_slides_ok(), "kp14: a slide joint is its own coordinate's and is not the root");
+#endif
+#endif
+#if defined(D16_BODY_CURVE)   // some joints follow a curve of their master's coordinate (gen14.py; core/soft/curve14.h): hinges and slides at
+// the position f(q), whose rate is f'(q) v and whose motion over the master's rate is f'(q) times their axis: EAX holds that product, so
+// S, F, M, BIAS and the contact columns take the joint as an own one; what is left is its acceleration at qacc = 0, axis f''(q) v^2
+// KP14_PLANT (as above): 4 drops that acceleration, 5 leaves f' out of EAX
+#ifndef KP14_PLANT
+#define KP14_PLANT 0
+#endif
+constexpr bool kp14_curves_ok() {
+  for (int b = 0; b < MD::NB; ++b)
+    if (MD::kCurveN[b] > 0 && (b < 2 || (MD::kJtype[b] != 2 && MD::kJtype[b] != 3) || MD::kQsrc[b] == MD::kQadr[b])) return false;
+  return true;
+}
+static_assert(kp14_curves_ok(), "kp14: a joint on a curve is a coupled hinge or slide below the root");
+#endif
 constexpr unsigned kFull = 0xffffffffu;
 __host__ __device__ constexpr int TRI(int i, int j) { return i * (i + 1) / 2 + j; }
 #if defined(D16_NV_GT64)   // phase B: M in the body's split storage, each dense entry written through gSplitWord
@@ -40,13 +89,19 @@ __host__ __device__ constexpr int TRI(int i, int j) { return i * (i + 1) / 2 + j
 #endif
 
 // Shared memory by lifetime (the residency pass): f32 11,680 B, so 8 worlds per SM on the 4090.
-// Body 0 (the world) has no ci / fs and no DOWN block: only the free root has it as parent (the generator asserts it) and the root's
+// Body 0 (the world) has no ci / fs and no DOWN block: only the root has it as parent (the generator asserts it) and the root's
 // branch reads no parent, so those arrays hold bodies 1..NB-1 behind the accessors CI / FS / W / AL / AO / QREL / SL (b >= 1).
 #if defined(D16_NV_LE32)
 // L2's scratch (l2x14.cuh L2S) overlays regions A and U. It scales with the geoms and the 64 contacts, not with NV, so on a small body it is
 // larger than kernel P's own regions: at NV 23, 7,824 B against 4,016 B in f32 (the 14x's regions are 8,320 B). Region U grows to hold it. In
 // words of T: geoms 12 each, contacts 10 each, then the 4 int arrays and 3 counts; l2s_fits is the exact byte check.
 constexpr int kL2ScratchWords = MD::NG * 12 + 64 * 10 + 3 * 64 + 65 + 3 + 4;
+#endif
+#if defined(D16_X14_CAP_EXT) && D16_X14_NC > 128   // past 128 contacts L2's narrow scratch (l2x14.cuh L2_SCRATCH_NARROW): 9 words of T and
+// three 16-bit words per contact (counted here as 4-byte words), then the counts
+constexpr int kL2CapWords = D16_X14_NC * 9 + (3 * D16_X14_NC + 2) / 2 + 3 + 4;
+#elif defined(D16_X14_CAP_EXT)   // L2's scratch at the larger capacity's D16_X14_NC contacts (l2x14.cuh L2S: no geom poses in this build)
+constexpr int kL2CapWords = D16_X14_NC * 10 + 3 * D16_X14_NC + D16_X14_NC + 1 + 3 + 4;
 #endif
 template <class T> struct alignas(16) Shared14 {
   // live for L2: the state, the poses, the expanded dofs' world axes
@@ -58,7 +113,17 @@ template <class T> struct alignas(16) Shared14 {
   union alignas(16) A {
     // the level chain's per-body inputs, gathered in the local phase so the chain makes no global load (at 8 blocks per SM the
     // shared memory leaves L1 too small for the model's values, and each level's dependent loads went to L2)
+#if defined(D16_BODY_SLIDE)   // with the slides' displacements c q axis (body frame), formed in the local phase
+#if defined(D16_BODY_CURVE)   // and a curve's: the acceleration axis f''(q) v^2 (body frame) and the rate f'(q) (0 and 1 elsewhere)
+    struct { T pos[NB][3]; int par[NB], jt[NB], lev[NB]; T dsl[NB][3], bend[NB][3], fp[NB]; } dn;
+#else
+    struct { T pos[NB][3]; int par[NB], jt[NB], lev[NB]; T dsl[NB][3]; } dn;
+#endif
+#elif defined(D16_BODY_CURVE)
+    struct { T pos[NB][3]; int par[NB], jt[NB], lev[NB]; T bend[NB][3], fp[NB]; } dn;
+#else
     struct { T pos[NB][3]; int par[NB], jt[NB], lev[NB]; } dn;
+#endif
     // per body one 16-number row: ci (10: composite inertia about O, I_O (xx yy zz xy xz yz), h = m (com - O), m) then fs (6:
     // spatial force about O (f, n)); then subtree sums. One row lets UP add a child into its parent on lanes 0..15 with no branch.
     T cf[NB - 1][16];
@@ -86,8 +151,13 @@ template <class T> struct alignas(16) Shared14 {
       alignas(16) T xs[NV + 3];   // the right-hand side in the split order
 #endif
     } f;
-#if defined(D16_NV_LE32)
+#if defined(D16_NV_LE32) && defined(D16_BODY_SCAN_SLOTS)   // from 57 bodies on, region A alone may hold it
+    T l2[kL2ScratchWords - static_cast<int>(sizeof(A) / sizeof(T)) > 1 ? kL2ScratchWords - static_cast<int>(sizeof(A) / sizeof(T)) : 1];
+#elif defined(D16_NV_LE32)
     T l2[kL2ScratchWords - static_cast<int>(sizeof(A) / sizeof(T))];
+#endif
+#if defined(D16_X14_CAP_EXT)   // regions A and U hold L2's larger scratch (l2s_fits); the default build's union is unchanged
+    T l2cap[kL2CapWords - static_cast<int>(sizeof(A) / sizeof(T)) > 1 ? kL2CapWords - static_cast<int>(sizeof(A) / sizeof(T)) : 1];
 #endif
   } u;
   T qf[NV], qa[NV];
@@ -99,7 +169,10 @@ template <class T> struct alignas(16) Shared14 {
   __device__ __forceinline__ T* QREL(int b) { return u.d.qrel[b - 1]; }
   __device__ __forceinline__ T* SL(int b) { return u.d.sl[b - 1]; }
 };
-#if !defined(D16_NV_GT64)
+#if defined(D16_X14_CAP_EXT)   // the larger capacity's scratch holds no geom poses (l2x14.cuh L2S): the default's residency
+static_assert(sizeof(Shared14<float>) <= 11776 && sizeof(Shared14<double>) <= 49152,
+              "the larger capacity's k_pre14: 8 worlds per SM on sm_89 (8 x (shared + 1 KB reserved) <= 100 KB)");
+#elif !defined(D16_NV_GT64)
 static_assert(sizeof(Shared14<float>) <= 11776, "8 worlds per SM on sm_89: 8 x (shared + 1 KB reserved) <= 100 KB (residency)");
 #else   // the 416 measured 19,040 B in f32: 5 worlds per SM, where the design estimated 4; a growth past this drops one
 static_assert(sizeof(Shared14<float>) <= 19456, "5 worlds per SM on sm_89: 5 x (shared + 1 KB reserved) <= 100 KB (residency)");
@@ -150,6 +223,21 @@ template <class T> __device__ __forceinline__ T ldv(const T* V, int i) { return 
 // one index across the warp keep the __constant__ copy (a broadcast)
 #define KG(name, i) __ldg(&MD::g##name[i])
 
+#if defined(D16_BODY_CURVE)
+// a joint on a curve: its displacement and rate at its master's (else as given), its bend and fp into the stash for every body
+template <class T> __device__ __forceinline__ void curve_body(Shared14<T>& s, const T* V, int b, const T* ax, T& d, T& rate) {
+  T bend = T(0), fp = T(1);
+  const int n = KG(CurveN, b);
+  if (n > 0) {
+    const T v = s.qvel[KG(Rsrc, b)];
+    const js::soft::Curve14<T> c = js::soft::curve14<T>(V + MD::O_CURVE + js::soft::kCurveWords * KG(CurveOff, b), n, s.qpos[KG(Qsrc, b)]);
+    d = c.f; rate = c.d1 * v; bend = KP14_PLANT == 4 ? T(0) : c.d2 * v * v; fp = c.d1;
+  }
+  for (int k = 0; k < 3; ++k) s.a.dn.bend[b][k] = ax[k] * bend;
+  s.a.dn.fp[b] = fp;
+}
+#endif
+
 // phase A (every body at once, independent of the tree): the joint's local rotation composed with the body's fixed rotation,
 // and the joint's angular velocity in the body's frame
 template <class T> __device__ __forceinline__ void local_body(Shared14<T>& s, const T* V, int b) {
@@ -157,19 +245,46 @@ template <class T> __device__ __forceinline__ void local_body(Shared14<T>& s, co
   const T* bv = V + MD::O_BODY + 21 * b;
   s.a.dn.jt[b] = jt; s.a.dn.par[b] = KG(Parent, b);   // the chain's stash (down_body reads it)
   for (int k = 0; k < 3; ++k) s.a.dn.pos[b][k] = ldv(bv, k);
+#if defined(D16_BODY_CURVE)
+  if (jt < 2) { for (int k = 0; k < 3; ++k) s.a.dn.bend[b][k] = T(0); s.a.dn.fp[b] = T(1); }   // (hinges and slides: curve_body)
+#endif
   if (jt == 0) {   // the free root: its frame from qpos (phase B); its local angular velocity
     const int da = KG(Dadr, b);
     for (int k = 0; k < 3; ++k) s.SL(b)[k] = s.qvel[da + 3 + k];
     return;
   }
   const T bq[4] = {ldv(bv, 3), ldv(bv, 4), ldv(bv, 5), ldv(bv, 6)};
+#if defined(D16_BODY_SLIDE)
+  if (jt == 2 && KP14_PLANT != 1) {   // a slide: no rotation of its own (QREL = bq); SL its rate c qdot along the axis (body frame,
+    // linear: the slot a hinge's angular rate takes), dsl its displacement c q along the axis (body frame)
+    const int e0 = KG(J0, b);
+    const T c = ldv(V, MD::O_ECOEF + e0), ax[3] = {ldv(bv, 7), ldv(bv, 8), ldv(bv, 9)};
+#if defined(D16_BODY_CURVE)
+    T d = c * s.qpos[KG(Qsrc, b)], rate = c * s.qvel[KG(Rsrc, b)];
+    curve_body(s, V, b, ax, d, rate);
+#else
+    const T d = c * s.qpos[KG(Qsrc, b)], rate = c * s.qvel[KG(Rsrc, b)];
+#endif
+    for (int k = 0; k < 3; ++k) { s.SL(b)[k] = ax[k] * rate; s.a.dn.dsl[b][k] = ax[k] * d; }
+    for (int k = 0; k < 4; ++k) s.QREL(b)[k] = bq[k];
+    return;
+  }
+#endif
   T ql[4];
   if (jt == 3) {
     const int e0 = KG(J0, b);
+#if defined(D16_BODY_CURVE)
+    const T c = ldv(V, MD::O_ECOEF + e0), ax[3] = {ldv(bv, 7), ldv(bv, 8), ldv(bv, 9)};
+    T d = c * s.qpos[KG(Qsrc, b)], rate = c * s.qvel[KG(Rsrc, b)];
+    curve_body(s, V, b, ax, d, rate);
+    const T half = d * T(0.5), sh = sin(half), ch = cos(half);
+    ql[0] = ch; ql[1] = ax[0] * sh; ql[2] = ax[1] * sh; ql[3] = ax[2] * sh;
+#else
     const T c = ldv(V, MD::O_ECOEF + e0), half = c * s.qpos[KG(Qsrc, b)] * T(0.5);
     const T sh = sin(half), ch = cos(half), ax[3] = {ldv(bv, 7), ldv(bv, 8), ldv(bv, 9)};
     ql[0] = ch; ql[1] = ax[0] * sh; ql[2] = ax[1] * sh; ql[3] = ax[2] * sh;
     const T rate = c * s.qvel[KG(Rsrc, b)];
+#endif
     for (int k = 0; k < 3; ++k) s.SL(b)[k] = ax[k] * rate;
   } else {
     const int qa = KG(Qadr, b), da = KG(Dadr, b);
@@ -192,6 +307,43 @@ template <class T> __device__ __forceinline__ void down_body(Shared14<T>& s, con
     qmat(q, R);
     mv(R, s.SL(b), sw);
     for (int k = 0; k < 3; ++k) { s.W(b)[k] = sw[k]; s.AL(b)[k] = T(0); s.AO(b)[k] = -ldv(V, MD::O_GRAVITY + k); }
+#if defined(D16_BODY_SLIDE)
+  } else if (jt == 2 && KP14_PLANT != 1) {   // a slide: the frame first, then r = R_p pos + R dsl (formed directly); w and al the parent's;
+    // ao adds the Coriolis term 2 w_p x sv of the relative velocity sv = R SL
+    const T pos[3] = {s.a.dn.pos[b][0], s.a.dn.pos[b][1], s.a.dn.pos[b][2]};
+    T r[3], Rp[9], u[3], sv[3];
+    qmat(s.xquat[p], Rp);
+    mv(Rp, pos, r);
+    qmul(s.xquat[p], s.QREL(b), q);
+    qnorm(q);
+    qmat(q, R);
+    if (KP14_PLANT == 2) {   // (planted: the axis in the body frame)
+      for (int k = 0; k < 3; ++k) { sv[k] = s.SL(b)[k]; u[k] = s.a.dn.dsl[b][k]; }
+    } else {
+      mv(R, s.SL(b), sv);
+      mv(R, s.a.dn.dsl[b], u);
+    }
+    for (int k = 0; k < 3; ++k) r[k] = r[k] + u[k];
+    T wr[3], wwr[3], alr[3], wsv[3];
+#if defined(D16_BODY_NOFREE_ROOT)
+    T w0[3], g0[3];   // a root slide's parent, the world at rest: w = al = 0, ao = -gravity
+    for (int k = 0; k < 3; ++k) { w0[k] = T(0); g0[k] = -ldv(V, MD::O_GRAVITY + k); }
+    const T *wp = p == 0 ? w0 : s.W(p), *alp = p == 0 ? w0 : s.AL(p), *aop = p == 0 ? g0 : s.AO(p);
+#else
+    const T *wp = s.W(p), *alp = s.AL(p), *aop = s.AO(p);   // p >= 1: a slide is never the root (kp14_slides_ok)
+#endif
+    crs(wp, r, wr); crs(wp, wr, wwr); crs(alp, r, alr); crs(wp, sv, wsv);
+    T *wb = s.W(b), *alb = s.AL(b), *aob = s.AO(b);
+    for (int k = 0; k < 3; ++k) {
+      s.xpos[b][k] = s.xpos[p][k] + r[k];
+      wb[k] = wp[k]; alb[k] = alp[k];
+      aob[k] = aop[k] + alr[k] + wwr[k] + (KP14_PLANT == 91 ? T(0) : T(2) * wsv[k]);
+    }
+#if defined(D16_BODY_CURVE)
+    mv(R, s.a.dn.bend[b], u);
+    for (int k = 0; k < 3; ++k) aob[k] = aob[k] + u[k];
+#endif
+#endif
   } else {
     const T pos[3] = {s.a.dn.pos[b][0], s.a.dn.pos[b][1], s.a.dn.pos[b][2]};
     T r[3];
@@ -203,13 +355,23 @@ template <class T> __device__ __forceinline__ void down_body(Shared14<T>& s, con
     qmat(q, R);
     mv(R, s.SL(b), sw);
     T ws[3], wr[3], wwr[3], alr[3];
+#if defined(D16_BODY_NOFREE_ROOT)
+    T w0[3], g0[3];   // a hinge or ball root's parent, the world at rest: w = al = 0, ao = -gravity
+    for (int k = 0; k < 3; ++k) { w0[k] = T(0); g0[k] = -ldv(V, MD::O_GRAVITY + k); }
+    const T *wp = p == 0 ? w0 : s.W(p), *alp = p == 0 ? w0 : s.AL(p), *aop = p == 0 ? g0 : s.AO(p);
+#else
     const T *wp = s.W(p), *alp = s.AL(p), *aop = s.AO(p);   // p >= 1: only the root has the world as parent
+#endif
     crs(wp, sw, ws); crs(wp, r, wr); crs(wp, wr, wwr); crs(alp, r, alr);
     T *wb = s.W(b), *alb = s.AL(b), *aob = s.AO(b);
     for (int k = 0; k < 3; ++k) {
       s.xpos[b][k] = s.xpos[p][k] + r[k];
       wb[k] = wp[k] + sw[k]; alb[k] = alp[k] + ws[k]; aob[k] = aop[k] + alr[k] + wwr[k];
     }
+#if defined(D16_BODY_CURVE)
+    mv(R, s.a.dn.bend[b], ws);
+    for (int k = 0; k < 3; ++k) alb[k] = alb[k] + ws[k];
+#endif
   }
   for (int k = 0; k < 4; ++k) s.xquat[b][k] = q[k];
 }
@@ -263,6 +425,22 @@ template <class T> __device__ __forceinline__ T limexp(T x, T a, T w, T knee) {
   if (u <= knee) return a * exp(u);
   return a * exp(knee) * (T(1) + (u - knee));
 }
+#if defined(D16_BODY_BALLS)
+constexpr bool kp14_rom_bodies_ok() {
+  if (MD::NROM < 0 || MD::NROM > 31) return false;
+  for (int r = 0; r < MD::NROM; ++r) {
+    const int b = MD::kRomBody[r];
+    if (b <= 0 || b >= MD::NB || MD::kJtype[b] != 1 || MD::kDadr[b] != MD::kRomDadr[r] || MD::kQadr[b] != MD::kRomQadr[r]) return false;
+  }
+  return true;
+}
+static_assert(kp14_rom_bodies_ok(), "ball_rom bodies match the generated ball table");
+template <class T> __device__ __forceinline__ T rom_knee(const T* V, const T* rv, int r) {
+  const T iw = ldv(V, MD::O_BIW + 2 * KG(RomBody, r) + 1), h = T(D16_X14_H(MD));
+  const T k = log(ldv(rv, 10) / (T(4) * ldv(rv, 9) * iw * h * h));
+  return k < T(12) ? k : T(12);   // a ternary: the CPU engine's fiber shim has an int min only
+}
+#else
 // ball r's body (the ball whose dofs start at the r-th ball_rom's dadr), from the generated tables at compile time
 constexpr int rom_body(int r) {
   for (int b = 1; b < MD::NB; ++b)
@@ -276,6 +454,7 @@ template <class T> __device__ __forceinline__ T rom_knee(const T* V, const T* rv
   const T k = log(ldv(rv, 10) / (T(4) * ldv(rv, 9) * iw * h * h));
   return k < T(12) ? k : T(12);   // a ternary: the CPU engine's fiber shim has an int min only
 }
+#endif
 #else
 template <class T> __device__ __forceinline__ T limexp(T x, T a, T w) {
   const T u = x / w;
@@ -313,6 +492,41 @@ template <class T> __device__ void ball_rom(const Shared14<T>& s, const T* V, in
   }
   for (int i = 0; i < 3; ++i) tau[da + i] = tau[da + i] + E[i] * sk[0] + E[3 + i] * sk[1] + E[6 + i] * sk[2];
 }
+#if defined(D16_BODY_HINGE_EXP)   // the hinges' exponential springs (gen14.py: O_HEXP, HxDof, HxQadr; law14.h hinge_exp_force)
+#if !defined(D16_ROM_KNEE_REFSAFE)
+template <class T> __device__ __forceinline__ T limexp(T x, T a, T w, T knee) {   // the refsafe build's limexp, above
+  const T u = x / w;
+  if (u <= knee) return a * exp(u);
+  return a * exp(knee) * (T(1) + (u - knee));
+}
+#endif
+// a term's refsafe knee (law14.h exp_knee14; rom_knee's rule with the hinge dof's invweight0 iw). HX_PLANT (default off; the hinge
+// spring gate's planted-fault build only): 1 puts every knee at 12
+#ifndef HX_PLANT
+#define HX_PLANT 0
+#endif
+template <class T> __device__ __forceinline__ T hinge_knee(T a, T w, T iw) {
+#if HX_PLANT == 1
+  return T(12);
+#endif
+  // in double, law14.h exp_knee14's expression (a float32 product 4 a iw could overflow before h^2 scales it down)
+  const double h = double(D16_X14_H(MD));
+  const double k = log(double(w) / (4.0 * double(a) * double(iw) * h * h));
+  return T(k < 12.0 ? k : 12.0);   // a ternary: the CPU engine's fiber shim has an int min only
+}
+// hinge spring k: per term (sigma, a, w, theta) at 4 t, the dof's invweight0 at 8; ADDS -sigma a limexp(sigma (q - theta)) per term
+template <class T> __device__ void hinge_exp(const Shared14<T>& s, const T* V, int k, T* tau) {
+  const T* hv = V + MD::O_HEXP + 9 * k;
+  const T q = s.qpos[KG(HxQadr, k)], iw = ldv(hv, 8);
+  T f = T(0);
+  for (int t = 0; t < 2; ++t) {
+    const T sg = ldv(hv, 4 * t), a = ldv(hv, 4 * t + 1), w = ldv(hv, 4 * t + 2), th = ldv(hv, 4 * t + 3);
+    f = f - sg * limexp(sg * (q - th), a, w, hinge_knee(a, w, iw));
+  }
+  const int d = KG(HxDof, k);
+  tau[d] = tau[d] + f;
+}
+#endif
 
 // the smooth dynamics of one world. tau_ext: this world's [NV] or null (a compile-time choice in the production build; the
 // gate build passes a pointer or null). Leaves the live block and s.a.M / s.qf / s.qa in shared memory.
@@ -351,6 +565,10 @@ __device__ void p14_world(Shared14<T>& s, const T* __restrict__ V, const T* __re
       const T* bv = V + MD::O_BODY + 21 * b;
       const T ax[3] = {ldv(bv, 7), ldv(bv, 8), ldv(bv, 9)};
       mv(R, ax, s.eax[e]);
+#if defined(D16_BODY_CURVE)
+      if (KP14_PLANT != 5)
+        for (int i = 0; i < 3; ++i) s.eax[e][i] = s.a.dn.fp[b] * s.eax[e][i];
+#endif
     }
   }
   __syncwarp();
@@ -374,7 +592,12 @@ __device__ void p14_world(Shared14<T>& s, const T* __restrict__ V, const T* __re
   for (int e = lane; e < NE; e += 32) {
     const int b = KG(EBody, e);
     T ww[3], vv[3];
+#if defined(D16_BODY_SLIDE)   // kind 3 (a slide): a translation along its world axis, as the free root's kind 0
+    const int kind = KG(EKind, e);
+    if (kind == 0 || kind == 3) {
+#else
     if (KG(EKind, e) == 0) {
+#endif
       for (int k = 0; k < 3; ++k) { ww[k] = T(0); vv[k] = s.eax[e][k]; }
     } else {
       T r[3];
@@ -438,9 +661,19 @@ __device__ void p14_world(Shared14<T>& s, const T* __restrict__ V, const T* __re
   if (lane == 0) {
     for (int k = 0; k < MD::NSPRING; ++k)
       s.u.m.pas[MD::cSpDof[k]] = s.u.m.pas[MD::cSpDof[k]] - ldv(V, MD::O_SPRING + 2 * k) * (s.qpos[MD::cSpQadr[k]] - ldv(V, MD::O_SPRING + 2 * k + 1));
+#if defined(D16_BODY_BALLS)
+  } else if constexpr (MD::NROM > 0) {
+    if (lane <= MD::NROM) ball_rom(s, V, lane - 1, s.u.m.pas);
+  }
+#else
   } else if (lane <= MD::NROM) {
     ball_rom(s, V, lane - 1, s.u.m.pas);
   }
+#endif
+#if defined(D16_BODY_HINGE_EXP)
+  __syncwarp();   // after the springs (a hinge may carry one too): law14.h's order per dof; one hinge spring per dof, a lane each
+  for (int k = lane; k < MD::NHX; k += 32) hinge_exp(s, V, k, s.u.m.pas);
+#endif
   __syncwarp();
   if constexpr (BP) {
     for (int d = lane; d < NV; d += 32) { bias_out[d] = s.u.m.bias[d]; pas_out[d] = s.u.m.pas[d]; }

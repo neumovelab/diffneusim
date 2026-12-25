@@ -53,6 +53,61 @@ __device__ void* g_adj_F = nullptr;   // muscle_adj's recomputed F [n_worlds][NM
 //     own order, so the two kernels equal one kernel on the reordered perm (the bitwise control).
 // Without the macro these expand to the original tokens (KMUS_P / KMUS_A wrap the last parameter or argument, so no empty expansion changes the spacing), so the 14x's (and every other body's) preprocessed source is unchanged.
 #define D16_KMUS_INCLUDED 1   // a muscle-split body header must come before this file (its generator checks it)
+// The model's fibre option (its option block's fibre_tolerance and fibre_iterations; engine14.py, Model.load): -DD16_X14_FIBRE_TOL=<|R| in
+// F_max units> -DD16_X14_FIBRE_ITERS=<cap>. The step's Millard fibre then runs the fixed count's iterations (niter), the same call, and a
+// fibre whose residual before the last of them was at or above the tolerance goes on until |R| < the tolerance or the cap (more than
+// niter): never fewer iterations than without the option, and every other fibre ends exactly where it does without it (and costs no
+// more: its test reads the residual the fixed count computed). A compliant fibre that ends at the cap sets kFlagFibreCap in its world's
+// flag word (the forward kernels' extra parameter fl). Without the flags the kernels are today's, token for token. The reset
+// (k_mus_equil) keeps niter.
+constexpr uint32_t kFlagFibreCap = 1u << 9;   // a step's fibre ended at the option's cap above its tolerance (beside l3's kFlag*, the hand's 1 << 8)
+#if defined(D16_X14_FIBRE_TOL)
+#if !defined(D16_X14_FIBRE_ITERS) || !defined(D16_X14_MILLARD)
+#error "D16_X14_FIBRE_TOL: with D16_X14_FIBRE_ITERS, on the Millard law"
+#endif
+#if defined(D16_BODY_MUS_SPLIT) || defined(D16_BODY_MUS_W2)
+#error "D16_X14_FIBRE_TOL: the single-class muscle kernels only"
+#endif
+constexpr double kFibreTol = D16_X14_FIBRE_TOL;
+constexpr int kFibreIters = D16_X14_FIBRE_ITERS;
+static_assert(kFibreTol > 0.0 && kFibreIters > 0, "the fibre option: a positive tolerance and cap");
+#define KMUS_FL_P , uint32_t* __restrict__ fl
+#define KMUS_FL_A , fl
+// the float32 forward kept at 16 worlds per SM (128 registers, the default build's count): without the bound the option's few extra
+// instructions take it to 160, 12 per SM (on an RTX 4090, 2,048 worlds take 1.33 waves instead of one). Registers only: the results are
+// the same.
+#define KMUS_FWD_LB __launch_bounds__(32, (sizeof(T) == 4 ? 16 : 1))
+#define KMUS_FL_L(x) , x
+#else
+#define KMUS_FL_P
+#define KMUS_FL_A
+#define KMUS_FL_L(x)
+#define KMUS_FWD_LB __launch_bounds__(32)
+#endif
+// The per-muscle read (D16_X14_MUSCLE_READ, the model option "muscle_read"): k_mus's optional F output becomes the read, kMusRead
+// values per muscle ([n][NM][kMusRead], world-major): the tendon force F_max f_T (the force the substep applies), the fibre force
+// F_max (A f_L f_V + f_PE + beta v0) along the fibre at the solved length, the fibre length l_ce and the fibre velocity
+// (l_ce - l_ce_prev) / dt, as the substep's fibre solve ended. The taped adjoint takes the read's cotangent at the control step's last
+// substep (AdjTape::rb). Without the macro the kernels are today's, token for token. MUSREAD_PLANT (test builds only): 1 drops the
+// passive term from the forward read's fibre force; the others each drop one term of the read's adjoint: 2 the direct l_ce_prev
+// partial (both values'), 3 l_ce's own cotangent, 4 the fibre force's direct l_ce_prev partial, 5 the damping's 1/dtv in the fibre
+// force's l_ce partial, 6 the fibre force's direct activation partial, 7 the tendon force's cotangent, 8 the velocity's 1/dt in l_ce,
+// 9 the fibre force's l_ce partial.
+#if defined(D16_X14_MUSCLE_READ)
+#if !defined(D16_X14_MILLARD)
+#error "D16_X14_MUSCLE_READ: the Millard law's read"
+#endif
+#if defined(D16_BODY_MUS_SPLIT) || defined(D16_BODY_MUS_W2)
+#error "D16_X14_MUSCLE_READ: the single-class muscle kernels only"
+#endif
+#if defined(D16_X14_OBJ) || defined(D16_NV_GT64)
+#error "D16_X14_MUSCLE_READ: the 14x body without coupled objects"
+#endif
+#ifndef MUSREAD_PLANT
+#define MUSREAD_PLANT 0
+#endif
+constexpr int kMusRead = 4;
+#endif
 #if defined(D16_BODY_MUS_SPLIT)
 #define KMUS_P(x) x, int NMC = NM, bool ACC_IN = false
 #define KMUS_A(x) x, NMC, ACC_IN
@@ -84,7 +139,7 @@ template <class P> struct MusSlots {
   const int* seed;        // [3 nseed] (kin jtype, qadr, vadr): the q chart (integrate_pos) for the tangent pass
   const int* perm;        // [nm] the rounds' fixed muscle order (cost-sorted); per-muscle data keeps its index
   const int4* erec_i;     // [nje] the per-entry records (row_ms_rec)
-  const P* erec_f;        // [8 nje]
+  const P* erec_f; D16_PP(const int* crv_off = nullptr; const P* crv = nullptr;)   // [8 nje]; MuscleTables' curves of joints
 };
 
 // A hinge's rotation and a quaternion's normalization on the device: kin::joint_transform / so3::quat_normalize (a faster f32 form via
@@ -105,7 +160,7 @@ __device__ __forceinline__ kin::Pose<S> mus_slot_pose(const MusSlots<P>& sl, int
   if (sl.cpl_qadr[s] >= 0) {
     const P* c = sl.cpl_coef + 5 * s;
     const S qm = q[sl.cpl_qadr[s]];
-    const S qc = S(c[0]) + qm * (S(c[1]) + qm * (S(c[2]) + qm * (S(c[3]) + qm * S(c[4]))));
+    const S qc = D16_PP(sl.crv_off[s + 1] > sl.crv_off[s] ? curve14<S>(sl.crv + kCurveWords * sl.crv_off[s], sl.crv_off[s + 1] - sl.crv_off[s], qm).f :) S(c[0]) + qm * (S(c[1]) + qm * (S(c[2]) + qm * (S(c[3]) + qm * S(c[4]))));
     mus_joint_transform<S>(jt, ax, &qc, Rj, pj);
   } else {
     mus_joint_transform<S>(jt, ax, q + sl.qadr[s], Rj, pj);
@@ -165,13 +220,13 @@ template <int KD, class S> __device__ __forceinline__ void rsink_axpy(S* r, int 
 // one entry's contribution (muscle_row_ms' body), given the group sums of its mask
 template <int KD, class S, class T>
 __device__ __forceinline__ void entry_contrib(const ERec<T>& cur, const kin::Pose<S>* pose, const S* q, const so3::Vec3<S>& Pm,
-                                              const so3::Vec3<S>& Gm, S* r) {
+                                              const so3::Vec3<S>& Gm, D16_PP_ARG(S* r, const MuscleTables<T>& t)) {
   using V = so3::Vec3<S>;
   const kin::Pose<S>& pb = pose[cur.b];
   S scale = S(1);
   if (cur.cq >= 0) {
     const S qm = q[cur.cq];
-    scale = S(cur.c1) + qm * (S(2) * S(cur.c2) + qm * (S(3) * S(cur.c3) + qm * S(4) * S(cur.c4)));
+    scale = S(cur.c1) + qm * (S(2) * S(cur.c2) + qm * (S(3) * S(cur.c3) + qm * S(4) * S(cur.c4))); D16_PP(curve_rate<S>(t.crv_off, t.crv, cur.b, qm, scale);)
   }
   if (cur.jt == kMJSlide) {
     const V a = so3::quat_rotate(pb.q, V{S(cur.ax), S(cur.ay), S(cur.az)});
@@ -197,15 +252,18 @@ __device__ __forceinline__ void group_sums(int mask, int n, const so3::Vec3<S>* 
 
 template <int NS, int KD, int PF, class S, class T, class MV>
 __device__ __forceinline__ int row_ms_rec(const MuscleTables<T>& t, const MV& mv, const EntryRecs<T>& R, const kin::Pose<S>* pose,
-                                          const S* q, int m, const so3::Vec3<S>* p, const so3::Vec3<S>* g, int n, S* r) {
+                                          const S* q, int m, const so3::Vec3<S>* p, const so3::Vec3<S>* g, int n, D16_PE_ARG(S* r, const js::soft::PolyEval<S>* pe = nullptr)) {
   using V = so3::Vec3<S>;
-  const int nd = t.row_off[m + 1] - t.row_off[m];
+  D16_PP_AT(t, q, m) const int nd = t.row_off[m + 1] - t.row_off[m];
   JS_MUS_UNROLL
   for (int k = 0; k < KD; ++k)
     if (k < nd) r[k] = S(0);
+#if defined(D16_BODY_PATH_POLY)
+  if (t.pp_off[m + 1] > t.pp_off[m]) { path_poly_row<KD, S>(t, mv, q, m, r, pe); return nd; }   // muscle.h section 2p: the polynomial's row
+#endif
   int last = -1;
   V Pm{S(0), S(0), S(0)}, Gm{S(0), S(0), S(0)};
-  const int e0 = t.jent_off[m], e1 = t.jent_off[m + 1];
+  const int e0 = t.jent_off[D16_PM], e1 = t.jent_off[D16_PM + 1];
 #ifdef F_MUS_ILP2
   // F_MUS_ILP2: entries in pairs, the odd ones into a second row, summed in a fixed order at the end (a reassociation)
   S r1[KD];
@@ -218,8 +276,8 @@ __device__ __forceinline__ int row_ms_rec(const MuscleTables<T>& t, const MV& mv
     if (A.mask != last) { group_sums<NS>(A.mask, n, p, g, Pm, Gm); last = A.mask; }
     const V PA = Pm, GA = Gm;
     if (hb && B.mask != last) { group_sums<NS>(B.mask, n, p, g, Pm, Gm); last = B.mask; }
-    entry_contrib<KD>(A, pose, q, PA, GA, r);
-    if (hb) entry_contrib<KD>(B, pose, q, Pm, Gm, r1);
+    entry_contrib<KD>(A, pose, q, PA, GA, D16_PP_ARG(r, t));
+    if (hb) entry_contrib<KD>(B, pose, q, Pm, Gm, D16_PP_ARG(r1, t));
   }
   JS_MUS_UNROLL
   for (int k = 0; k < KD; ++k)
@@ -232,11 +290,11 @@ __device__ __forceinline__ int row_ms_rec(const MuscleTables<T>& t, const MV& mv
     if (PF) { if (e + 1 < e1) nxt = load_erec<T>(R, e + 1); }
     else cur = load_erec<T>(R, e);
     if (cur.mask != last) { group_sums<NS>(cur.mask, n, p, g, Pm, Gm); last = cur.mask; }
-    entry_contrib<KD>(cur, pose, q, Pm, Gm, r);
+    entry_contrib<KD>(cur, pose, q, Pm, Gm, D16_PP_ARG(r, t));
     if (PF) cur = nxt;
   }
 #endif
-  const int s0 = t.site_off[m], mm = t.site_mmask[m];   // the muscle's moving sites, one word
+  const int s0 = t.site_off[D16_PM], mm = t.site_mmask[D16_PM];   // the muscle's moving sites, one word
   JS_MUS_UNROLL
   for (int j = 0; j < NS; ++j) {
     if (j >= n) continue;
@@ -244,6 +302,9 @@ __device__ __forceinline__ int row_ms_rec(const MuscleTables<T>& t, const MV& mv
     if (!((mm >> j) & 1)) continue;
     const T* c = t.site_coef + 15 * s;
     const S th = q[t.site_cdof_q[s]];
+#if defined(D16_BODY_MSITE_RANGE)
+    { S th_h = th; if (!msite_hold<S>(t, mv, s, th_h) && MSITE_PLANT != 2) continue; }   // outside the interval: off' = 0 (muscle.h)
+#endif
     S dx = S(4) * S(mv.at(kFieldMuscleSite, c + 12)), dy = S(4) * S(mv.at(kFieldMuscleSite, c + 13)),
       dz = S(4) * S(mv.at(kFieldMuscleSite, c + 14));
     for (int k = 3; k >= 1; --k) {
@@ -257,6 +318,12 @@ __device__ __forceinline__ int row_ms_rec(const MuscleTables<T>& t, const MV& mv
   return nd;
 }
 
+#if defined(D16_BODY_MSITE_RANGE) && defined(D16_BODY_MUS_SPLIT)
+#error "D16_BODY_MSITE_RANGE: a moving site's interval is not carried into the muscle classes' tables (k_mus_host.cuh mus_class_upload)"
+#endif
+#if defined(D16_BODY_PATH_PIECES) && defined(D16_BODY_MUS_SPLIT)
+#error "D16_BODY_PATH_PIECES: a muscle's other paths are not carried into the muscle classes' tables (k_mus_host.cuh mus_class_upload)"
+#endif
 #if defined(D16_X14_ROWCF) && !defined(D16_BODY_ROW_CF)   // the first consumer checks the 14x's mapping happened
 #error "D16_X14_ROWCF without D16_BODY_ROW_CF: include soft/gpu/x14_rowcf.h (body14.cuh's 14x branch does) before k_mus.cuh"
 #endif
@@ -291,22 +358,25 @@ __device__ __forceinline__ void cf_sums(int code, const so3::Vec3<S>* p, const s
 // g_j from u in its operation order, (0 + u_(j-1)) - u_j, so their terms are today's
 template <int NS, int KD, int PF, class S, class T, class MV>
 __device__ __forceinline__ int row_ms_rec_cf(const MuscleTables<T>& t, const MV& mv, const EntryRecs<T>& R, const kin::Pose<S>* pose,
-                                             const S* q, int m, const so3::Vec3<S>* p, const so3::Vec3<S>* u, int n, S* r) {
+                                             const S* q, int m, const so3::Vec3<S>* p, const so3::Vec3<S>* u, int n, D16_PE_ARG(S* r, const js::soft::PolyEval<S>* pe = nullptr)) {
   static_assert(PF == 0, "row_ms_rec_cf: the record prefetch arm is not carried over");
   using V = so3::Vec3<S>;
-  const int nd = t.row_off[m + 1] - t.row_off[m];
+  D16_PP_AT(t, q, m) const int nd = t.row_off[m + 1] - t.row_off[m];
   JS_MUS_UNROLL
   for (int k = 0; k < KD; ++k)
     if (k < nd) r[k] = S(0);
+#if defined(D16_BODY_PATH_POLY)
+  if (t.pp_off[m + 1] > t.pp_off[m]) { path_poly_row<KD, S>(t, mv, q, m, r, pe); return nd; }   // muscle.h section 2p: the polynomial's row
+#endif
   int last = -1;
   V Pm{S(0), S(0), S(0)}, Gm{S(0), S(0), S(0)};
-  const int e0 = t.jent_off[m], e1 = t.jent_off[m + 1];
+  const int e0 = t.jent_off[D16_PM], e1 = t.jent_off[D16_PM + 1];
   for (int e = e0; e < e1; ++e) {
     const ERec<T> cur = load_erec<T>(R, e);
     if (cur.mask != last) { cf_sums<NS>(cur.mask, p, u, Pm, Gm); last = cur.mask; }
-    entry_contrib<KD>(cur, pose, q, Pm, Gm, r);
+    entry_contrib<KD>(cur, pose, q, Pm, Gm, D16_PP_ARG(r, t));
   }
-  const int s0 = t.site_off[m], mm = t.site_mmask[m];   // the muscle's moving sites, one word
+  const int s0 = t.site_off[D16_PM], mm = t.site_mmask[D16_PM];   // the muscle's moving sites, one word
   JS_MUS_UNROLL
   for (int j = 0; j < NS; ++j) {
     if (j >= n) continue;
@@ -314,6 +384,9 @@ __device__ __forceinline__ int row_ms_rec_cf(const MuscleTables<T>& t, const MV&
     if (!((mm >> j) & 1)) continue;
     const T* c = t.site_coef + 15 * s;
     const S th = q[t.site_cdof_q[s]];
+#if defined(D16_BODY_MSITE_RANGE)
+    { S th_h = th; if (!msite_hold<S>(t, mv, s, th_h) && MSITE_PLANT != 2) continue; }   // outside the interval: off' = 0 (muscle.h)
+#endif
     S dx = S(4) * S(mv.at(kFieldMuscleSite, c + 12)), dy = S(4) * S(mv.at(kFieldMuscleSite, c + 13)),
       dz = S(4) * S(mv.at(kFieldMuscleSite, c + 14));
     for (int k = 3; k >= 1; --k) {
@@ -348,7 +421,7 @@ template <class T, int NS, int KD, int NSLOT, int NQ, int NV, int NM, class KMUS
 __device__ __forceinline__ void k_mus_body(MuscleTables<T> t, MusSlots<T> sl, const T* __restrict__ q_g,   // by value, as the kernel had them
                                            const T* __restrict__ lce_g, const T* __restrict__ a_g, const T* __restrict__ u_g, T dt,
                                            int niter, T* __restrict__ tau_g, T* __restrict__ lce_o, T* __restrict__ a_o,
-                                           T* __restrict__ F_o, Tp tp) {
+                                           T* __restrict__ F_o, Tp tp KMUS_FL_P) {
   const int w = blockIdx.x, lane = threadIdx.x;
   // The tape (the layout: the MUS block [TL.mus, TL.words) = lce_prev [NM] then zero words; the control record [CL.words] =
   // a_0 [NM], u [NM], zero words). The per-muscle words are written in the main loop below from the values it loads anyway
@@ -378,28 +451,43 @@ __device__ __forceinline__ void k_mus_body(MuscleTables<T> t, MusSlots<T> sl, co
   constexpr int NVL = (NV + 31) / 32;
   T acc[NVL];
   for (int j = 0; j < NVL; ++j) acc[j] = KMUS_ACC0(lane + 32 * j < NV ? tau_g[static_cast<long>(w) * NV + lane + 32 * j] : T(0));
+#if defined(D16_X14_FIBRE_TOL)
+  bool fcap = false;   // one of this lane's fibres ended at the cap
+#endif
   for (int r = 0; r * 32 < KMUS_NMC; ++r) {
     // KMUS_SEG_BEGIN k_mus_round (token-identical in k_mus_body_w2)
     const int mi = r * 32 + lane;
     const int m = mi < KMUS_NMC ? sl.perm[mi] : NM;
     if (mi < KMUS_NMC) {
       const long im = static_cast<long>(w) * NM + m;
-      MuscleLaneOut<T, NS, KD> L;   // muscle_lane_p's pieces; the row reads the entry records
+      MuscleLaneOut<T, NS, KD> L; D16_PE_VAR(T, pe)   // muscle_lane_p's pieces; the row reads the entry records
       const EntryRecs<T> R{sl.erec_i, sl.erec_f};
       L.a = muscle_activation<T>(t, mv, m, u_g[im], a_g[im], dt); F_PROF_MARK(3);
-      L.l = muscle_path<NS, T>(t, mv, pose, q, m, L.p, L.n); F_PROF_MARK(4);
+      L.l = muscle_path<NS, T>(t, mv, pose, q, m, L.p, D16_PE_ARG(L.n, &pe)); F_PROF_MARK(4);
       KMUS_PATHG<NS, T>(L.p, L.n, L.g); F_PROF_MARK(5);
       if constexpr (kShRow) {
-        L.nd = KMUS_ROW<NS, KD, 0, T, T>(t, mv, R, pose, q, m, L.p, L.g, L.n, rsh + lane * KD);
+        L.nd = KMUS_ROW<NS, KD, 0, T, T>(t, mv, R, pose, q, m, L.p, L.g, L.n, D16_PE_ARG(rsh + lane * KD, &pe));
         JS_MUS_UNROLL
         for (int k = 0; k < KD; ++k) L.r[k] = rsh[lane * KD + k];
       } else {
-        L.nd = KMUS_ROW<NS, KD, 0, T, T>(t, mv, R, pose, q, m, L.p, L.g, L.n, L.r);
+        L.nd = KMUS_ROW<NS, KD, 0, T, T>(t, mv, R, pose, q, m, L.p, L.g, L.n, D16_PE_ARG(L.r, &pe));
       }
       F_PROF_MARK(6);
 #ifdef D16_X14_MILLARD
       const MillardPar<T> gp = millard_par<T>(t, mv, m); F_PROF_MARK(7);
+#if defined(D16_X14_FIBRE_TOL)
+      T R_last = T(0);
+      L.lce = millard_fiber_c<T>(MCurvesLook<T>{t, gp.set, gp.pfl}, L.l, lce_g[im], L.a, dt, gp, niter, T(0), &L.F, &L.iters, &R_last);
+      // every fixed iteration ran and the residual before the last was at or above the tolerance: on to it, up to the cap
+      if (!gp.rigid && L.iters == niter && !(R_last < T(kFibreTol) && R_last > -T(kFibreTol))) {
+        L.lce = millard_fiber_more_c<T>(MCurvesLook<T>{t, gp.set, gp.pfl}, L.l, L.lce, lce_g[im], L.a, dt, gp, kFibreIters - niter,
+                                        T(kFibreTol), &L.F, &L.iters);
+        fcap = fcap || L.iters == kFibreIters;
+      }
+      F_PROF_MARK(8);
+#else
       L.lce = millard_fiber_c<T>(MCurvesLook<T>{t, gp.set, gp.pfl}, L.l, lce_g[im], L.a, dt, gp, niter, T(0), &L.F, &L.iters); F_PROF_MARK(8);
+#endif
 #else
       const GeyerPar<T> gp = muscle_par<T>(t, mv, m); F_PROF_MARK(7);
       L.lce = muscle_fiber_h<T>(L.l, lce_g[im], L.a, dt, gp, niter, T(0), &L.F, &L.iters); F_PROF_MARK(8);
@@ -413,7 +501,18 @@ __device__ __forceinline__ void k_mus_body(MuscleTables<T> t, MusSlots<T> sl, co
         }
       }
       lce_o[im] = L.lce; a_o[im] = L.a;
+#if defined(D16_X14_MUSCLE_READ)
+      if (F_o) {   // the read (the macro's comment above): the solve's own l_ce, F and inputs
+        const MillardEvalM<T> fr = millard_eval_c<T>(MCurvesLook<T>{t, gp.set, gp.pfl}, L.lce, L.l, lce_g[im], L.a, dt, gp);
+        T* o = F_o + im * kMusRead;
+        o[0] = L.F;
+        o[1] = MUSREAD_PLANT == 1 ? gp.fmax * (fr.fib - fr.f_pe) : gp.fmax * fr.fib;
+        o[2] = L.lce;
+        o[3] = (L.lce - lce_g[im]) / dt;
+      }
+#else
       if (F_o) F_o[im] = L.F;
+#endif
       JS_MUS_UNROLL
       for (int k = 0; k < KD; ++k)
         if (k < L.nd) stage[lane * KD + k] = L.F * L.r[k];
@@ -436,25 +535,28 @@ __device__ __forceinline__ void k_mus_body(MuscleTables<T> t, MusSlots<T> sl, co
     const int d = lane + 32 * j;
     if (d < NV) tau_g[static_cast<long>(w) * NV + d] = acc[j];
   }
+#if defined(D16_X14_FIBRE_TOL)
+  if (__any_sync(0xffffffffu, fcap) && lane == 0) fl[w] = fl[w] | kFlagFibreCap;
+#endif
   F_PROF_STORE;
 }
 
 // k_mus: the record-off kernel, its signature and name unchanged (its SASS is gated identical to the pre-tape kernel's)
 template <class T, int NS, int KD, int NSLOT, int NQ, int NV, int KMUS_P(NM)>
-__global__ void __launch_bounds__(32) k_mus(MuscleTables<T> t, MusSlots<T> sl, const T* __restrict__ q_g, const T* __restrict__ lce_g,
-                                            const T* __restrict__ a_g, const T* __restrict__ u_g, T dt, int niter,
-                                            T* __restrict__ tau_g, T* __restrict__ lce_o, T* __restrict__ a_o, T* __restrict__ F_o) {
-  k_mus_body<T, NS, KD, NSLOT, NQ, NV, NM, KMUS_A(NoMusTape)>(t, sl, q_g, lce_g, a_g, u_g, dt, niter, tau_g, lce_o, a_o, F_o, NoMusTape{});
+__global__ void KMUS_FWD_LB k_mus(MuscleTables<T> t, MusSlots<T> sl, const T* __restrict__ q_g, const T* __restrict__ lce_g,
+                                  const T* __restrict__ a_g, const T* __restrict__ u_g, T dt, int niter,
+                                  T* __restrict__ tau_g, T* __restrict__ lce_o, T* __restrict__ a_o, T* __restrict__ F_o KMUS_FL_P) {
+  k_mus_body<T, NS, KD, NSLOT, NQ, NV, NM, KMUS_A(NoMusTape)>(t, sl, q_g, lce_g, a_g, u_g, dt, niter, tau_g, lce_o, a_o, F_o, NoMusTape{} KMUS_FL_A);
 }
 
 // k_mus_taped: the same substep with the tape written (Tp = MusTapeSub<T> or MusTapeSub0<T>)
 template <class T, int NS, int KD, int NSLOT, int NQ, int NV, int NM, class KMUS_P(Tp)>
-__global__ void __launch_bounds__(32) k_mus_taped(MuscleTables<T> t, MusSlots<T> sl, const T* __restrict__ q_g,
-                                                  const T* __restrict__ lce_g, const T* __restrict__ a_g, const T* __restrict__ u_g, T dt,
-                                                  int niter, T* __restrict__ tau_g, T* __restrict__ lce_o, T* __restrict__ a_o,
-                                                  T* __restrict__ F_o, Tp tp) {
+__global__ void KMUS_FWD_LB k_mus_taped(MuscleTables<T> t, MusSlots<T> sl, const T* __restrict__ q_g,
+                                        const T* __restrict__ lce_g, const T* __restrict__ a_g, const T* __restrict__ u_g, T dt,
+                                        int niter, T* __restrict__ tau_g, T* __restrict__ lce_o, T* __restrict__ a_o,
+                                        T* __restrict__ F_o, Tp tp KMUS_FL_P) {
   static_assert(std::is_same_v<Tp, MusTapeSub<T>> || std::is_same_v<Tp, MusTapeSub0<T>>, "k_mus_taped: the tape policy");
-  k_mus_body<T, NS, KD, NSLOT, NQ, NV, NM, KMUS_A(Tp)>(t, sl, q_g, lce_g, a_g, u_g, dt, niter, tau_g, lce_o, a_o, F_o, tp);
+  k_mus_body<T, NS, KD, NSLOT, NQ, NV, NM, KMUS_A(Tp)>(t, sl, q_g, lce_g, a_g, u_g, dt, niter, tau_g, lce_o, a_o, F_o, tp KMUS_FL_A);
 }
 
 // muscle_adj's body: the stage VJP, with the geometry walked once:
@@ -473,6 +575,9 @@ template <class T, int NQ, int NM> struct AdjSrcContig {
   __device__ __forceinline__ T lnew(long im) const { return lnew_g[im]; }
   template <class MV> __device__ __forceinline__ T a(const MuscleTables<T>&, const MV&, int, long im, T, T) const { return a_g[im]; }
   __device__ __forceinline__ void ub_out(long im, T v) const { ub_o[im] = v; }
+#if defined(D16_X14_MUSCLE_READ)
+  __device__ __forceinline__ const T* rb(long) const { return nullptr; }   // (no read's cotangent)
+#endif
 };
 // The ball term's entries per muscle: muscle m's joint entries on a ball, in
 // entry order, as (jent_slot[e], vadr[jent_body[e]]) pairs: off [NM + 1], sv [2 off[NM]] (k_mus_host.cuh mus_ball_list builds
@@ -490,6 +595,9 @@ template <class T> struct AdjTape {
   const T* u; long long us;
   int k;                                        // the substep: a_k = k activation steps from a_0
   T* ub; long long ubs;                         // u_bar [n][ubs], accumulated (+=)
+#if defined(D16_X14_MUSCLE_READ)
+  const T* rb = nullptr;                        // the read's cotangent [n][NM][kMusRead] (the control step's last substep), or null
+#endif
 };
 template <class T, int NQ, int NM> struct AdjSrcTape {
   AdjTape<T> p;
@@ -509,6 +617,9 @@ template <class T, int NQ, int NM> struct AdjSrcTape {
     T* d = p.ub + (im / NM) * p.ubs + im % NM;
     *d = *d + v;
   }
+#if defined(D16_X14_MUSCLE_READ)
+  __device__ __forceinline__ const T* rb(long im) const { return p.rb ? p.rb + im * kMusRead : nullptr; }
+#endif
 };
 
 template <class T, int NS, int KD, int NSLOT, int NQ, int NV, int KMUS_P(NM), class Src>
@@ -562,17 +673,17 @@ __device__ __forceinline__ void muscle_adj_body(MuscleTables<T> t, MusSlots<T> s
       const T ap = src.a(t, mv, m, im, u, dt);
       const T A = muscle_activation<T>(t, mv, m, u, ap, dt);
       F_PROF_MARK(4);
-      so3::Vec3<SD> pd[NS], gd[NS]; int n = 0;   // one walk: the value channel is the primal, d[0] the tangent
-      const SD ld = muscle_path<NS, SD>(t, mv, posed, qd, m, pd, n);
+      so3::Vec3<SD> pd[NS], gd[NS]; int n = 0; D16_PE_VAR(SD, pe)   // one walk: the value channel is the primal, d[0] the tangent
+      const SD ld = muscle_path<NS, SD>(t, mv, posed, qd, m, pd, D16_PE_ARG(n, &pe));
       KMUS_PATHG<NS, SD>(pd, n, gd);
       SD rd[KD];
       int nd;
       if constexpr (kShRow) {
-        nd = KMUS_ROW<NS, KD, 0, SD, T>(t, mv, EntryRecs<T>{sl.erec_i, sl.erec_f}, posed, qd, m, pd, gd, n, rdsh + lane * KD);
+        nd = KMUS_ROW<NS, KD, 0, SD, T>(t, mv, EntryRecs<T>{sl.erec_i, sl.erec_f}, posed, qd, m, pd, gd, n, D16_PE_ARG(rdsh + lane * KD, &pe));
         JS_MUS_UNROLL
         for (int k = 0; k < KD; ++k) rd[k] = rdsh[lane * KD + k];
       } else {
-        nd = KMUS_ROW<NS, KD, 0, SD, T>(t, mv, EntryRecs<T>{sl.erec_i, sl.erec_f}, posed, qd, m, pd, gd, n, rd);
+        nd = KMUS_ROW<NS, KD, 0, SD, T>(t, mv, EntryRecs<T>{sl.erec_i, sl.erec_f}, posed, qd, m, pd, gd, n, D16_PE_ARG(rd, &pe));
       }
       const T l = ld.v;
       T rr[KD];
@@ -597,7 +708,26 @@ __device__ __forceinline__ void muscle_adj_body(MuscleTables<T> t, MusSlots<T> s
       for (int k = 0; k < KD; ++k)
         if (k < nd) F_bar = F_bar - rr[k] * tb[t.row_dof[r0 + k]];
       T l_bar = T(0), lpb = T(0), A_bar = T(0);
-#ifdef D16_X14_MILLARD
+#if defined(D16_X14_MUSCLE_READ)
+      // the read's cotangent (k_mus's read: F, F_max fib, l_ce, (l_ce - l_ce_prev) / dt): F's joins F_bar; the others' partials in
+      // l_ce join l_ce's cotangent (through the fibre's IFT, as the state's), their direct partials in A and l_ce_prev are added after
+      T lb_r = lb_g[im], A_r = T(0), lp_r = T(0);
+      if (const T* rb = src.rb(im)) {   // (MUSREAD_PLANT 2 to 9: each drops one term, the macro's comment above)
+        const T d_fib = A * (fe.d_l * fe.f_v / gp.lopt + fe.f_l * fe.d_v / fe.dtv) + fe.d_pe / gp.lopt + (MUSREAD_PLANT == 5 ? T(0) : gp.beta / fe.dtv);
+        F_bar = F_bar + (MUSREAD_PLANT == 7 ? T(0) : rb[0]);
+        lb_r = lb_r + (MUSREAD_PLANT == 9 ? T(0) : rb[1] * gp.fmax * d_fib) + (MUSREAD_PLANT == 3 ? T(0) : rb[2])
+               + (MUSREAD_PLANT == 8 ? T(0) : rb[3] / dt);
+#if defined(JS_MUS_ACT_LAW)
+        A_r = MUSREAD_PLANT == 6 ? T(0) : rb[1] * gp.fmax * millard_dfib_da<T>(fe, A, gp);
+#else
+        A_r = MUSREAD_PLANT == 6 ? T(0) : rb[1] * gp.fmax * fe.f_l * fe.f_v;
+#endif
+        lp_r = MUSREAD_PLANT == 2 ? T(0)
+                                  : (MUSREAD_PLANT == 4 ? T(0) : -rb[1] * gp.fmax * (A * fe.f_l * fe.d_v + gp.beta) / fe.dtv) - rb[3] / dt;
+      }
+      millard_fiber_vjp_at<T>(fe, lnew, l, A, gp, F_bar, lb_r, l_bar, lpb, A_bar);
+      A_bar = A_bar + A_r; lpb = lpb + lp_r;
+#elif defined(D16_X14_MILLARD)
       millard_fiber_vjp_at<T>(fe, lnew, l, A, gp, F_bar, lb_g[im], l_bar, lpb, A_bar);
 #else
       muscle_fiber_vjp_h<T>(lnew, l, lp, A, dt, gp, F_bar, lb_g[im], l_bar, lpb, A_bar);
@@ -731,17 +861,17 @@ __device__ __forceinline__ void k_mus_body_w2(MuscleTables<T> t, MusSlots<T> sl,
     const int m = mi < KMUS_NMC ? sl.perm[mi] : NM;
     if (mi < KMUS_NMC) {
       const long im = static_cast<long>(w) * NM + m;
-      MuscleLaneOut<T, NS, KD> L;   // muscle_lane_p's pieces; the row reads the entry records
+      MuscleLaneOut<T, NS, KD> L; D16_PE_VAR(T, pe)   // muscle_lane_p's pieces; the row reads the entry records
       const EntryRecs<T> R{sl.erec_i, sl.erec_f};
       L.a = muscle_activation<T>(t, mv, m, u_g[im], a_g[im], dt); F_PROF_MARK(3);
-      L.l = muscle_path<NS, T>(t, mv, pose, q, m, L.p, L.n); F_PROF_MARK(4);
+      L.l = muscle_path<NS, T>(t, mv, pose, q, m, L.p, D16_PE_ARG(L.n, &pe)); F_PROF_MARK(4);
       KMUS_PATHG<NS, T>(L.p, L.n, L.g); F_PROF_MARK(5);
       if constexpr (kShRow) {
-        L.nd = KMUS_ROW<NS, KD, 0, T, T>(t, mv, R, pose, q, m, L.p, L.g, L.n, rsh + lane * KD);
+        L.nd = KMUS_ROW<NS, KD, 0, T, T>(t, mv, R, pose, q, m, L.p, L.g, L.n, D16_PE_ARG(rsh + lane * KD, &pe));
         JS_MUS_UNROLL
         for (int k = 0; k < KD; ++k) L.r[k] = rsh[lane * KD + k];
       } else {
-        L.nd = KMUS_ROW<NS, KD, 0, T, T>(t, mv, R, pose, q, m, L.p, L.g, L.n, L.r);
+        L.nd = KMUS_ROW<NS, KD, 0, T, T>(t, mv, R, pose, q, m, L.p, L.g, L.n, D16_PE_ARG(L.r, &pe));
       }
       F_PROF_MARK(6);
 #ifdef D16_X14_MILLARD
@@ -855,17 +985,17 @@ __device__ __forceinline__ void muscle_adj_body_w2(MuscleTables<T> t, MusSlots<T
       const T ap = src.a(t, mv, m, im, u, dt);
       const T A = muscle_activation<T>(t, mv, m, u, ap, dt);
       F_PROF_MARK(4);
-      so3::Vec3<SD> pd[NS], gd[NS]; int n = 0;   // one walk: the value channel is the primal, d[0] the tangent
-      const SD ld = muscle_path<NS, SD>(t, mv, posed, qd, m, pd, n);
+      so3::Vec3<SD> pd[NS], gd[NS]; int n = 0; D16_PE_VAR(SD, pe)   // one walk: the value channel is the primal, d[0] the tangent
+      const SD ld = muscle_path<NS, SD>(t, mv, posed, qd, m, pd, D16_PE_ARG(n, &pe));
       KMUS_PATHG<NS, SD>(pd, n, gd);
       SD rd[KD];
       int nd;
       if constexpr (kShRow) {
-        nd = KMUS_ROW<NS, KD, 0, SD, T>(t, mv, EntryRecs<T>{sl.erec_i, sl.erec_f}, posed, qd, m, pd, gd, n, rdsh + lane * KD);
+        nd = KMUS_ROW<NS, KD, 0, SD, T>(t, mv, EntryRecs<T>{sl.erec_i, sl.erec_f}, posed, qd, m, pd, gd, n, D16_PE_ARG(rdsh + lane * KD, &pe));
         JS_MUS_UNROLL
         for (int k = 0; k < KD; ++k) rd[k] = rdsh[lane * KD + k];
       } else {
-        nd = KMUS_ROW<NS, KD, 0, SD, T>(t, mv, EntryRecs<T>{sl.erec_i, sl.erec_f}, posed, qd, m, pd, gd, n, rd);
+        nd = KMUS_ROW<NS, KD, 0, SD, T>(t, mv, EntryRecs<T>{sl.erec_i, sl.erec_f}, posed, qd, m, pd, gd, n, D16_PE_ARG(rd, &pe));
       }
       const T l = ld.v;
       T rr[KD];
@@ -1004,7 +1134,11 @@ __global__ void __launch_bounds__(32) k_mus_equil(MuscleTables<T> t, MusSlots<T>
 #ifdef D16_X14_MILLARD
     const MillardPar<T> gp = millard_par<T>(t, mv, m);
     const MCurvesRec<T> cv = millard_curves(t, gp);
+#if defined(JS_MUS_ACT_LAW)   // the activation the first step would hold it at (muscle_activation)
+    const T A = act_at_least(a_g[base + m], muscle_act_min<T>(t, mv, m));
+#else
     const T A = a_g[base + m];
+#endif
     T lce = lce_g[base + m], F = T(0);
     for (int k = 0; k < outer; ++k) lce = millard_fiber_c<T>(cv, l, lce, A, dt, gp, niter, T(0), &F);
 #else
@@ -1016,5 +1150,53 @@ __global__ void __launch_bounds__(32) k_mus_equil(MuscleTables<T> t, MusSlots<T>
     lce_o[base + m] = lce;
   }
 }
+
+#ifdef D16_X14_RESET_READ
+// k_mus_imbalance (the reset's readout, built only with D16_X14_RESET_READ): each muscle's fibre-tendon force imbalance at (q, l_ce, A)
+// with the fibre at rest, in F_max units: the residual the reset's rounds drive to zero, at l_ce_prev = l_ce (v_ce = 0). Millard: R =
+// f_T - cos(phi) (A f_L f_V(0) + f_PE) (millard_eval_c's), 0 for a rigid tendon (nothing is solved) and for a fibre on its bound
+// lce_min that R pushes further below it (the reset's projected Newton leaves it there: millard_fiber_c's "AT its bound"). Geyer:
+// (f_SE + f_BE) - (f_PE + A f_L) f_V(0) (geyer_residual_h's), 0 for a rigid tendon. Every world; out [n][NM]. bound32: the state
+// was held in float32 (read here at T = double): its fibre on the bound sits at float32(lce_min), which rounds above lce_min for
+// about half the muscles, so the bound test takes the larger of the two.
+template <class T, int NS, int NSLOT, int NQ, int NM>
+__global__ void __launch_bounds__(32) k_mus_imbalance(MuscleTables<T> t, MusSlots<T> sl, const T* __restrict__ q_g,
+                                                      const T* __restrict__ lce_g, const T* __restrict__ a_g, T* __restrict__ out,
+                                                      int bound32) {
+  const int w = blockIdx.x, lane = threadIdx.x;
+  const long base = static_cast<long>(w) * NM;
+  __shared__ T q[NQ];
+  __shared__ kin::Pose<T> pose[NSLOT];
+  for (int i = lane; i < NQ; i += 32) q[i] = q_g[static_cast<long>(w) * NQ + i];
+  __syncwarp();
+  mus_rel_fk<T>(sl, q, pose, lane);
+  ModelView<MVShared> mv(w);
+  for (int m = lane; m < NM; m += 32) {
+    so3::Vec3<T> p[NS];
+    int np = 0;
+    const T l = muscle_path<NS, T>(t, mv, pose, q, m, p, np);
+#if defined(JS_MUS_ACT_LAW)
+    const T A = act_at_least(a_g[base + m], muscle_act_min<T>(t, mv, m)), lce = lce_g[base + m];
+#else
+    const T A = a_g[base + m], lce = lce_g[base + m];
+#endif
+    T R = T(0);
+#ifdef D16_X14_MILLARD
+    const MillardPar<T> gp = millard_par<T>(t, mv, m);
+    if (!gp.rigid) {
+      const MCurvesRec<T> cv = millard_curves(t, gp);
+      R = millard_eval_c<T>(cv, lce, l, lce, A, T(1), gp).R;
+      const T lmin32 = static_cast<T>(static_cast<float>(gp.lce_min));
+      const T lmin = bound32 && lmin32 > gp.lce_min ? lmin32 : gp.lce_min;
+      if (lce <= lmin && R < T(0)) R = T(0);
+    }
+#else
+    const GeyerPar<T> gp = muscle_par<T>(t, mv, m);
+    if (!gp.rigid) R = geyer_residual_h<T>(lce, l, lce, A, gp, geyer_inv<T>(gp, T(1)), static_cast<T*>(nullptr));
+#endif
+    out[base + m] = R;
+  }
+}
+#endif
 
 }  // namespace js::soft::gpu

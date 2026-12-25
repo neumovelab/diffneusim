@@ -3,7 +3,8 @@
 # tri_unpack, decode), Copyright 2026 The NablaEngine Authors, licensed under the Apache License, Version 2.0. Changed by this
 # project: the layout read from core/soft/tape.h through the C ABI; float64 records besides float32, with a check that every
 # integer word has a zero high half; this project's flag bits, from one table; the contact table taken as the low and high
-# halves of its words; L_H and L_Q returned unpacked; the POSE and MUS blocks; the padding words returned. See NOTICE.
+# halves of its words; the header's contact and row counts widened past 8 bits by the reserved word in a larger X14_CAPACITY
+# build's record; L_H and L_Q returned unpacked; the POSE and MUS blocks; the padding words returned. See NOTICE.
 """D16 L4: the tape record (core/soft/tape.h) from Python. The layout comes from the C header through the C ABI
 (soft_tape_layout), so there is one source of truth; decode() splits records into fields the way B's reader does.
 Records are float32 words (production) or float64 words (the f64 build): integer fields are stored bitwise, a u32 in a
@@ -51,7 +52,8 @@ def tri_unpack(packed, n):
 
 def decode(rec, lay):
     """records (..., words) -> dict: ncon, nefc, nlim, niter, flags (+ one bool per FLAGS key), min_nu, clamp (bool, nv),
-    zone (bool, maxrows), pair / slot (int, maxcon; -1 past ncon), qpos, qvel, qacc, qacc_adv, L_H, L_Q (lower, nv x nv)"""
+    zone (bool, maxrows), pair / slot (int, maxcon; -1 past ncon), qpos, qvel, qacc, qacc_adv, L_H, L_Q (lower, nv x nv), lce_prev as
+    stored (an X14_LANE_WORLD build stores its MUS blocks by chunks of 32 worlds: lane_world.mus_block turns a substep's blocks)"""
     a = np.ascontiguousarray(rec)
     assert a.shape[-1] == lay["words"], (a.shape, lay["words"])
     u = words_u32(a).astype(np.int64)
@@ -60,7 +62,8 @@ def decode(rec, lay):
         ints = [lay["hdr"], lay["flags"], lay["reserved"]] + list(range(lay["clamp"], lay["qpos"]))
         assert not hi[..., ints].any(), "an integer word of the f64 record has a nonzero high half"
     hdr, flags = u[..., lay["hdr"]], u[..., lay["flags"]]
-    out = dict(ncon=hdr & 255, nefc=(hdr >> 8) & 255, nlim=(hdr >> 16) & 255, niter=hdr >> 24, flags=flags,
+    res = u[..., lay["reserved"]]   # a wide layout's high count bits (tape.h tape_wide); 0 in the default record
+    out = dict(ncon=(hdr & 255) | (res & 255) << 8, nefc=((hdr >> 8) & 255) | ((res >> 8) & 255) << 8, nlim=(hdr >> 16) & 255, niter=hdr >> 24, flags=flags,
                reserved=u[..., lay["reserved"]], min_nu=a[..., lay["min_nu"]])
     for k, b in FLAGS.items():
         out[k] = (flags & b) != 0

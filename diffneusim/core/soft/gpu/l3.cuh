@@ -213,6 +213,9 @@ template <class T> struct Args {
   long long* cycles;
   long long* prof;   // [kNprof] per world, written only by an L3_PROFILE build
   T* tape;            // k_post: this substep's tape records (null: none); every word but POSE is written here
+#if defined(D16_X14_OBJ)   // the objects build: the worlds whose objects touch the body this substep (objx14.cuh), skipped by k_post's paths
+  const int* coupled;
+#endif
   long long tape_stride;   // words between consecutive worlds' records: REQUIRED with a tape (contiguous callers pass the
                            // record's words, the world-major [nw][nsub][words] tape passes nsub x words with tape = base +
                            // substep x words). The LAUNCHER asserts tape_stride >= the record's words (kpost_tape_ok):
@@ -452,11 +455,18 @@ __device__ __forceinline__ int constraint_update(Shared<T, NV, NR>& s, int nefc,
   return nchg;
 }
 
+// The solve's object policy (free objects coupled to the body, docs/free-objects.md section 3.1; objx14.cuh ObjSolve): NoObj, the
+// default, has none, and every hook below sits in an if constexpr on kOn, so a solve without objects compiles to what it was.
+struct NoObj {
+  static constexpr bool kOn = false;
+};
+
 // The exact line search along s.search: returns alpha and the cost decrease (improvement, MuJoCo's -p.cost). Mv = M search
-// and Jv = J search are left in shared memory for the update.
-template <class T, int NV, int NR, class Rows>
+// and Jv = J search are left in shared memory for the update. With objects (Obj::kOn) the objects' dofs join: their part of
+// |search|^2, of search . (Ma - qfrc_smooth) and of search' M search, and their columns of J search.
+template <class T, int NV, int NR, class Rows, class Obj = NoObj>
 __device__ __forceinline__ T line_search(Shared<T, NV, NR>& s, const Rows& R, const T* M, const T* qsm, int nefc, int lane,
-                                         T* impr, int* nsteps, bool* capped) {
+                                         T* impr, int* nsteps, bool* capped, Obj* ob = nullptr) {
   constexpr int RT = NR / 32;
   *impr = T(0);
   T ss = T(0), g1 = T(0);   // |search|^2 and quadGauss[1] = search . (Ma - qfrc_smooth), one paired reduction (v3n)
@@ -465,12 +475,18 @@ __device__ __forceinline__ T line_search(Shared<T, NV, NR>& s, const Rows& R, co
     ss += si * si;
     g1 += si * (s.Ma[i] - __ldg(qsm + i));
   }
+  if constexpr (Obj::kOn) ob->search_terms(ss, g1, lane);
   warp_sum2(ss, g1, lane);
   const T snorm = sqrt(ss);
   if (UNIFORM(snorm < T(kMinVal))) return T(0);
   L3_MATVEC(M, s.search, s.Mv, lane);
   R.jv(s, s.search, nullptr, s.Jv, lane);
-  const T g2 = T(0.5) * vdot<T, NV>(s.search, s.Mv, lane);                               // quadGauss[2]
+  T g2 = T(0.5) * vdot<T, NV>(s.search, s.Mv, lane);                                     // quadGauss[2]
+  if constexpr (Obj::kOn) {
+    ob->mv_search(lane);
+    ob->jv(Obj::kSearch, nullptr, s.Jv, lane);
+    g2 += T(0.5) * ob->dot(Obj::kSearch, Obj::kMv, lane);
+  }
   T x0[RT], jv[RT], dd[RT];
 #pragma unroll
   for (int t = 0; t < RT; ++t) {
@@ -480,6 +496,7 @@ __device__ __forceinline__ T line_search(Shared<T, NV, NR>& s, const Rows& R, co
     jv[t] = v ? s.Jv[r] : T(0);
     dd[t] = v ? s.D[r] : T(0);
   }
+  if constexpr (Obj::kOn) ob->ls_prepare(s, dd, lane);   // the elliptic contacts' rows leave the per-row pieces; their cones' quadratics
   const T eps = T(sizeof(T) == 4 ? 1.1920929e-7 : 2.220446049250313e-16);
   T alpha = T(0), lo = T(0), hi = T(0), d0 = T(0);
   bool has_hi = false, newton = false;
@@ -493,7 +510,9 @@ __device__ __forceinline__ T line_search(Shared<T, NV, NR>& s, const Rows& R, co
       const T x = x0[t] + alpha * jv[t];
       if (x < T(0)) { z |= 1u << t; fd += dd[t] * x * jv[t]; fdd += dd[t] * jv[t] * jv[t]; }
     }
-    if (k > 0 && __all_sync(kFull, newton && z == zprev)) break;   // the Newton step stayed on its piece: exact
+    bool curved = false;   // an elliptic contact in its cone zone at alpha: the cost is not quadratic there (no exact piece)
+    if constexpr (Obj::kOn) curved = ob->ls_terms(alpha, fd, fdd, z, lane);
+    if (k > 0 && __all_sync(kFull, newton && z == zprev && !curved)) break;   // the Newton step stayed on its piece: exact
     if (k == kLsMax) { *capped = true; break; }
     warp_sum2(fd, fdd, lane);
     fd += g1 + T(2) * alpha * g2;
@@ -520,6 +539,7 @@ __device__ __forceinline__ T line_search(Shared<T, NV, NR>& s, const Rows& R, co
     const T c0 = x0[t] < T(0) ? T(0.5) * dd[t] * x0[t] * x0[t] : T(0);
     dc += c1 - c0;
   }
+  if constexpr (Obj::kOn) dc += ob->ls_cost(alpha, lane);   // the elliptic contacts' cost change (ellipticCostDif)
   dc = warp_sum(dc) + alpha * g1 + alpha * alpha * g2;
   *impr = -dc;
   return alpha;
@@ -551,8 +571,12 @@ template <class T> struct WorldIn {
 
 // one world: the solve, the tape's factors, implicitfast and the position update; Rows: the constraint rows' operations
 // (jv: out = J v - sub; jtf: out = J' f over the rows with f != 0; assemble_factor: H at the zones s.zw into s.L, factored)
-template <class T, int NV, int NR, class Rows, class Opt = ImplicitFastOpts>
-__device__ void solve(const Args<T>& A, Shared<T, NV, NR>& s, const WorldIn<T>& in, const Rows& R, int w, int lane) {
+// Obj: the objects coupled to the body this substep (NoObj: none; objx14.cuh ObjSolve): the objects-first elimination of
+// docs/free-objects.md section 3.1. Their dofs join every vector operation, their rows (the object-body contacts, hand contacts whose
+// object columns ob holds, and the coupled objects' floor rows after the hand's) join J v and J' f, and the Newton direction is
+// the exact one of the joint H through ob's 6 x 6 blocks and the Schur complement S = H_bb - W W' factored here at the body's nv.
+template <class T, int NV, int NR, class Rows, class Opt = ImplicitFastOpts, class Obj = NoObj>
+__device__ void solve(const Args<T>& A, Shared<T, NV, NR>& s, const WorldIn<T>& in, const Rows& R, int w, int lane, Obj* ob = nullptr) {
 #if defined(D16_NV_GT64)   // M's and H's words in the split storage (the dense outputs below copy as many)
   constexpr int RT = NR / 32, NTRI = ::d16::split::WORDS;
 #else
@@ -619,9 +643,11 @@ __device__ void solve(const Args<T>& A, Shared<T, NV, NR>& s, const WorldIn<T>& 
       s.grad[i] = a0;                      // qacc_smooth staged (s.grad is free until the gradient)
       s.Mgrad[i] = s.qacc[i] - a0;         // da (scratch)
     }
+    if constexpr (Obj::kOn) ob->warm_start(lane);   // the same three on the objects' dofs
     __syncwarp();
     flags |= R.jv(s, s.qacc, aref, s.Jaref, lane);   // jar at the warm start (and the hand's slot-order check)
     R.jv(s, s.grad, aref, s.Jv, lane);                // jar at qacc_smooth (scratch)
+    if constexpr (Obj::kOn) { ob->jv(Obj::kQacc, aref, s.Jaref, lane); ob->jv(Obj::kGrad, aref, s.Jv, lane); }
     // (v3d's fused pair of passes, a second vector inside contact_jv, measured 12% slower overall in an interleaved A/B:
     // the hot line-search J v carried the doubled loop; reverted)
     L3_MATVEC(M, s.Mgrad, s.Mv, lane);                   // M da
@@ -636,26 +662,33 @@ __device__ void solve(const Args<T>& A, Shared<T, NV, NR>& s, const WorldIn<T>& 
       }
     }
     for (int i = lane; i < NV; i += 32) cw += T(0.5) * s.Mgrad[i] * s.Mv[i];   // + 0.5 da' M da, in the same sum (v3n)
+    if constexpr (Obj::kOn) cw += ob->gauss_da(lane);
     warp_sum2(cw, cs, lane);
     if (UNIFORM(!(cw > cs))) flags |= kFlagWarm;
     else {   // qacc_smooth
       for (int i = lane; i < NV; i += 32) s.qacc[i] = s.grad[i];   // qacc_smooth (staged above)
       for (int r = lane; r < nefc; r += 32) s.Jaref[r] = s.Jv[r];
+      if constexpr (Obj::kOn) ob->copy(Obj::kQacc, Obj::kGrad, lane);
       __syncwarp();
     }
     L3_MARK(1);
     // the solver's context: Ma, the rows at qacc, the gradient (mj_solPrimal :2853-2945)
     T trace = T(0);
     for (int i = lane; i < NV; i += 32) trace += L3_M_DIAG(M, i);
+    if constexpr (Obj::kOn) trace += ob->trace(lane);   // the island's scale: 1 / trace of its M
     const T scale = T(1) / warp_sum(trace);
     L3_MATVEC(M, s.qacc, s.Ma, lane);
+    if constexpr (Obj::kOn) ob->ma(lane);
     constraint_update<T, NV, NR>(s, nefc, zw, nullptr, lane);
+    if constexpr (Obj::kOn) ob->cones(s, zw, nullptr, lane);   // the elliptic contacts' zones, forces and cone Hessians
     R.jtf(s, s.Jv, s.qfrc_c, lane);
     for (int i = lane; i < NV; i += 32) { const T g = s.Ma[i] - __ldg(qsm + i) - s.qfrc_c[i]; s.grad[i] = g; s.Mgrad[i] = g; }
+    if constexpr (Obj::kOn) ob->gradient(s.Jv, lane);
     __syncwarp();
     L3_MARK(2);
     // zero-iteration exits: done = flg_gap && flg_gradient; flg_gap (M^-1 grad) is formed only when flg_gradient holds
-    const T gg = vdot<T, NV>(s.grad, s.grad, lane);
+    T gg = vdot<T, NV>(s.grad, s.grad, lane);
+    if constexpr (Obj::kOn) gg += ob->dot(Obj::kGrad, Obj::kGrad, lane);
     const bool flg_gradient = UNIFORM(scale * sqrt(gg) < tol);
     bool done = false;
     if (flg_gradient) {
@@ -663,54 +696,78 @@ __device__ void solve(const Args<T>& A, Shared<T, NV, NR>& s, const WorldIn<T>& 
       __syncwarp();
       L3_FACTOR_M(s, lane);   // chol(M) (MuJoCo: qLD), forward fused
       L3_SOLVE_BWD(s, lane);
-      done = UNIFORM(fmax(T(0), T(0.5) * scale * vdot<T, NV>(s.grad, s.Mgrad, lane)) < tol);
+      if constexpr (Obj::kOn) {
+        ob->minv_grad(lane);   // the objects' M is diagonal
+        done = UNIFORM(fmax(T(0), T(0.5) * scale * (vdot<T, NV>(s.grad, s.Mgrad, lane) + ob->dot(Obj::kGrad, Obj::kMgrad, lane))) < tol);
+      } else {
+        done = UNIFORM(fmax(T(0), T(0.5) * scale * vdot<T, NV>(s.grad, s.Mgrad, lane)) < tol);
+      }
     }
     L3_MARK(3);
     if (!done) {
       for (int i = lane; i < NV; i += 32) s.Mgrad[i] = s.grad[i];   // the factor's fused rhs (v3g)
       __syncwarp();
+      if constexpr (Obj::kOn) ob->prefactor(s, lane);   // the objects' blocks and W at the zones; rhs g_b - W y
       if (R.assemble_factor(s, lane)) flags |= kFlagRankLoss;
       ++nfact;
       lcur = true;
       L3_MARK(4);
       L3_SOLVE_BWD(s, lane);
-      done = flg_gradient && UNIFORM(fmax(T(0), T(0.5) * scale * vdot<T, NV>(s.grad, s.Mgrad, lane)) < tol);
+      if constexpr (Obj::kOn) {
+        ob->back(s, lane);   // the objects' part of H^-1 grad
+        done = flg_gradient && UNIFORM(fmax(T(0), T(0.5) * scale * (vdot<T, NV>(s.grad, s.Mgrad, lane) + ob->dot(Obj::kGrad, Obj::kMgrad, lane))) < tol);
+      } else {
+        done = flg_gradient && UNIFORM(fmax(T(0), T(0.5) * scale * vdot<T, NV>(s.grad, s.Mgrad, lane)) < tol);
+      }
       L3_MARK(6);
     }
     for (int i = lane; i < NV; i += 32) s.search[i] = -s.Mgrad[i];
+    if constexpr (Obj::kOn) ob->neg(Obj::kSearch, Obj::kMgrad, lane);
     __syncwarp();
     bool stopped = done;
     while (!done && niter < A.iterations) {
       T ls_impr;
       bool lscap = false;
-      const T alpha = line_search<T, NV, NR>(s, R, M, qsm, nefc, lane, &ls_impr, &nls, &lscap);
+      const T alpha = line_search<T, NV, NR, Rows, Obj>(s, R, M, qsm, nefc, lane, &ls_impr, &nls, &lscap, ob);
       L3_MARK(7);
       if (lscap) flags |= kFlagLsCap;
       if (UNIFORM(alpha == T(0))) { stopped = true; flags |= kFlagStalled; break; }   // MuJoCo: no step, not an iteration
       for (int i = lane; i < NV; i += 32) { s.qacc[i] += alpha * s.search[i]; s.Ma[i] += alpha * s.Mv[i]; }
       for (int r = lane; r < nefc; r += 32) s.Jaref[r] += alpha * s.Jv[r];
+      if constexpr (Obj::kOn) ob->step(alpha, lane);
       __syncwarp();
       unsigned old[RT];
 #pragma unroll
       for (int t = 0; t < RT; ++t) old[t] = zw[t];
-      const int nchg = constraint_update<T, NV, NR>(s, nefc, zw, old, lane);
+      int nchg = constraint_update<T, NV, NR>(s, nefc, zw, old, lane);
+      if constexpr (Obj::kOn) nchg += ob->cones(s, zw, old, lane);   // (a contact in its cone zone refactors every iteration)
       R.jtf(s, s.Jv, s.qfrc_c, lane);   // before the refactor: the hand's assembly stages rows in s.Jv (the forces)
       for (int i = lane; i < NV; i += 32) { const T g = s.Ma[i] - __ldg(qsm + i) - s.qfrc_c[i]; s.grad[i] = g; s.Mgrad[i] = g; }
+      if constexpr (Obj::kOn) ob->gradient(s.Jv, lane);
       __syncwarp();
       L3_MARK(8);
       if (UNIFORM(nchg != 0)) {   // a refactor with the forward solve fused (v3g), then the backward half
+        if constexpr (Obj::kOn) ob->prefactor(s, lane);
         if (R.assemble_factor(s, lane)) flags |= kFlagRankLoss;
         ++nfact;
         L3_MARK(4);
         L3_SOLVE_BWD(s, lane);
       } else {   // the factor is reused: both halves column by column (v3j)
+        if constexpr (Obj::kOn) ob->rhs(s, lane);   // the blocks and W are those of the unchanged zones
         L3_SOLVE_FWD(s, lane);
         L3_SOLVE_BWD(s, lane);
       }
+      if constexpr (Obj::kOn) ob->back(s, lane);
       L3_MARK(6);
       const T improvement = scale * ls_impr;
-      const T gradient = scale * sqrt(vdot<T, NV>(s.grad, s.grad, lane));
-      const T decrement = fmax(T(0), T(0.5) * scale * vdot<T, NV>(s.grad, s.Mgrad, lane));
+      T gradient, decrement;
+      if constexpr (Obj::kOn) {
+        gradient = scale * sqrt(vdot<T, NV>(s.grad, s.grad, lane) + ob->dot(Obj::kGrad, Obj::kGrad, lane));
+        decrement = fmax(T(0), T(0.5) * scale * (vdot<T, NV>(s.grad, s.Mgrad, lane) + ob->dot(Obj::kGrad, Obj::kMgrad, lane)));
+      } else {
+        gradient = scale * sqrt(vdot<T, NV>(s.grad, s.grad, lane));
+        decrement = fmax(T(0), T(0.5) * scale * vdot<T, NV>(s.grad, s.Mgrad, lane));
+      }
       ++niter;
       const bool mj = UNIFORM((improvement > T(0) && improvement < tol) || gradient < tol || decrement < tol);
       if (mj || nchg == 0) {
@@ -719,12 +776,14 @@ __device__ void solve(const Args<T>& A, Shared<T, NV, NR>& s, const WorldIn<T>& 
         break;
       }
       for (int i = lane; i < NV; i += 32) s.search[i] = -s.Mgrad[i];
+      if constexpr (Obj::kOn) ob->neg(Obj::kSearch, Obj::kMgrad, lane);
       __syncwarp();
       L3_MARK(8);
     }
     L3_MARK(8);
     if (!stopped) flags |= kFlagCap;
     if (!lcur) {   // done at the zero-iteration test: the tape's factor at the final zones
+      if constexpr (Obj::kOn) ob->prefactor(s, lane);
       if (R.assemble_factor(s, lane)) flags |= kFlagRankLoss;
       ++nfact;
       L3_MARK(4);
@@ -775,7 +834,8 @@ __device__ void solve(const Args<T>& A, Shared<T, NV, NR>& s, const WorldIn<T>& 
   // mj_advance: qvel += h a_adv; positions with the new qvel (the free root: mju_quatIntegrate, body-frame angular velocity)
   const T h = A.h;
   for (int i = lane; i < NV; i += 32) {
-    const T v1 = A.qvel[w * NV + i] + h * s.Mgrad[i];
+    T v1 = A.qvel[w * NV + i] + h * s.Mgrad[i];
+    if constexpr (Obj::kOn) v1 = ob->body_v1(i, A.qvel[w * NV + i], h * s.Mgrad[i], v1);   // (the impact impulse on the body: objx14.cuh)
     s.Mv[i] = v1;   // (scratch: qvel')
     A.a_adv[w * NV + i] = s.Mgrad[i];
     A.qvel1[w * NV + i] = v1;
@@ -788,6 +848,40 @@ __device__ void solve(const Args<T>& A, Shared<T, NV, NR>& s, const WorldIn<T>& 
     const int qa = A.hinge_qadr[i];
     if (qa >= 0) q1[qa] = q[qa] + h * s.Mv[i];
   }
+#if defined(D16_BODY_NOFREE_ROOT)   // the root is a hinge, slide or ball joint: no 7 root coordinates (a hinge or slide root is in
+  // hinge_qadr above, a ball root is a ball below); lane 0 keeps the status writes, ball k is on lane k
+  static_assert(!Opt::kFreeRoot, "D16_BODY_NOFREE_ROOT: the options' root is not a free joint");
+#ifndef KP14_PLANT
+#define KP14_PLANT 0
+#endif
+  // (the planted faults 4 and 98 sync before their stores, so that the CPU engine's fibers, which run one lane at a time between syncs,
+  // order them after the hinges' as a warp's lockstep does)
+  if (lane == 0) { A.flags[w] = flags; A.niter[w] = niter; A.nls[w] = nls; A.nfact[w] = nfact; }
+  if constexpr (Opt::kNball > 0) {
+    static_assert(Opt::kNball <= 31, "one lane per ball");
+    if (KP14_PLANT == 98) __syncwarp();
+    if (KP14_PLANT == 98 ? lane <= Opt::kNball : lane < Opt::kNball) {   // (planted 98: the free root's lane layout, qa = 3 on lane 0)
+      int qa = KP14_PLANT == 98 ? 3 : 0, da = KP14_PLANT == 98 ? 3 : 0;
+#pragma unroll
+      for (int k = 0; k < Opt::kNball; ++k)
+        if (lane == k + (KP14_PLANT == 98 ? 1 : 0)) { qa = Opt::ball_q(k); da = Opt::ball_d(k); }
+      T quat[4];
+      for (int k = 0; k < 4; ++k) quat[k] = q[qa + k];
+      quat_integrate(quat, s.Mv + da, h);
+      for (int k = 0; k < 4; ++k) q1[qa + k] = quat[k];
+    }
+  }
+  if (KP14_PLANT == 4) {   // (planted: the free root's block run on a body without one)
+    __syncwarp();
+    if (lane == 0) {
+      T root[7];
+      for (int k = 0; k < 7; ++k) root[k] = q[k];
+      for (int k = 0; k < 3; ++k) root[k] += h * s.Mv[k];
+      quat_integrate(root + 3, s.Mv + 3, h);
+      for (int k = 0; k < 7; ++k) q1[k] = root[k];
+    }
+  }
+#else
   if (lane == 0) {
     T root[7];
     for (int k = 0; k < 7; ++k) root[k] = q[k];
@@ -809,6 +903,11 @@ __device__ void solve(const Args<T>& A, Shared<T, NV, NR>& s, const WorldIn<T>& 
       quat_integrate(quat, s.Mv + da, h);
       for (int k = 0; k < 4; ++k) q1[qa + k] = quat[k];
     }
+  }
+#endif
+  if constexpr (Obj::kOn) {
+    static_assert(Opt::kEuler, "objects coupled to the body: the 14x's Euler form");
+    ob->finish(lane);   // the coupled objects: warm = qacc, Euler (qvel += h qacc, the position, mju_quatIntegrate)
   }
   R.template tape_rest<!Opt::kEuler>(A, s, w, lane, niter, flags);   // the rest but POSE (L_Q s.L, a_adv s.Mgrad, a* s.qacc)
   if (lane == 0) A.cycles[w] = clock64() - t0;
@@ -1064,6 +1163,10 @@ template <class T> struct ConLane {   // this lane's contacts c = lane (j = 0) a
   unsigned lim0, lim1;   // limit rows r = lane, lane + 32: their rowmeta (0 past nlim)
   unsigned pr0, pr1, pr2, pr3, pr4;   // this lane's support-slot pairs p = lane + 32 j: a | b << 8 (a >= b), constant per world
   T mu0, mu1;
+#if defined(D16_X14_CAP_EXT)   // the larger capacity: contacts lane + 64 (j = 2) and lane + 96 (j = 3), nd 0 past ncon
+  unsigned meta2, meta3, d20, d21, d22, d23, d30, d31, d32, d33;
+  T mu2, mu3;
+#endif
 };
 __device__ __forceinline__ unsigned con_pair_word(int p) {   // slot pair p = a (a + 1) / 2 + b, a >= b
   const int a = tri_row(p);
@@ -1073,7 +1176,13 @@ __device__ __forceinline__ unsigned con_pair_word(int p) {   // slot pair p = a 
 template <class T, int NV, int NC, int NRH, int KD>
 __device__ __forceinline__ ConLane<T> con_lane(const T* rec, int ncon, int nlim, int lane) {
   constexpr HandLayout H = D16_L3_HAND_LAYOUT(NV, NC, NRH, KD);
+#if defined(D16_X14_CAP_EXT) && D16_X14_NC > 128   // contacts 0..127 on the lanes; those past them read from the hand where they are used
+  static_assert(NC <= 192 && KD == 16, "four contacts per lane, the rest in two more 32-contact words; four dof words per contact");
+#elif defined(D16_X14_CAP_EXT)
+  static_assert(NC <= 128 && KD == 16, "four contacts per lane; four dof words per contact");
+#else
   static_assert(NC <= 64 && KD == 16, "two contacts per lane; four dof words per contact");
+#endif
   ConLane<T> c{};
   const int c0 = lane, c1 = lane + 32;
   c.meta0 = c0 < ncon ? tape_get_u(rec, H.conmeta + c0) : 0u;
@@ -1085,6 +1194,18 @@ __device__ __forceinline__ ConLane<T> con_lane(const T* rec, int ncon, int nlim,
   c.d02 = c0 < ncon ? tape_get_u(rec, o0 + 2) : ~0u; c.d03 = c0 < ncon ? tape_get_u(rec, o0 + 3) : ~0u;
   c.d10 = c1 < ncon ? tape_get_u(rec, o1) : ~0u; c.d11 = c1 < ncon ? tape_get_u(rec, o1 + 1) : ~0u;
   c.d12 = c1 < ncon ? tape_get_u(rec, o1 + 2) : ~0u; c.d13 = c1 < ncon ? tape_get_u(rec, o1 + 3) : ~0u;
+#if defined(D16_X14_CAP_EXT)
+  const int c2 = lane + 64, c3 = lane + 96;
+  c.meta2 = c2 < ncon ? tape_get_u(rec, H.conmeta + c2) : 0u;
+  c.meta3 = c3 < ncon ? tape_get_u(rec, H.conmeta + c3) : 0u;
+  c.mu2 = c2 < ncon ? rec[H.conmu + c2] : T(0);
+  c.mu3 = c3 < ncon ? rec[H.conmu + c3] : T(0);
+  const int o2 = H.condof + c2 * (KD / 4), o3 = H.condof + c3 * (KD / 4);
+  c.d20 = c2 < ncon ? tape_get_u(rec, o2) : ~0u; c.d21 = c2 < ncon ? tape_get_u(rec, o2 + 1) : ~0u;
+  c.d22 = c2 < ncon ? tape_get_u(rec, o2 + 2) : ~0u; c.d23 = c2 < ncon ? tape_get_u(rec, o2 + 3) : ~0u;
+  c.d30 = c3 < ncon ? tape_get_u(rec, o3) : ~0u; c.d31 = c3 < ncon ? tape_get_u(rec, o3 + 1) : ~0u;
+  c.d32 = c3 < ncon ? tape_get_u(rec, o3 + 2) : ~0u; c.d33 = c3 < ncon ? tape_get_u(rec, o3 + 3) : ~0u;
+#endif
   c.lim0 = lane < nlim ? tape_get_u(rec, H.rowmeta + lane) : 0u;
   c.lim1 = lane + 32 < nlim ? tape_get_u(rec, H.rowmeta + lane + 32) : 0u;
   c.pr0 = con_pair_word(lane); c.pr1 = con_pair_word(lane + 32); c.pr2 = con_pair_word(lane + 64);
@@ -1146,6 +1267,25 @@ __device__ __noinline__ int hand_jv(const T* rec, int ncon, int nlim, ConLane<T>
   if (lane + 32 < ncon)
     bad |= contact_jv<T, NV, KD>(rec + H.conJ + (lane + 32) * 3 * KD, cl.meta1, cl.mu1, cl.d10, cl.d11, cl.d12, cl.d13, v,
                                  sub, out);
+#if defined(D16_X14_CAP_EXT)
+  if (lane + 64 < ncon)
+    bad |= contact_jv<T, NV, KD>(rec + H.conJ + (lane + 64) * 3 * KD, cl.meta2, cl.mu2, cl.d20, cl.d21, cl.d22, cl.d23, v,
+                                 sub, out);
+  if (lane + 96 < ncon)
+    bad |= contact_jv<T, NV, KD>(rec + H.conJ + (lane + 96) * 3 * KD, cl.meta3, cl.mu3, cl.d30, cl.d31, cl.d32, cl.d33, v,
+                                 sub, out);
+#endif
+#if defined(D16_X14_CAP_EXT) && D16_X14_NC > 128   // contacts lane + 128, lane + 160: their meta, friction and dof words from the hand
+#pragma unroll
+  for (int j = 4; j < NC / 32; ++j) {
+    const int c = lane + 32 * j;
+    if (c < ncon) {
+      const int o = H.condof + c * (KD / 4);
+      bad |= contact_jv<T, NV, KD>(rec + H.conJ + c * 3 * KD, tape_get_u(rec, H.conmeta + c), rec[H.conmu + c], tape_get_u(rec, o),
+                                   tape_get_u(rec, o + 1), tape_get_u(rec, o + 2), tape_get_u(rec, o + 3), v, sub, out);
+    }
+  }
+#endif
   const bool any_bad = __any_sync(kFull, bad);
   __syncwarp();
   return any_bad ? kFlagHandOrder : 0;
@@ -1181,6 +1321,12 @@ __device__ __noinline__ void hand_jtf(const T* rec, int ncon, int nlim, ConLane<
   unsigned la, ha, lb, hb;
   contact_g<T, NV, KD>(cl.meta0, cl.mu0, cl.d00, cl.d01, cl.d02, cl.d03, f, ga0, ga1, ga2, la, ha);
   contact_g<T, NV, KD>(cl.meta1, cl.mu1, cl.d10, cl.d11, cl.d12, cl.d13, f, gb0, gb1, gb2, lb, hb);
+#if defined(D16_X14_CAP_EXT)
+  T gc0, gc1, gc2, gd0, gd1, gd2;
+  unsigned lc, hc, ld, hd;
+  contact_g<T, NV, KD>(cl.meta2, cl.mu2, cl.d20, cl.d21, cl.d22, cl.d23, f, gc0, gc1, gc2, lc, hc);
+  contact_g<T, NV, KD>(cl.meta3, cl.mu3, cl.d30, cl.d31, cl.d32, cl.d33, f, gd0, gd1, gd2, ld, hd);
+#endif
   const int dA = lane, dB = lane + 32;
   const bool hasB = dB < NV;
   T accA = T(0), accB = T(0);
@@ -1198,12 +1344,22 @@ __device__ __noinline__ void hand_jtf(const T* rec, int ncon, int nlim, ConLane<
   struct Fetch { T c0, c1, c2, xa[3], xb[3]; bool ina, inb; };
   auto fetch = [&](int c) {
     Fetch q{};
+#if defined(D16_X14_CAP_EXT)   // contact c's lane quarter (uniform): c >> 5 picks j = 0..3
+    const int jq = c >> 5;
+    const int src = c & 31;
+    auto pk = [&](auto a, auto b, auto x, auto y) { return jq == 0 ? a : (jq == 1 ? b : (jq == 2 ? x : y)); };
+    q.c0 = __shfl_sync(kFull, pk(ga0, gb0, gc0, gd0), src);
+    q.c1 = __shfl_sync(kFull, pk(ga1, gb1, gc1, gd1), src);
+    q.c2 = __shfl_sync(kFull, pk(ga2, gb2, gc2, gd2), src);
+    const unsigned lo = __shfl_sync(kFull, pk(la, lb, lc, ld), src), hi = __shfl_sync(kFull, pk(ha, hb, hc, hd), src);
+#else
     const bool second = c >= 32;   // uniform
     const int src = c & 31;
     q.c0 = __shfl_sync(kFull, second ? gb0 : ga0, src);
     q.c1 = __shfl_sync(kFull, second ? gb1 : ga1, src);
     q.c2 = __shfl_sync(kFull, second ? gb2 : ga2, src);
     const unsigned lo = __shfl_sync(kFull, second ? lb : la, src), hi = __shfl_sync(kFull, second ? hb : ha, src);
+#endif
     q.ina = q.c0 != T(0) && ((lo >> lane) & 1u);
     q.inb = q.c0 != T(0) && hasB && ((hi >> lane) & 1u);
     const T* Jc = rec + H.conJ + c * 3 * KD;
@@ -1217,6 +1373,46 @@ __device__ __noinline__ void hand_jtf(const T* rec, int ncon, int nlim, ConLane<
     }
     return q;
   };
+#if defined(D16_X14_CAP_EXT) && D16_X14_NC > 128   // contacts 0..127 from the lanes' registers as above, then each further 32 from the hand
+  // (lane k loads contact q0 + k and forms its forces once; the 32 are then taken in order): every contact in contact order
+  const int nlo = ncon < 128 ? ncon : 128;
+  if (nlo > 0) {
+    Fetch cur = fetch(0);
+    for (int c = 0; c < nlo; ++c) {
+      Fetch nxt{};
+      if (c + 1 < nlo) nxt = fetch(c + 1);
+      if (cur.ina) accA += cur.c0 * cur.xa[0] + cur.c1 * cur.xa[1] + cur.c2 * cur.xa[2];
+      if (cur.inb) accB += cur.c0 * cur.xb[0] + cur.c1 * cur.xb[1] + cur.c2 * cur.xb[2];
+      cur = nxt;
+    }
+  }
+  for (int q0 = 128; q0 < ncon; q0 += 32) {   // (uniform)
+    const int ch = q0 + lane;
+    T h0, h1, h2;
+    unsigned lh, hh;
+    {
+      const int oh = H.condof + ch * (KD / 4);
+      const bool in = ch < ncon;
+      contact_g<T, NV, KD>(in ? tape_get_u(rec, H.conmeta + ch) : 0u, in ? rec[H.conmu + ch] : T(0), in ? tape_get_u(rec, oh) : ~0u,
+                           in ? tape_get_u(rec, oh + 1) : ~0u, in ? tape_get_u(rec, oh + 2) : ~0u, in ? tape_get_u(rec, oh + 3) : ~0u, f, h0, h1,
+                           h2, lh, hh);
+    }
+    const int nq = ncon - q0 < 32 ? ncon - q0 : 32;
+    for (int k = 0; k < nq; ++k) {
+      const T c0 = __shfl_sync(kFull, h0, k), c1 = __shfl_sync(kFull, h1, k), c2 = __shfl_sync(kFull, h2, k);
+      const unsigned lo = __shfl_sync(kFull, lh, k), hi = __shfl_sync(kFull, hh, k);
+      const T* Jc = rec + H.conJ + (q0 + k) * 3 * KD;
+      if (c0 != T(0) && ((lo >> lane) & 1u)) {
+        const int s = __popc(lo & below);
+        accA += c0 * Jc[s] + c1 * Jc[KD + s] + c2 * Jc[2 * KD + s];
+      }
+      if (c0 != T(0) && hasB && ((hi >> lane) & 1u)) {
+        const int s = __popc(lo) + __popc(hi & below);
+        accB += c0 * Jc[s] + c1 * Jc[KD + s] + c2 * Jc[2 * KD + s];
+      }
+    }
+  }
+#else
   if (ncon > 0) {
     Fetch cur = fetch(0);
     for (int c = 0; c < ncon; ++c) {
@@ -1227,6 +1423,7 @@ __device__ __noinline__ void hand_jtf(const T* rec, int ncon, int nlim, ConLane<
       cur = nxt;
     }
   }
+#endif
 #if defined(D16_NV_LE32)
   if (dA < NV) out[dA] = accA;   // a lane >= NV owns no dof
 #else
@@ -1253,10 +1450,14 @@ __device__ __forceinline__ void contact_C(const Shared<T, NV, NR>& s, unsigned m
 // H = M + J' D J at the zones s.zw into s.L, then factored: the limits on the diagonal (row order), each contact with a
 // QUADRATIC row as J_c' C J_c on its support pairs (a lane per slot pair a >= b), in contact order, then M. The contact's J
 // comes from a shared double buffer in s.Jv (free here: J'f has consumed the forces), the next active contact's loads issued
-// before the current one's arithmetic.
-template <class T, int NV, int NR, int NC, int NRH, int KD>
-__device__ __noinline__ int hand_assemble_factor(Shared<T, NV, NR>& s, const T* rec, int ncon, int nlim, ConLane<T> cl,
-                                                 int lane) {
+// before the current one's arithmetic. pre(s, lane) runs on the assembled H just before the factor (NoPre: nothing; the objects' Schur
+// update, objx14.cuh); hand_assemble_factor below is this body with NoPre, so its code is what it was.
+struct NoPre {
+  template <class S> __device__ __forceinline__ void operator()(S&, int) const {}
+};
+template <class T, int NV, int NR, int NC, int NRH, int KD, class Pre>
+__device__ __forceinline__ int hand_assemble_body(Shared<T, NV, NR>& s, const T* rec, int ncon, int nlim, ConLane<T> cl, int lane,
+                                                  const Pre& pre) {
   constexpr HandLayout H = D16_L3_HAND_LAYOUT(NV, NC, NRH, KD);
 #if defined(D16_NV_GT64)   // M's words in the split storage, copied as they are (L2 wrote them in kernel P's layout)
   constexpr int NTRI = ::d16::split::WORDS, NPAIR = KD * (KD + 1) / 2, PJ = (NPAIR + 31) / 32, NJ = 3 * KD;
@@ -1285,6 +1486,12 @@ __device__ __noinline__ int hand_assemble_factor(Shared<T, NV, NR>& s, const T* 
   contact_C<T, NV, NR>(s, cl.meta0, cl.mu0, Ca);
   contact_C<T, NV, NR>(s, cl.meta1, cl.mu1, Cb);
   const unsigned act0 = __ballot_sync(kFull, Ca[0] != T(0)), act1 = __ballot_sync(kFull, Cb[0] != T(0));
+#if defined(D16_X14_CAP_EXT)   // contacts lane + 64, lane + 96 (none active in a world of 64 contacts or fewer)
+  T Cc[5], Cd[5];
+  contact_C<T, NV, NR>(s, cl.meta2, cl.mu2, Cc);
+  contact_C<T, NV, NR>(s, cl.meta3, cl.mu3, Cd);
+  const unsigned act2 = __ballot_sync(kFull, Cc[0] != T(0)), act3 = __ballot_sync(kFull, Cd[0] != T(0));
+#endif
   __syncwarp();
   L3_SUB(2);
   L3_SUB_COUNT(9, __popc(act0) + __popc(act1));
@@ -1300,8 +1507,13 @@ __device__ __noinline__ int hand_assemble_factor(Shared<T, NV, NR>& s, const T* 
   for (int jj = 0; jj < PJ; ++jj) { pa[jj] = static_cast<int>(prw[jj] & 255u); pb[jj] = static_cast<int>(prw[jj] >> 8); }
   L3_SUB(3);
   auto next_active = [&](int c) {   // the first contact > c with a QUADRATIC row (uniform), -1: none
+#if defined(D16_X14_CAP_EXT)
+    for (int t = (c + 1) >> 5; t < 4; ++t) {
+      unsigned m = t == 0 ? act0 : (t == 1 ? act1 : (t == 2 ? act2 : act3));
+#else
     for (int t = (c + 1) >> 5; t < 2; ++t) {
       unsigned m = t == 0 ? act0 : act1;
+#endif
       const int b0 = c + 1 - 32 * t;
       if (b0 > 0) m &= b0 >= 32 ? 0u : ~0u << b0;
       if (m) return 32 * t + __ffs(m) - 1;
@@ -1323,13 +1535,26 @@ __device__ __noinline__ int hand_assemble_factor(Shared<T, NV, NR>& s, const T* 
   while (c >= 0) {
     const int cn = next_active(c);
     if (cn >= 0 && loader) chol::load4(rec + H.conJ + cn * NJ + 4 * lane, pend);   // in flight during c's arithmetic
+#if defined(D16_X14_CAP_EXT)   // contact c's lane quarter (uniform)
+    const int jq = c >> 5;
+    const int src = c & 31;
+    auto pk = [&](auto a, auto b, auto x, auto y) { return jq == 0 ? a : (jq == 1 ? b : (jq == 2 ? x : y)); };
+    T C[5];
+#pragma unroll
+    for (int k = 0; k < 5; ++k) C[k] = __shfl_sync(kFull, pk(Ca[k], Cb[k], Cc[k], Cd[k]), src);
+    const unsigned meta = __shfl_sync(kFull, pk(cl.meta0, cl.meta1, cl.meta2, cl.meta3), src);
+    const unsigned w0 = __shfl_sync(kFull, pk(cl.d00, cl.d10, cl.d20, cl.d30), src), w1 = __shfl_sync(kFull, pk(cl.d01, cl.d11, cl.d21, cl.d31), src),
+                   w2 = __shfl_sync(kFull, pk(cl.d02, cl.d12, cl.d22, cl.d32), src), w3 = __shfl_sync(kFull, pk(cl.d03, cl.d13, cl.d23, cl.d33), src);
+#else
     const bool second = c >= 32;
     const int src = c & 31;
     T C[5];
 #pragma unroll
     for (int k = 0; k < 5; ++k) C[k] = __shfl_sync(kFull, second ? Cb[k] : Ca[k], src);
     const unsigned meta = __shfl_sync(kFull, second ? cl.meta1 : cl.meta0, src);
-#if defined(D16_NV_GT64)
+#endif
+#if defined(D16_X14_CAP_EXT)
+#elif defined(D16_NV_GT64)
     const unsigned w0 = __shfl_sync(kFull, second ? cl.d10 : cl.d00, src), w1 = __shfl_sync(kFull, second ? cl.d11 : cl.d01, src),
                    w2 = __shfl_sync(kFull, second ? cl.d12 : cl.d02, src), w3 = __shfl_sync(kFull, second ? cl.d13 : cl.d03, src),
                    w4 = __shfl_sync(kFull, second ? cl.d14 : cl.d04, src);
@@ -1362,11 +1587,58 @@ __device__ __noinline__ int hand_assemble_factor(Shared<T, NV, NR>& s, const T* 
     c = cn;
     buf ^= 1;
   }
+#if defined(D16_X14_CAP_EXT) && D16_X14_NC > 128   // the contacts past 128, after those on the lanes (contact order): each 32 from the hand,
+  // lane k's contact q0 + k with its coefficients formed once, then its active ones in order, each J staged and its pairs added as above
+  for (int q0 = 128; q0 < ncon; q0 += 32) {   // (uniform)
+    const int ch = q0 + lane;
+    const bool in = ch < ncon;
+    const int oh = H.condof + ch * (KD / 4);
+    const unsigned mh = in ? tape_get_u(rec, H.conmeta + ch) : 0u;
+    const unsigned e0 = in ? tape_get_u(rec, oh) : ~0u, e1 = in ? tape_get_u(rec, oh + 1) : ~0u, e2 = in ? tape_get_u(rec, oh + 2) : ~0u,
+                   e3 = in ? tape_get_u(rec, oh + 3) : ~0u;
+    T Ch[5];
+    contact_C<T, NV, NR>(s, mh, in ? rec[H.conmu + ch] : T(0), Ch);
+    unsigned act = __ballot_sync(kFull, Ch[0] != T(0));
+    while (act) {   // (uniform)
+      const int src = __ffs(act) - 1;
+      act &= act - 1u;
+      if (loader) {
+        chol::load4(rec + H.conJ + (q0 + src) * NJ + 4 * lane, pend);
+#pragma unroll
+        for (int m = 0; m < 4; ++m) s.Jv[4 * lane + m] = pend[m];
+      }
+      __syncwarp();
+      T C[5];
+#pragma unroll
+      for (int k = 0; k < 5; ++k) C[k] = __shfl_sync(kFull, Ch[k], src);
+      const unsigned meta = __shfl_sync(kFull, mh, src);
+      const unsigned w0 = __shfl_sync(kFull, e0, src), w1 = __shfl_sync(kFull, e1, src), w2 = __shfl_sync(kFull, e2, src),
+                     w3 = __shfl_sync(kFull, e3, src);
+      const int nd = hand_con_nd(meta);
+      const T* Jb = s.Jv;
+#pragma unroll
+      for (int jj = 0; jj < PJ; ++jj) {
+        const int a = pa[jj], b = pb[jj];
+        if (a >= nd) continue;
+        const T na = Jb[a], ta = Jb[KD + a], ua = Jb[2 * KD + a], nb = Jb[b], tb = Jb[KD + b], ub = Jb[2 * KD + b];
+        const T gb0 = C[0] * nb + C[1] * tb + C[3] * ub, gb1 = C[1] * nb + C[2] * tb, gb2 = C[3] * nb + C[4] * ub;
+        s.L[L3_TRI(slot_dof(w0, w1, w2, w3, a), slot_dof(w0, w1, w2, w3, b))] += na * gb0 + ta * gb1 + ua * gb2;
+      }
+      __syncwarp();   // the next contact may share entries of L, and its J takes the buffer
+    }
+  }
+#endif
   L3_SUB(5);
   L3_SUB(6);
+  pre(s, lane);
   const int nlow = L3_FACTOR_M(s, lane);   // rhs s.Mgrad (v3g)
   L3_SUB(7);
   return nlow;
+}
+template <class T, int NV, int NR, int NC, int NRH, int KD>
+__device__ __noinline__ int hand_assemble_factor(Shared<T, NV, NR>& s, const T* rec, int ncon, int nlim, ConLane<T> cl,
+                                                 int lane) {
+  return hand_assemble_body<T, NV, NR, NC, NRH, KD>(s, rec, ncon, nlim, cl, lane, NoPre{});
 }
 
 // v3m: a packed factor (NV x NV lower, TRI order) into a tape block of nwords words: the entries by 16-byte vectors, the last
@@ -1456,8 +1728,20 @@ template <class T, int NV, int NR, int NC, int NRH, int KD, class Opt = Implicit
     constexpr TapeLayout TL = D16_L3_TAPE_LAYOUT(kTapeNq, NV, NC, NRH, kTapeNp, kTapeNm, kTapeLQ);
     if (!A.tape || lane != 0) return;
     T* out = A.tape + static_cast<size_t>(w) * A.tape_stride;
+#if defined(D16_X14_CAP_EXT)   // the wide counts (tape.h tape_wide): low bits in hdr, high bits in the reserved word
+    const uint32_t nc16 = static_cast<uint32_t>(ncon > 65535 ? 65535 : ncon), nr16 = static_cast<uint32_t>(nefc > 65535 ? 65535 : nefc);
+    tape_put_u(out, TL.hdr, (nc16 & 255u) | (nr16 & 255u) << 8);
+    tape_put_u(out, TL.reserved, nc16 >> 8 | (nr16 >> 8) << 8);
+#else
     tape_put_u(out, TL.hdr, static_cast<uint32_t>(ncon > 255 ? 255 : ncon) | static_cast<uint32_t>(nefc > 255 ? 255 : nefc) << 8);
+#endif
+#if defined(D16_X14_IMPACT_ITERS) || defined(D16_X14_IMPACT_TOL)
+    constexpr HandLayout H = D16_L3_HAND_LAYOUT(NV, NC, NRH, KD);
+    const uint32_t imp_fl = (tape_get_u(rec, H.counts + 3) & 2u) ? kTapeImpactCap : 0u;
+    tape_put_u(out, TL.flags, kTapeOverflow | imp_fl | (TL.npose > 0 ? kTapePose : 0u) | (TL.nmus > 0 ? kTapeMus : 0u));
+#else
     tape_put_u(out, TL.flags, kTapeOverflow | (TL.npose > 0 ? kTapePose : 0u) | (TL.nmus > 0 ? kTapeMus : 0u));
+#endif
   }
 };
 
@@ -1475,7 +1759,13 @@ template <class T, int NV, int NR> __device__ void world_dense(const Args<T>& A,
 template <class T, int NV, int NRS, int NC, int NRH, int KD, class Opt = ImplicitFastOpts>
 __device__ void world_hand(const Args<T>& A, Shared<T, NV, NRS>& s, int w, int lane) {
   constexpr HandLayout H = D16_L3_HAND_LAYOUT(NV, NC, NRH, KD);
+#if defined(D16_X14_CAP_EXT) && D16_X14_NC > 128
+  static_assert(NRS <= (NRH + 31) / 32 * 32 && NC <= 192, "rows in shared at most the hand's, in the solve's 32-row words");
+#elif defined(D16_X14_CAP_EXT)
+  static_assert(NRS <= (NRH + 31) / 32 * 32 && NC <= 128, "rows in shared at most the hand's, in the solve's 32-row words");
+#else
   static_assert(NRS <= (NRH + 31) / 32 * 32 && NC <= 64, "rows in shared at most the hand's, in the solve's 32-row words");
+#endif
   const T* rec = A.hand + static_cast<size_t>(w) * H.words;
   const int ncon = static_cast<int>(tape_get_u(rec, H.counts)), nefc = static_cast<int>(tape_get_u(rec, H.counts + 1)),
             nlim = static_cast<int>(tape_get_u(rec, H.counts + 2));

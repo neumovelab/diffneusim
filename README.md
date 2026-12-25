@@ -56,8 +56,8 @@ The engine's CUDA sources and the bodies ship inside `diffneusim`, so every inst
 
 ```bash
 pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cu128     # first: torch 2.11.0+cu128
-pip install --pre "diffneusim[viz]"                                         # from PyPI: this alpha (viz: the renderer, video writer and viewer)
-git clone -b next https://github.com/neumovelab/diffneusim && cd diffneusim && pip install -e ".[viz]"   # or a clone of the alpha's branch, editable
+pip install --pre "diffneusim[gui]"                                         # from PyPI: this alpha (gui: the renderer, video writer and viewer; viz: without the viewer)
+git clone -b next https://github.com/neumovelab/diffneusim && cd diffneusim && pip install -e ".[gui]"   # or a clone of the alpha's branch, editable
 ```
 
 ### MuJoCo: three stages, three versions
@@ -307,21 +307,91 @@ for _ in range(100):                                 # 100 control steps of worl
     dn.step(m, d, u.detach())
     frames.append([x[0].cpu().numpy() for x in (d.q, d.v, d.lce, d.act)])
 q, qd, lce, a = (np.stack(x) for x in zip(*frames))
-write_record("M290C-SRC", {"q": q, "qd": qd, "lce": lce, "activation": a, "dt": m.timestep * m.nsub}, "run.dnrec")
+write_record("M290C-SRC", {"q": q, "qd": qd, "lce": lce, "activation": a, "dt": m.timestep * m.nsub}, "run.dnrec", forces=True)
 view("run.dnrec")                          # the interactive viewer
 view("run.dnrec", shot="frame.png")        # or one frame, headless
 ```
 
 `q` (T, nq) and `qd` (T, nv) follow the body file's joint order, `lce` and `activation` (T, muscles) are fibre lengths in metres and
-activations in [0, 1], `dt` the frame step in seconds. From the shell: `python -m diffneusim.viz write BODY STATES.npz OUT.dnrec`,
-`python -m diffneusim.viz view PATH [--shot PNG]`, `python -m diffneusim.viz bodies`. The interactive viewer with all its options:
-`python -m diffneusim.viz.viewer PATH`; `--sim` runs a shipped muscle body live on the CPU build of the engine (a C++ compiler is
-needed once to build it).
+activations in [0, 1], `dt` the frame step in seconds. `forces=True` (`--forces` in the shell) adds the floor's force at each contact point
+and, on a Millard body, each muscle's force: the engine's CPU build (a C++ compiler once) works them out from every frame's state, so the
+states have to be this engine's, on a muscle body. Another simulator's forces go in as arrays (`contact_force`, `contact_witness`,
+`contact_body`, `muscle_force`; see `diffneusim/viz/record.py`), and `diffneusim.viz.dnrec_io.load_record` reads all of it back.
+From the shell: `python -m diffneusim.viz write BODY STATES.npz OUT.dnrec`,
+`python -m diffneusim.viz view PATH [--shot PNG]`, `python -m diffneusim.viz bodies`.
 
-The viewer and the offline renderer draw on white by default: a white backdrop, a light floor grid and soft shadows, with one key light
-that follows the camera. The look is a render option, `RenderOptions(look="studio")` (the viewer's and `to_mp4`'s `--look studio`) for
-the dark studio look. A record may carry its own backdrop, as MuJoCo's skybox texture (`write_dnrec(..., skybox=(rgb1, rgb2))`: top
-and horizon colours), and `RenderOptions.background` (`to_mp4 --background r,g,b`) replaces both with one flat colour.
+The viewer needs the `gui` extra (Python 3.11 or later) and an OpenGL 3.3 display:
+
+```bash
+diffneusim-view run.dnrec                       # play a record
+diffneusim-view run.dnrec --ghost other.dnrec   # and a second one, see-through over it and in step
+diffneusim-view M290C-SRC                       # look at a body and pose it
+```
+
+The window is the picture with one bar below it: play, step, speed, the time line (its ends drag to set a loop), the views and Follow.
+`Plot` opens curves of joints, muscles, ground reaction and centre of mass over time; a click or a drag in them goes to that moment.
+`View` has what is drawn, the looks and the ghost. The tab at the right edge finds a muscle or a joint by name and shows its values, with
+sliders to pose a body; a click on a muscle in the picture does the same. A record dropped on the window opens or becomes the ghost
+(not on a Mac), and `PNG` saves the picture without the controls. Keys, live simulation of a muscle body on the CPU build of the engine (`--sim`, a C++
+compiler once) and the other options: `diffneusim-view --help-all`.
+
+The viewer and the offline renderer draw a record in one of three looks, a render option: `RenderOptions(look=...)`, or `--look` of the
+viewer, `to_mp4` and `diffneusim.viz view`.
+
+- `academic`, the default, for figures: a white backdrop, a light floor grid and soft shadows, with one key light that follows the
+  camera.
+- `studio`: the same drawing before a dark backdrop.
+- `realistic`: physically based materials and light, soft shadows, reflections, motion blur and depth of field, averaged over several
+  renders a picture; bones are smooth, and muscles long and slender after dissected ones. The blur is a film camera's: what passes the
+  camera smears by its speed across the view times the exposure (`shutter`, `--shutter`), the less the farther away it is, and what the
+  camera goes along with stays sharp. `place` (`--place`) sets the surroundings, the
+  light and the ground: `studio`, `white`, `grid`, `court` (basketball, in a sports hall), `track`, `pitch` (football), `meadow`, `sand`,
+  `snow`, `water`, or the path of a 360-degree photo of your own (`.hdr` or `.exr`; [Poly Haven](https://polyhaven.com/hdris) has many
+  under CC0). `place_at` (`--place-at X Y [AZIMUTH]`) lays the court, the pitch or the track where a task has it. `skin` (`--skin`)
+  dresses a full-body model: `human` (a person in sports clothes), `half` (the side toward the camera stays open and shows muscles and
+  bones) or `glass` (a clear shell over them). `wipe` (`--wipe SHARE`, or `--wipe FROM TO` in seconds) shows the dressed person and what
+  is inside in one picture: muscles and bones left of a thin line, which stands or runs across.
+
+```bash
+diffneusim-view run.dnrec --look realistic --place meadow --skin human
+python -m diffneusim.viz.to_mp4 run.dnrec run.mp4 --look realistic --place court --skin half --follow
+python -m diffneusim.viz.to_mp4 run.dnrec run.mp4 --look realistic --place pitch --skin human --wipe 0.5 2.0 --follow
+```
+
+Shirt and shorts follow the bones. For a film they can be solved as cloth beforehand, with folds that swing and settle, and played from a
+file (`clothes`, `--clothes FILE`, made for one record): `tools/clothes/clothes.py` tells how, with
+[NeDO](https://github.com/zhojyu/nedo), a learned cloth solver that is installed separately and needs a CUDA card.
+
+The person's skin colour is computed. A picture of your own can take its place (`skin_picture`, `--skin-picture FILE`): the skins of
+MakeHuman's system assets pack are laid out for this body, and `tools/humanskin/skin_picture.py` removes the light such a picture was
+taken in.
+
+In the viewer the keys L, E and S step through looks, places and skins, and a photo dropped on the window becomes the place. All of this
+is drawing only: skin and clothes follow the bones, and grass, water and footprints follow the feet, but none of it takes part in the
+physics. The person is made from MakeHuman's CC0 assets (see `NOTICE`): one figure for every body, its shape a mean of MakeHuman's
+shape targets and not a scan.
+
+A ball or a box that the model declares as a free object (`diffneusim.objects`) is recorded with the body when `q` and `qd` hold its
+coordinates after the body's, as `Data` does. Its `"objects"` entry may name its colour and material, as a MuJoCo geom's
+(`"rgba": [1, 1, 1, 1], "material": "football"`; the materials show in the realistic look). A script can add things of its own, frame by
+frame: `RenderOptions(markers=lambda frame: [SphereMarker(center=..., radius=0.11, material="football", quat=...)])`, with the marker types
+of `diffneusim.viz.markers` (MuJoCo: the user geoms of `mjvScene`).
+
+`DnRec.retimed(times, dt)` gives the same motion at other times: slow motion, a still moment, or a film rate that does not divide the
+record's, which picking recorded frames (`resample`) would show in uneven steps. The shutter then counts in the film's time.
+
+```python
+import numpy as np
+from diffneusim.viz import renderer
+from diffneusim.viz.dnrec import DnRec
+clip = DnRec("run.dnrec")
+film = clip.retimed(np.arange(0.0, (clip.n_frames - 1) * clip.dt, 0.5 / 30), 1 / 30)      # half speed, 30 pictures a second
+path = renderer.follow_path(film.pose()[:, 1, :2], film.dt, yaw=0.5, pitch=0.06, distance=4.8, smooth_s=0.8)   # body 1 is the root
+renderer.to_mp4(film, "run.mp4", renderer.RenderOptions(look="realistic", place="pitch", skin="human", camera_path=path, hud=False))
+```
+
+For the first two looks a record may carry its own backdrop, as MuJoCo's skybox texture (`write_dnrec(..., skybox=(rgb1, rgb2))`: top
+and horizon colours). `RenderOptions.background` (`to_mp4 --background r,g,b`) puts one flat colour behind any look.
 
 ### Extension interface (C++ / CUDA)
 
@@ -547,6 +617,8 @@ opt-out); with objects, a world's body and object gradients are dropped together
   non-commercial) applies to every shipped body: **the body files, and every file derived from them, are for non-commercial use
   only**, and publications that use them must cite the works below.
 - The Unitree G1 meshes and MJCF are BSD 3-Clause (Unitree Robotics).
+- The viewer's realistic look has shader code adapted from Apache-2.0 and MIT projects (Filament, Khronos PBR Neutral, XeGTAO, Epic Games'
+  sky atmosphere sample, PCG3D, BREATH), and its person (`diffneusim/viz/human.npz`) is made from CC0 1.0 assets of the MakeHuman project.
 
 `NOTICE` lists every third-party component, its licence, the files it covers and what was changed (the render meshes file by file
 in `diffneusim/models/fullbody_meshes/NOTICE`); the licence texts are in `LICENSES/`.

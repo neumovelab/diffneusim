@@ -34,8 +34,8 @@ new is an option of the model file, an argument or a new function, except the it
 ### Bodies from OpenSim
 
 - **The importer.** `diffneusim.model.osim.compile("model.osim")`, or `python -m diffneusim.model.osim model.osim`, reads an OpenSim 4.x
-  file and writes a body directory `Model.load` reads; no other argument is needed. OpenSim is not needed, and MuJoCo for the compile step
-  only (README, "A body from OpenSim").
+  file and writes a body directory `Model.load` reads. No other argument is needed, except the contacts' softness (`contact=`, `--contact`)
+  for a model with contacts. OpenSim is not needed, and MuJoCo for the compile step only (README, "A body from OpenSim").
 - **What it carries.** Joints of every class, those on curves included; coupled and locked coordinates; Millard2012EquilibriumMuscle,
   Thelen2003Muscle and DeGrooteFregly2016Muscle with their curves, tendons, activation law and minimum activation; contact spheres on a level
   floor; coordinate actuators; meshes.

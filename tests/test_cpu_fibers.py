@@ -21,7 +21,7 @@ from diffneusim import _cache
 from diffneusim._paths import ROOT as PKG
 from diffneusim.engine import cpu_lib, x14cpu
 
-BODY = "M290C-SRC"
+BODY = "M356C-SRC"                # the body the other files of a whole run set: one body per process
 CXX = os.environ.get("CXX", "c++")
 VARINIT = "-ftrivial-auto-var-init=pattern"
 NO_VARINIT = subprocess.run([CXX, "-x", "c++", VARINIT, "-fsyntax-only", "-"], input="int main() { return 0; }\n", text=True,

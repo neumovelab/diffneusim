@@ -1,5 +1,25 @@
 # Changes
 
+## Unreleased: a faster CPU engine, on several threads
+
+- **The CPU engine is 2.4 to 4.7 times as fast on one thread, and can use several, with the same bits.** World-steps/s of M356C-SRC in
+  float32 from perturbed stands: on an x86-64 laptop with 8 cores (GCC 13) from 81 to 202 on one thread, and 1,450 on
+  16; on a Mac with Apple silicon (Apple clang 21) from 145 to 676 on one thread, and 7,150 on 15. M290C-SRC on one thread: 141 to 342, and 252
+  to 1,002. The option `DN_CPU_THREADS` (`X14Cpu(..., threads=)` for one engine; 1 by default) is the number of OS threads that share the
+  worlds of a step.
+  - The engine runs the GPU's kernels with 32 fibers to a warp. Much of its time went into changing fibers, not into arithmetic. The change
+    of fiber is now inline and saves only what the compiler still needs; a fiber finds its warp and lane from its stack pointer; each
+    collective's result is worked out once, not 32 times; and a warp's sums and broadcasts, which the kernels build from several shuffles,
+    take one collective here (`D16_CPU_STANDIN` branches; the GPU's lines are the same). Every world now runs by itself through all its
+    steps, and a fibre's Newton skips the rounds after its iterate has come back. The library is built with `-O3`.
+  - Lanes that disagree at a collective still stop the process, with a message that says which.
+  - Arm processors have their own change of fiber. It runs on macOS (Apple silicon, with Apple clang 21 and with GCC 16); for Linux on arm64
+    it has been compiled only.
+  - Checks: `tests/bitwise_wide.py cpu` against the base is equal bit for bit for all nine body and floor builds, float32 and float64,
+    on x86-64; on the Mac, five bodies equal the base's results bit for bit on 1 to 15 threads.
+    `tests/test_cpu_fibers.py` (new) holds every collective to its definition on the device, a batch on one, three and eight threads to each
+    world run alone, and the shortened Newton to all its rounds; `tests/test_objects_engine_cpu.py` does the same for a free object's worlds.
+
 ## 1.2.0a2: bodies from MJCF and OpenSim, free objects, sensors, a faster muscle stage, a new viewer (an alpha)
 
 The second alpha of 1.2.0: `pip install --pre diffneusim`, or `pip install diffneusim==1.2.0a2`. Without `--pre`, pip installs 1.1.1.

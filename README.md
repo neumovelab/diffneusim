@@ -492,9 +492,10 @@ given where the law is made, `g1_law.CpuLaw` / `GpuLaw(..., law_path=...)`) and 
 simulation resets with the model's `reset_rounds`), options until this release, are refused with where each setting is now
 (`diffneusim.options.MOVED`). The former `dn.Options` fields are refused the same way (`fibre_newton_iters`, `reset_rounds`,
 `millard_schedule` now `reset_schedule`, `millard_f32` now `reset_f32`, `rom_knee`), and so is `Model.load(floor=...)` unless the
-model file carries that floor. Three engine options change no result and stay options: the tape's budget (`X14_TAPE_BUDGET_GB`, which
+model file carries that floor. Four engine options change no result and stay options: the tape's budget (`X14_TAPE_BUDGET_GB`, which
 admits a window or refuses it; two budgets that both admit it give the same results bit for bit), the viewer's live simulation in
-float64 (`DN_VIEW_CPU_F64`, its label names the precision) and the CPU engine's build without its debug flag (`DN_CPU_NO_VARINIT`).
+float64 (`DN_VIEW_CPU_F64`, its label names the precision), the CPU engine's build without its debug flag (`DN_CPU_NO_VARINIT`) and the
+number of OS threads the CPU engine spreads its worlds over (`DN_CPU_THREADS`, 1 by default).
 `X14_VARIANT` selects the bodiless 14x law of the engine's own tests, which no body reads; `Model.load` refuses another value.
 The process variables stay environment variables: `OMP_NUM_THREADS`, `CUDA_VISIBLE_DEVICES`, `CUDA_HOME`, `CXX`,
 `XDG_CACHE_HOME`, torch's cache directories, and three build-flag variables for developers (`D16_ENGINE_EXTRA`, `SOFT14_EXTRA`,

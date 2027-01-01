@@ -123,11 +123,17 @@ __device__ __forceinline__ int factor_regs(T (&a)[32], T (&tt)[Dims<NV>::NT], T 
     if (r == k) { L[tri(k, k)] = d; rinv[k] = inv; }
     else if (r > k) L[tri(r, k)] = l;
     T lt[NT];
+#if defined(D16_CPU_STANDIN)
+    for (int t = 0; t < NT; ++t) lt[t] = tt[t];
+    __cpu_broadcast_n<NT>(k, lt);
+    for (int t = 0; t < NT; ++t) lt[t] = low ? T(0) : lt[t] * inv;
+#else
 #pragma unroll
     for (int t = 0; t < NT; ++t) {
       const T v = __shfl_sync(kFull, tt[t], k);
       lt[t] = low ? T(0) : v * inv;
     }
+#endif
     if (r == k) {
 #pragma unroll
       for (int t = 0; t < NT; ++t) L[tri(32 + t, k)] = lt[t];

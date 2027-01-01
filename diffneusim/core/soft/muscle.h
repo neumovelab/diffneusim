@@ -1529,6 +1529,9 @@ DN_HOST_DEVICE S millard_fiber_c(const CV& cv, S l_mtu, S l_ce_prev, S A, S dt, 
   }
   S l_ce = l_ce_prev;
   if (l_ce < p.lce_min) l_ce = p.lce_min;
+#if defined(D16_CPU_STANDIN)
+  S before = S(-1), R_before = S(0);   // the iterate before l_ce and its residual (-1: no fibre's length)
+#endif
   int it = 0;
   for (; it < niter; ++it) {
     const MillardEvalM<S> e = millard_eval_c<S>(cv, l_ce, l_mtu, l_ce_prev, A, dt, p);
@@ -1540,6 +1543,18 @@ DN_HOST_DEVICE S millard_fiber_c(const CV& cv, S l_mtu, S l_ce_prev, S A, S dt, 
       if (l_ce == p.lce_min) break;                  // on the bound and still pushed below it: the fibre is AT its bound
       next = p.lce_min;
     }
+#if defined(D16_CPU_STANDIN)
+    // The CPU engine solves one fibre at a time, so it skips the rounds that change nothing: once an iterate comes back (itself, or the one
+    // before it, in the last digit), every later round repeats. The length, the count and the last residual are those of all niter rounds
+    if (next == l_ce || next == before) {
+      if (next == before && (niter - it) % 2 == 0) { next = l_ce; if (R_last) *R_last = R_before; }
+      l_ce = next;
+      it = niter;
+      break;
+    }
+    before = l_ce;
+    R_before = e.R;
+#endif
     l_ce = next;
   }
   if (iters) *iters = it;

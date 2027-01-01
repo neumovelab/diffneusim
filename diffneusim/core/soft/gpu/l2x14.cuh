@@ -128,10 +128,14 @@ template <class T> __device__ L2_GEOM_POSE_INLINE void l2_geom_pose(const Shared
 // constant cache, which serves distinct addresses one per pass
 #define G14(name, i) __ldg(&MD::g##name[i])
 __device__ __forceinline__ int warp_excl(int x, int lane, int* total) {   // exclusive prefix sum over lanes, and the total
+#if defined(D16_CPU_STANDIN)
+  return __cpu_exclusive_sum(x, total);
+#else
   int inc = x;
   for (int o = 1; o < 32; o <<= 1) { const int y = __shfl_up_sync(0xffffffffu, inc, o); if (lane >= o) inc += y; }
   *total = __shfl_sync(0xffffffffu, inc, 31);
   return inc - x;
+#endif
 }
 
 // TM (compile time, the cost model only; off in every gated or production build): clock marks into tm[0..7] (start, the M

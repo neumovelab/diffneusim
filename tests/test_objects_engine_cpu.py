@@ -124,6 +124,28 @@ def test_coupled_runs(eng):
     assert worst < 1e-6, worst
 
 
+def test_worlds_and_threads(eng):
+    """all the placements as one batch, on one thread and on three: each world bit for bit as alone"""
+    nq, nv, P = eng["s"].nq, eng["s"].nv, eng["P"]
+    q, v = np.stack([p[0] for p in P]), np.stack([p[1] for p in P])
+    n = len(P)
+    pk, goff, geoms = eng["tabs"]
+
+    def batch(E, i):
+        z, k = np.zeros((len(i), E.nm)), len(i)
+        outs, obj, cpl, st, fl, cf = E.step_obj(q[i, :nq], v[i, :nv], np.zeros((k, nv)), z, z, z, q[i, nq:].reshape(k, 1, 7), v[i, nv:].reshape(k, 1, 6),
+                                                np.zeros((k, 1, 6)), np.ones((k, 1)), pk, goff, geoms, steps=2, parts=14, contact=True)
+        return [np.ascontiguousarray(x) for x in (*outs, *obj, np.moveaxis(cpl, 2, 0), st, fl, cf)]
+    for prec in (0, 1):
+        E = x14cpu.X14Cpu(eng["libo"], eng["case"], prec)
+        one = batch(E, np.arange(n))
+        assert one[8].any() and one[11].any(), "objects touch the body"
+        three = batch(x14cpu.X14Cpu(eng["libo"], eng["case"], prec, threads=3), np.arange(n))
+        assert all(a.tobytes() == b.tobytes() for a, b in zip(one, three)), "three threads"
+        for w in range(0, n, 7):
+            assert all(a.tobytes() == b[w:w + 1].tobytes() for a, b in zip(batch(E, np.array([w])), one)), f"world {w} alone"
+
+
 def test_out_of_reach_is_default_and_stage2_bitwise(eng):
     s, L = eng["s"], eng["L"]
     nq, nv = s.nq, s.nv

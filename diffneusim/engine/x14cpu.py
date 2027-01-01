@@ -29,7 +29,9 @@ VP = ctypes.c_void_p
 
 
 class X14Cpu:
-    def __init__(self, lib, case_dir, prec):
+    def __init__(self, lib, case_dir, prec, threads=None):
+        """threads: the OS threads a run spreads its worlds over, at most one per world (None: the option DN_CPU_THREADS, 1 by default); the
+        results are the same bit for bit whatever the number"""
         self.L = ctypes.CDLL(str(lib))
         self.L.x14cpu_new.restype = VP
         self.L.x14cpu_run.restype = ctypes.c_double
@@ -66,6 +68,9 @@ class X14Cpu:
         if hasattr(self.L, "x14cpu_error"):   # a build with polynomial paths or paths in pieces refuses bad tables with a message
             self.L.x14cpu_error.restype = ctypes.c_char_p
             assert self.h.value, self.L.x14cpu_error().decode()
+        self.threads = int(options.value("DN_CPU_THREADS") if threads is None else threads)
+        assert self.threads >= 1, f"{self.threads} threads: at least 1"
+        self.L.x14cpu_set_threads(prec, self.h, self.threads)
         # a body with torque actuators (D16_BODY_QFRC): the next run adds the applied force set_qfrc gave, substep by substep; each
         # run consumes it (_qfrc_done), so a run without a new set_qfrc is refused instead of adding the previous run's force
         self.qfrc_build, self.qfrc, self.qfrc_fresh = hasattr(self.L, "x14cpu_set_qfrc"), None, False

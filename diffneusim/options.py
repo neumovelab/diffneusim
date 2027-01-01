@@ -130,6 +130,8 @@ Every engine option, with the module that reads it:
   DN_VIEW_CPU_F64             "1": the viewer's live simulation in float64 (engine/live14.py; the viewer's label shows its precision),
                               as Data's dtype chooses the training state's
   DN_CPU_NO_VARINIT           "1": the viewer's CPU engine built without -ftrivial-auto-var-init (a GCC < 12 compiler; engine/cpu_lib.py)
+  DN_CPU_THREADS              the OS threads the CPU engine spreads the worlds of a step over (engine/x14cpu.py, read when an engine is made);
+                              default "1". The results do not depend on it
   DN_RENDER_SELFCOL, DN_GEOM_DEBUG, DN_DNREC_MTU   the renderer and records (viz/)
   DN_DNREC_VEC                "0": a record is built frame by frame, "1" (default): over all frames at once; the same bytes, only slower
                               with "0" (viz/rl_env_render.py)
@@ -143,7 +145,7 @@ became such settings; set() and check_environment() refuse them with where each 
 ENGINE_OPTIONS = ("D16_BODY", "D16_BODY_DIR", "ENGINE14_KFIB", "X14_VARIANT", "X14_CAPACITY", "X14_ROM_KNEE", "X14_ITERATIONS", "X14_FIBRE_TOL", "X14_FIBRE_ITERS",
                   "X14_ACT_SMOOTHING", "X14_ACT_INTEGRATOR", "X14_LANE_WORLD", "X14_IMPACT_ITERS", "X14_IMPACT_TOL", "X14_IMPACT_MERGE_TOL", "X14_TIMESTEP", "X14_NSUB", "X14_CONTROL_TIMESTEP", "X14_TAPE_BUDGET_GB", "X14_EQUIL_SCHEDULE",
                   "X14_MILLARD_EQUIL_SCHEDULE", "X14_MILLARD_RESET_F32",
-                  "D16_ENGINE_SRC_ROOT", "DN_VIEW_CPU_F64", "DN_CPU_NO_VARINIT", "DN_RENDER_SELFCOL", "DN_GEOM_DEBUG", "DN_DNREC_MTU", "DN_DNREC_VEC",
+                  "D16_ENGINE_SRC_ROOT", "DN_VIEW_CPU_F64", "DN_CPU_NO_VARINIT", "DN_CPU_THREADS", "DN_RENDER_SELFCOL", "DN_GEOM_DEBUG", "DN_DNREC_MTU", "DN_DNREC_VEC",
                   "FULLBODY_DNMODEL")
 # the model options whose faster implementation is the default (a .dnmodel's "option" block, diffneusim.model.model_option); a
 # paper-exact run loads a copy of its model whose option block sets each of them to the paper's value
@@ -209,7 +211,7 @@ COMPILE_TIME = {"D16_BODY": ("diffneusim.engine.d16_body",),
                 "DN_CPU_NO_VARINIT": ("diffneusim.engine.live14",)}
 # the value an unset option takes where it is read (setting that value is no change)
 DEFAULTS = {"X14_VARIANT": "mm", "X14_CAPACITY": "64/255", "X14_ROM_KNEE": "legacy", "ENGINE14_KFIB": "6", "X14_MILLARD_RESET_F32": "0", "X14_LANE_WORLD": "0",
-            "DN_CPU_NO_VARINIT": "0"}
+            "DN_CPU_NO_VARINIT": "0", "DN_CPU_THREADS": "1"}
 
 
 OPTIONS = _Store()

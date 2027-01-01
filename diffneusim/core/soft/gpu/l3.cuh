@@ -223,15 +223,22 @@ template <class T> struct Args {
 };
 
 template <class T> __device__ __forceinline__ T warp_sum(T v) {
+#if defined(D16_CPU_STANDIN)
+  return __cpu_sum(v);
+#else
 #pragma unroll
   for (int o = 16; o > 0; o >>= 1) v += __shfl_xor_sync(kFull, v, o);
   return v;
+#endif
 }
 
 // two warp sums in 6 shuffles instead of 10 (v3n): the high half sends its a and the low half its b across, each half then
 // reduces one value (4 butterfly steps), and one exchange gives every lane both. Every lane ends bitwise equal (each step
 // adds the same two operands on both partners), as in warp_sum.
 template <class T> __device__ __forceinline__ void warp_sum2(T& a, T& b, int lane) {
+#if defined(D16_CPU_STANDIN)
+  __cpu_sum2(a, b);
+#else
   const bool hi = (lane & 16) != 0;
   const T recv = __shfl_xor_sync(kFull, hi ? a : b, 16);
   T v = hi ? b + recv : a + recv;
@@ -240,6 +247,7 @@ template <class T> __device__ __forceinline__ void warp_sum2(T& a, T& b, int lan
   const T other = __shfl_xor_sync(kFull, v, 16);
   a = hi ? other : v;
   b = hi ? v : other;
+#endif
 }
 
 // dot of two shared NV vectors
@@ -1331,7 +1339,11 @@ __device__ __noinline__ void hand_jtf(const T* rec, int ncon, int nlim, ConLane<
   const bool hasB = dB < NV;
   T accA = T(0), accB = T(0);
   for (int r = 0; r < nlim; ++r) {   // limit rows: J = +-e_dof (their meta from lane r's registers)
+#if defined(D16_CPU_STANDIN)
+    const uint32_t m = tape_get_u(rec, H.rowmeta + r);   // (the record these registers were loaded from: no collective)
+#else
     const uint32_t m = __shfl_sync(kFull, r < 32 ? cl.lim0 : cl.lim1, r & 31);
+#endif
     const T fr = f[r];
     if (fr == T(0)) continue;   // uniform
     const int dof = hand_row_index(m);
@@ -1355,10 +1367,16 @@ __device__ __noinline__ void hand_jtf(const T* rec, int ncon, int nlim, ConLane<
 #else
     const bool second = c >= 32;   // uniform
     const int src = c & 31;
+#if defined(D16_CPU_STANDIN)
+    unsigned lo = second ? lb : la, hi = second ? hb : ha;
+    q.c0 = second ? gb0 : ga0; q.c1 = second ? gb1 : ga1; q.c2 = second ? gb2 : ga2;
+    __cpu_broadcast(src, q.c0, q.c1, q.c2, lo, hi);
+#else
     q.c0 = __shfl_sync(kFull, second ? gb0 : ga0, src);
     q.c1 = __shfl_sync(kFull, second ? gb1 : ga1, src);
     q.c2 = __shfl_sync(kFull, second ? gb2 : ga2, src);
     const unsigned lo = __shfl_sync(kFull, second ? lb : la, src), hi = __shfl_sync(kFull, second ? hb : ha, src);
+#endif
 #endif
     q.ina = q.c0 != T(0) && ((lo >> lane) & 1u);
     q.inb = q.c0 != T(0) && hasB && ((hi >> lane) & 1u);
@@ -1476,7 +1494,11 @@ __device__ __forceinline__ int hand_assemble_body(Shared<T, NV, NR>& s, const T*
     const uint32_t m = __shfl_sync(kFull, con_lim(cl, r >> 5), r & 31);
     if (lane == 0 && ((s.zw[r >> 5] >> (r & 31)) & 1u)) s.L[L3_TRI(hand_row_index(m), hand_row_index(m))] += s.D[r];
 #else
+#if defined(D16_CPU_STANDIN)
+    const uint32_t m = tape_get_u(rec, H.rowmeta + r);
+#else
     const uint32_t m = __shfl_sync(kFull, r < 32 ? cl.lim0 : cl.lim1, r & 31);
+#endif
     if (lane == 0 && ((s.zw[r >> 5] >> (r & 31)) & 1u)) s.L[L3_TRI(hand_row_index(m), hand_row_index(m))] += s.D[r];
 #endif
   }
@@ -1549,11 +1571,18 @@ __device__ __forceinline__ int hand_assemble_body(Shared<T, NV, NR>& s, const T*
     const bool second = c >= 32;
     const int src = c & 31;
     T C[5];
+#if defined(D16_CPU_STANDIN) && !defined(D16_NV_GT64)
+    for (int k = 0; k < 5; ++k) C[k] = second ? Cb[k] : Ca[k];
+    unsigned meta = second ? cl.meta1 : cl.meta0, w0 = second ? cl.d10 : cl.d00, w1 = second ? cl.d11 : cl.d01, w2 = second ? cl.d12 : cl.d02,
+             w3 = second ? cl.d13 : cl.d03;
+    __cpu_broadcast(src, C[0], C[1], C[2], C[3], C[4], meta, w0, w1, w2, w3);
+#else
 #pragma unroll
     for (int k = 0; k < 5; ++k) C[k] = __shfl_sync(kFull, second ? Cb[k] : Ca[k], src);
     const unsigned meta = __shfl_sync(kFull, second ? cl.meta1 : cl.meta0, src);
 #endif
-#if defined(D16_X14_CAP_EXT)
+#endif
+#if defined(D16_X14_CAP_EXT) || (defined(D16_CPU_STANDIN) && !defined(D16_NV_GT64))
 #elif defined(D16_NV_GT64)
     const unsigned w0 = __shfl_sync(kFull, second ? cl.d10 : cl.d00, src), w1 = __shfl_sync(kFull, second ? cl.d11 : cl.d01, src),
                    w2 = __shfl_sync(kFull, second ? cl.d12 : cl.d02, src), w3 = __shfl_sync(kFull, second ? cl.d13 : cl.d03, src),

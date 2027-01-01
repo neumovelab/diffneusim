@@ -14,12 +14,15 @@
 // build: core/cpu_engine/build.sh [mm|e0] (f32 and f64 in one library)
 #include <cuda_runtime.h>   // the fiber shim: -I core/cpu_engine/fiber first
 
+#include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <thread>
 #include <vector>
 
 #if defined(D16_BODY_HEADER)   // another body of the family (core/soft/gpu/body14.cuh), as the binding selects it
@@ -55,6 +58,7 @@ template <class T> struct Model {
   std::vector<T> V, kd;
   std::vector<int> hq;
   std::vector<T> hand = std::vector<T>(HL.words);   // the hand record kpre14 writes and k_post reads (the kernels' __shared__ is the shim's)
+  int threads = 1;   // run()'s OS threads (x14cpu_set_threads)
 #if defined(D16_BODY_QFRC)
   const T* qfrc = nullptr;   // the next run's applied force [steps][nsub][n][NV] (x14cpu_set_qfrc), the caller's array
 #endif
@@ -183,9 +187,20 @@ template <class T> struct CpuLaunch14 {
     for (int i = 0; i < n * NV; ++i) tau[i] = tau[i] + f[i];
   }
 #endif
-  void order(const int* ne, int thr, int* ord, int* nb) const {
-    blockIdx = {0, 0, 0};
-    cpu_cuda::run_block(1024, [&](int) { k_order14(n, ne, thr, ord, nb); });
+  void order(const int* ne, int thr, int* ord, int* nb) const {   // k_order14's order, without its 1,024 threads: the big worlds first
+    int k = 0;
+    for (int w = 0; w < n; ++w) {
+#if defined(D16_X14_CAP_EXT)
+      if (ne[w] > NRK) {   // the larger capacities' third path, which post() below has no launch for
+        std::fprintf(stderr, "x14_cpu: a world with %d constraint rows: the CPU engine steps %d at most\n", ne[w], NRK);
+        std::abort();
+      }
+#endif
+      if (ne[w] > thr) ord[k++] = w;
+    }
+    *nb = k;
+    for (int w = 0; w < n; ++w)
+      if (!(ne[w] > thr)) ord[k++] = w;
   }
   void post(const l3::Args<T>& a, const int* ord, const int* nb) const {
     for (int pass = 0; pass < 2; ++pass)   // the binding's two launches: the big path's grid, then the fast path's
@@ -237,16 +252,18 @@ template <class T> struct CpuLaunch14 {
   }
   T* rec_a = nullptr;   // [nsub][n][NM]: the substeps' activations (k_mus's a1), when asked
   int *coupled_o = nullptr, *coupled = nullptr, step_i = 0, nsub_o = 0;   // the objects build: each substep's coupled masks, when asked
+  size_t n_all = 0;   // the worlds of the caller's arrays, for the two whose world is not the first index (n: this launch's own)
   void record(int k, const T*, const T* a1) const {
-    if (rec_a) std::memcpy(rec_a + static_cast<size_t>(k) * n * NM, a1, sizeof(T) * static_cast<size_t>(n) * NM);
-    if (coupled_o) std::memcpy(coupled_o + (static_cast<size_t>(step_i) * nsub_o + k) * n, coupled, sizeof(int) * static_cast<size_t>(n));
+    if (rec_a) std::memcpy(rec_a + static_cast<size_t>(k) * n_all * NM, a1, sizeof(T) * static_cast<size_t>(n) * NM);
+    if (coupled_o) std::memcpy(coupled_o + (static_cast<size_t>(step_i) * nsub_o + k) * n_all, coupled, sizeof(int) * static_cast<size_t>(n));
   }
 };
 
 // n worlds, `steps` control steps of nsub substeps, u held, through the shared substep sequence; st [n][steps][nsub][kStatW] (tail14's rows:
 // ncon, nefc, niter, warm kept, nlim, cap) or null; flags_o [n] or null: every world's engine flag word (tail14's, the binding's
 // flags: kFlagOverflow, kFlagCap, kFlagRankLoss, kFlagHandOrder, kFlagHandOverflow) OR-ed over the steps into the caller's array.
-// Returns the wall seconds of the loop.
+// Worlds do not depend on each other, so each runs by itself through all its steps: its state stays in the core's cache, and the threads
+// (Model::threads) take the worlds in turn. Returns the wall seconds.
 template <class T> struct ObjRun {   // the objects build's arguments to run(): their state in place, tables, per-substep coupled masks
   T *q, *v, *w;
   const unsigned char* active;
@@ -264,20 +281,35 @@ template <class T> double run(void* h, int n, const void* q, const void* v, cons
                               void* hand_o = nullptr, uint32_t* flags_o = nullptr, const ObjRun<T>* orun = nullptr, int parts = 15) {
 #endif
   Model<T>& M = *static_cast<Model<T>*>(h);
-  const size_t N = size_t(n);
-  auto C = [](const void* p) { return static_cast<const T*>(p); };
-  std::vector<T> in_q(C(q), C(q) + N * NQ), in_v(C(v), C(v) + N * NV), in_w(C(w), C(w) + N * NV), in_l(C(l), C(l) + N * NM), in_a(C(a), C(a) + N * NM);
+#if defined(D16_X14_OBJ)
+  if (!orun) std::abort();   // the objects build steps its objects
+#else
+  if (orun) std::abort();
+#endif
+#if defined(D16_BODY_QFRC)
+  if (!M.qfrc) std::abort();
+#endif
+  if ((rec_a || hand_o) && steps != 1) std::abort();   // one control step's substeps; the last substep's hand
+  const size_t n_all = size_t(n);
+  auto world = [&](size_t wi) {
+  const int n = 1;
+  const size_t N = 1;
+  auto C = [wi](const void* p, size_t k) { return static_cast<const T*>(p) + wi * k; };   // world wi's part of a caller's array
+  auto O = [wi](void* p, size_t k) { return static_cast<T*>(p) + wi * k; };
+  std::vector<T> in_q(C(q, NQ), C(q, NQ) + NQ), in_v(C(v, NV), C(v, NV) + NV), in_w(C(w, NV), C(w, NV) + NV), in_l(C(l, NM), C(l, NM) + NM),
+      in_a(C(a, NM), C(a, NM) + NM);
   std::vector<T> bq[2] = {std::vector<T>(N * NQ), std::vector<T>(N * NQ)}, bv[2] = {std::vector<T>(N * NV), std::vector<T>(N * NV)},
                  bw[2] = {std::vector<T>(N * NV), std::vector<T>(N * NV)}, bl[2] = {std::vector<T>(N * NM), std::vector<T>(N * NM)},
                  ba[2] = {std::vector<T>(N * NM), std::vector<T>(N * NM)};
   std::vector<T> tau(N * NV), hand(N * HL.words), aadv(N * NV);
-  std::vector<int> nefc(N), order(N), nbig(1), niter(N), kflags(N), nls(N), nfact(N), stats(N * size_t(nsub) * kStatW);
+  std::vector<int> nefc(N), order(N), nbig(3), niter(N), kflags(N), nls(N), nfact(N), stats(N * size_t(nsub) * kStatW);
   std::vector<uint32_t> flags(N);
   std::vector<long long> cycles(N);
-  CpuLaunch14<T> L{M, n, C(u), T(D16_X14_H(MD)), dt_iters, tau.data(), hand.data(), nefc.data(), niter.data(), kflags.data(), flags.data(), stats.data()};
-  if (rec_a) { if (steps != 1) std::abort(); L.rec_a = static_cast<T*>(rec_a); }   // one control step's substeps
+  CpuLaunch14<T> L{M, n, C(u, NM), T(D16_X14_H(MD)), dt_iters, tau.data(), hand.data(), nefc.data(), niter.data(), kflags.data(), flags.data(), stats.data()};
+  L.n_all = n_all;
+  if (rec_a) L.rec_a = O(rec_a, NM);
 #if defined(D16_X14_MUSCLE_READ)
-  L.mread = static_cast<T*>(read_o);
+  if (read_o) L.mread = O(read_o, size_t(NM) * sg::kMusRead);
 #endif
   X14Bufs<T> B{};
   B.n = n; B.q = in_q.data(); B.v = in_v.data(); B.w = in_w.data(); B.lce = in_l.data(); B.a = in_a.data();
@@ -286,20 +318,21 @@ template <class T> double run(void* h, int n, const void* q, const void* v, cons
   B.nefc = nefc.data(); B.order = order.data(); B.nbig = nbig.data(); B.niter = niter.data(); B.kflags = kflags.data(); B.nls = nls.data();
   B.nfact = nfact.data(); B.cycles = cycles.data(); B.kd = M.kd.data(); B.hinge_qadr = M.hq.data();
 #if defined(D16_X14_OBJ)
-  if (!orun) std::abort();   // the objects build steps its objects
-  std::unique_ptr<bool[]> act(new bool[N * OX::KO]);
-  for (size_t i = 0; i < N * OX::KO; ++i) act[i] = orun->active[i] != 0;
+  const size_t K = OX::KO;
+  std::unique_ptr<bool[]> act(new bool[K]);
+  for (size_t i = 0; i < K; ++i) act[i] = orun->active[wi * K + i] != 0;
   std::vector<int> coupled(N, 0);
   std::vector<T> oh(N * OX::kOhBlock), qc(N * NQ);
   B.qc = qc.data();
   B.otab = OX::ObjTab{orun->pk, orun->goff, orun->geoms};
-  B.ost = OX::ObjState<T>{orun->q, orun->v, orun->w, act.get(), coupled.data(), oh.data()};
-  B.ost.cf = orun->cf;
-  L.coupled_o = orun->coupled_o; L.coupled = coupled.data(); L.nsub_o = nsub;
-#else
-  if (orun) std::abort();
+  B.ost = OX::ObjState<T>{orun->q + wi * K * 7, orun->v + wi * K * 6, orun->w + wi * K * 6, act.get(), coupled.data(), oh.data()};
+  if (orun->cf) B.ost.cf = orun->cf + wi * K * MD::NB * OX::kCfW;
+  if (orun->coupled_o) L.coupled_o = orun->coupled_o + wi;
+  L.coupled = coupled.data(); L.nsub_o = nsub;
 #endif
-  const auto t0 = std::chrono::steady_clock::now();
+#if defined(D16_BODY_QFRC)
+  std::vector<T> qf(size_t(nsub) * NV);
+#endif
   for (int s = 0; s < steps; ++s) {
     std::fill(flags.begin(), flags.end(), 0u);
 #if defined(D16_X14_OBJ)
@@ -307,23 +340,27 @@ template <class T> double run(void* h, int n, const void* q, const void* v, cons
 #endif
     L.step_i = s;
 #if defined(D16_BODY_QFRC)   // control step s's substeps' applied force
-    if (!M.qfrc) std::abort();
-    B.qfrc = M.qfrc + static_cast<size_t>(s) * nsub * N * NV;
+    for (int k = 0; k < nsub; ++k) std::memcpy(&qf[size_t(k) * NV], M.qfrc + ((size_t(s) * nsub + k) * n_all + wi) * NV, sizeof(T) * NV);
+    B.qfrc = qf.data();
 #endif
     x14_control_step<T>(L, B, nsub, parts);
-    if (st)
-      for (size_t i = 0; i < N; ++i)
-        std::memcpy(st + (i * steps + s) * size_t(nsub) * kStatW, stats.data() + i * size_t(nsub) * kStatW, sizeof(int) * nsub * kStatW);
-    if (flags_o)   // this control step's word (zeroed above, OR-ed over its substeps by tail14), into the caller's OR
-      for (size_t i = 0; i < N; ++i) flags_o[i] |= flags[i];
+    if (st) std::memcpy(st + (wi * steps + s) * size_t(nsub) * kStatW, stats.data(), sizeof(int) * nsub * kStatW);
+    if (flags_o) flags_o[wi] |= flags[0];   // this control step's word (zeroed above, OR-ed over its substeps by tail14), into the caller's OR
     // the next control step's inputs: this one's outputs (buffer 0), copied, as the binding's caller hands in fresh tensors
     in_q = bq[0]; in_v = bv[0]; in_w = bw[0]; in_l = bl[0]; in_a = ba[0];
   }
-  const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-  if (hand_o) { if (steps != 1) std::abort(); std::memcpy(hand_o, hand.data(), sizeof(T) * N * HL.words); }   // the last substep's hand
-  std::memcpy(qo, in_q.data(), sizeof(T) * N * NQ); std::memcpy(vo, in_v.data(), sizeof(T) * N * NV); std::memcpy(wo, in_w.data(), sizeof(T) * N * NV);
-  std::memcpy(lo, in_l.data(), sizeof(T) * N * NM); std::memcpy(ao, in_a.data(), sizeof(T) * N * NM);
-  return secs;
+  if (hand_o) std::memcpy(O(hand_o, HL.words), hand.data(), sizeof(T) * HL.words);
+  std::memcpy(O(qo, NQ), in_q.data(), sizeof(T) * NQ); std::memcpy(O(vo, NV), in_v.data(), sizeof(T) * NV); std::memcpy(O(wo, NV), in_w.data(), sizeof(T) * NV);
+  std::memcpy(O(lo, NM), in_l.data(), sizeof(T) * NM); std::memcpy(O(ao, NM), in_a.data(), sizeof(T) * NM);
+  };
+  const auto t0 = std::chrono::steady_clock::now();
+  std::atomic<size_t> next{0};
+  auto work = [&] { for (size_t i; (i = next.fetch_add(1)) < n_all;) world(i); };
+  std::vector<std::thread> others;
+  for (int i = 1; i < std::min(M.threads, n); ++i) others.emplace_back(work);
+  work();
+  for (std::thread& x : others) x.join();
+  return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
 }
 
 // the engine's activation alone (k_act14) and its VJP (k_act14_vjp), over the binding's grid (blocks of 128)
@@ -481,6 +518,11 @@ const char* x14cpu_error() { return g_path_err; }
 #endif
 void* x14cpu_new(int prec, const int* dims, void* const* tabs) {
   return prec == 0 ? static_cast<void*>(make<float>(dims, tabs)) : static_cast<void*>(make<double>(dims, tabs));
+}
+// the OS threads the handle's next runs spread their worlds over (1 to start with); the results do not depend on it
+void x14cpu_set_threads(int prec, void* h, int threads) {
+  if ((prec != 0 && prec != 1) || !h || threads < 1) std::abort();
+  (prec == 0 ? static_cast<Model<float>*>(h)->threads : static_cast<Model<double>*>(h)->threads) = threads;
 }
 // n worlds, `steps` control steps of nsub substeps each, u held; the arrays in the handle's precision; st [n][steps][nsub][4] or null.
 // Returns the wall seconds of the loop.

@@ -516,8 +516,7 @@ int main() {
   int adj_flags[2] = {-1, -1};
   for (int w = 0; w < 2; ++w) {
     blockIdx.x = static_cast<unsigned>(w);
-    cpu_cuda::run_warp([&](int lane) {
-      threadIdx.x = static_cast<unsigned>(lane);
+    cpu_cuda::run_warp([&](int) {
       d16::adj14::k_adj14<float>(nullptr, tape.data(), 0, TL.words, 1, 2, 0.002f,
                                  wq.data(), wv.data(), qbar.data(), vbar.data(), nullptr, adj_flags, nullptr);
     });

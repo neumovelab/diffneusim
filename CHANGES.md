@@ -19,6 +19,7 @@
     on x86-64; on the Mac, five bodies equal the base's results bit for bit on 1 to 15 threads.
     `tests/test_cpu_fibers.py` (new) holds every collective to its definition on the device, a batch on one, three and eight threads to each
     world run alone, and the shortened Newton to all its rounds; `tests/test_objects_engine_cpu.py` does the same for a free object's worlds.
+- **With Clang, a body the kernels refuse is reported with the limit it breaks,** as with GCC; the refusal came out as a failed compilation.
 
 ## 1.2.0a2: bodies from MJCF and OpenSim, free objects, sensors, a faster muscle stage, a new viewer (an alpha)
 

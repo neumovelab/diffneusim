@@ -215,8 +215,12 @@ template <class T> __device__ __forceinline__ void symv(const T* I, const T* v, 
   o[2] = I[4] * v[0] + I[5] * v[1] + I[2] * v[2];
 }
 template <class T> __device__ __forceinline__ T warp_sum(T x) {
+#if defined(D16_CPU_STANDIN)
+  return __cpu_sum(x);
+#else
   for (int o = 16; o > 0; o >>= 1) x += __shfl_xor_sync(kFull, x, o);
   return x;
+#endif
 }
 template <class T> __device__ __forceinline__ T ldv(const T* V, int i) { return __ldg(V + i); }
 // the model's index tables at a lane-varying index: the global copy through the read-only path (the generated g<name>); reads at

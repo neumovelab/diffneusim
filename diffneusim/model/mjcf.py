@@ -1296,7 +1296,9 @@ def check_kernels(law_path, cxx=None):
         cls = ["-DD16_NV_LE32"] if nv <= 32 else ["-DD16_NV_GT64"] if nv > 64 else []
         r = subprocess.run([cxx, "-std=c++17", "-fsyntax-only", *cls, "-I", td, "-I", str(core / "cpu_engine" / "fiber"), "-I", str(core),
                             "-I", str(core / "include"), str(src)], capture_output=True, text=True)
-    fails = sorted(set(re.findall(r"([\w.]+\.(?:h|cuh)):(\d+):\d+: error: static assertion failed: ([^\n]*)", r.stderr)))
+    # GCC: "static assertion failed: MESSAGE"; Clang: "static assertion failed due to requirement 'CONDITION': MESSAGE"
+    fails = sorted(set(re.findall(r"([\w.]+\.(?:h|cuh)):(\d+):\d+: error: static assertion failed(?: due to requirement '[^\n]*?')?: ([^\n]*)",
+                                  r.stderr)))
     assert r.returncode == 0 or fails, f"{what}: compiling the kernels' headers for this body failed: {r.stderr[-4000:]}"
     assert not fails, (f"{what}: the engine's kernels do not compile for this body ({nv} dofs, {L['nb']} bodies, {len(L['geoms'])} geoms, "
                        f"{len(L['pairs'])} contact pairs): " + "; ".join(f"{f}:{ln}: {msg} ({KERNEL_LIMITS.get(f, 'that header')})"
